@@ -98,6 +98,7 @@ pub fn build_http_router(svc: ControlService) -> Router {
 }
 
 pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService, Option<PkiFiles>)> {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     std::fs::create_dir_all(&cfg.data_dir)?;
     let master_key = MasterKey::load_or_create(&cfg.data_dir.join("master.key"))?;
     let vault = Arc::new(Vault::new(master_key));

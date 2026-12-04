@@ -8,8 +8,10 @@ members = [
     "crates/nexus-telemetry",
     "crates/nexus-offload-router",
     "crates/nexus-wasm-host",
+    "crates/nexus-tunnel",
     "crates/nexus-daemon",
     "bins/nexusctl",
+    "bins/nexus-worker",
 ]
 
 [workspace.package]
@@ -24,6 +26,7 @@ anyhow = "1"
 axum = "0.8"
 clap = { version = "4", features = ["derive"] }
 prost = "0.13"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 schemars = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -42,3 +45,4 @@ nexus-raft = { path = "crates/nexus-raft" }
 nexus-telemetry = { path = "crates/nexus-telemetry" }
 nexus-offload-router = { path = "crates/nexus-offload-router" }
 nexus-wasm-host = { path = "crates/nexus-wasm-host" }
+nexus-tunnel = { path = "crates/nexus-tunnel" }

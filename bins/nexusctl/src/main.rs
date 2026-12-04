@@ -82,6 +82,7 @@ enum SecretAction {
 }
 
 async fn connect(endpoint: &str, pki_dir: &Path) -> Result<NexusControlClient<Channel>> {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let mut ep = Channel::from_shared(endpoint.to_string())?;
     if endpoint.starts_with("https://") {
         let ca = std::fs::read_to_string(pki_dir.join("ca.crt"))
