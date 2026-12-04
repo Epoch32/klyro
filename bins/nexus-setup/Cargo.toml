@@ -1,0 +1,15 @@
+[package]
+name = "nexus-setup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Interactive ratatui first-boot setup wizard for Nexus bare-metal appliances."
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+crossterm = "0.28"
+nexus-core.workspace = true
+ratatui = "0.29"

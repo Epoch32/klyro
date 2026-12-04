@@ -15,7 +15,7 @@ mkdir -p "${OUT_DIR}"
 
 echo "==> Building release binaries..."
 cargo build --release --manifest-path "${ROOT_DIR}/Cargo.toml" \
-  --bin nexusd --bin nexusctl --bin nexus-worker --bin nexus-ffmpeg
+  --bin nexusd --bin nexusctl --bin nexus-worker --bin nexus-ffmpeg --bin nexus-setup
 
 build_pkg() {
   local name="$1"
@@ -38,9 +38,13 @@ EOF
 
 # 1. nexus-daemon
 PKG="${STAGE_DIR}/nexus-daemon_${VERSION}_${ARCH}"
-build_pkg "nexus-daemon" "Nexus control-plane and cloud-offload daemon" "ca-certificates, iproute2, nftables"
+build_pkg "nexus-daemon" "Nexus control-plane, offload daemon, and first-boot TUI wizard" "ca-certificates, iproute2, nftables"
 install -Dm755 "${ROOT_DIR}/target/release/nexusd" "${PKG}/usr/bin/nexusd"
+install -Dm755 "${ROOT_DIR}/target/release/nexus-setup" "${PKG}/usr/bin/nexus-setup"
+install -Dm755 "${ROOT_DIR}/packaging/debian/scripts/nexus-issue-banner.sh" "${PKG}/usr/local/libexec/nexus/nexus-issue-banner.sh"
 install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/nexusd.service" "${PKG}/lib/systemd/system/nexusd.service"
+install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/nexus-firstboot.service" "${PKG}/lib/systemd/system/nexus-firstboot.service"
+install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/nexus-issue-banner.service" "${PKG}/lib/systemd/system/nexus-issue-banner.service"
 install -Dm644 "${ROOT_DIR}/packaging/debian/sysctl/99-nexus.conf" "${PKG}/etc/sysctl.d/99-nexus.conf"
 dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/nexus-daemon_${VERSION}_${ARCH}.deb"
 

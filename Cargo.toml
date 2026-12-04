@@ -22,6 +22,7 @@ members = [
     "bins/nexusctl",
     "bins/nexus-worker",
     "bins/nexus-ffmpeg",
+    "bins/nexus-setup",
 ]
 
 [workspace.package]

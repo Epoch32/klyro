@@ -32,10 +32,11 @@ lb config \
   --binary-images iso-hybrid \
   --bootappend-live "boot=live components hostname=nexus" \
   --debian-installer live \
+  --debian-installer-gui true \
   --iso-application "Nexus Appliance" \
   --iso-volume "NEXUS_APPLIANCE"
 
-mkdir -p config/package-lists config/packages.chroot config/includes.chroot/etc/sysctl.d
+mkdir -p config/package-lists config/packages.chroot config/includes.chroot/etc/sysctl.d config/includes.installer
 
 cat > config/package-lists/nexus-base.list.chroot <<'EOF'
 linux-image-amd64
@@ -54,6 +55,7 @@ EOF
 
 cp "${DEB_DIR}"/nexus-*.deb config/packages.chroot/
 cp "${ROOT_DIR}/packaging/debian/sysctl/99-nexus.conf" config/includes.chroot/etc/sysctl.d/
+cp "${ROOT_DIR}/packaging/iso/preseed.cfg" config/includes.installer/preseed.cfg
 
 lb build
 
