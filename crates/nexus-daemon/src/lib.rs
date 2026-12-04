@@ -1,5 +1,6 @@
 pub mod http_api;
 pub mod service;
+pub mod system;
 pub mod workloads;
 
 pub use http_api::build_http_router;
@@ -33,6 +34,7 @@ pub struct DaemonConfig {
     pub http_listen: Option<SocketAddr>,
     pub insecure: bool,
     pub bootstrap_self: bool,
+    pub demo_nodes: u64,
 }
 
 pub struct PkiFiles {
@@ -118,7 +120,8 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(DEFAULT_SOURCES_PATH));
     let updater = UpdateManager::new(sources_path, SnapshotBackend::detect_host());
-    let workloads = WorkloadSupervisor::new(&cfg.data_dir);
+    let console = system::ConsoleManager::new();
+    let workloads = WorkloadSupervisor::new(&cfg.data_dir, console.clone());
     let auth = AuthState::new(&session_subkey, OidcConfig::from_env(), !cfg.insecure);
 
     let svc = ControlService {
@@ -130,6 +133,11 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
         updater,
         workloads,
         auth,
+        tasks: system::TaskHub::new(),
+        console,
+        data_dir: cfg.data_dir.clone(),
+        grpc_addr: cfg.grpc_listen.to_string(),
+        demo_nodes: if cfg.insecure { cfg.demo_nodes } else { 0 },
     };
     svc.sync_live_engines(&svc.raft.state())
         .map_err(anyhow::Error::msg)?;
@@ -191,6 +199,7 @@ mod tests {
             http_listen: None,
             insecure: false,
             bootstrap_self: true,
+            demo_nodes: 0,
         };
         let (svc, pki) = init_control_service(&cfg).await.unwrap();
         let raft_handle = svc.raft.clone();
@@ -324,6 +333,7 @@ mod tests {
                 http_listen: None,
                 insecure: true,
                 bootstrap_self: node_id == 1,
+                demo_nodes: 0,
             };
             let (svc, pki) = init_control_service(&cfg).await.unwrap();
             let raft_svc = svc.raft.rpc_server();
@@ -419,6 +429,7 @@ mod tests {
             http_listen: None,
             insecure: true,
             bootstrap_self: true,
+            demo_nodes: 0,
         };
         let (svc, _) = init_control_service(&cfg).await.unwrap();
         let raft = svc.raft.clone();
@@ -568,7 +579,15 @@ memory = "2GiB"
             )
             .route(
                 "/api/oidc/token",
-                post(|body: String| async move {
+                post(|headers: axum::http::HeaderMap, body: String| async move {
+                    let auth = headers
+                        .get(header::AUTHORIZATION)
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("");
+                    assert!(
+                        auth.starts_with("Basic "),
+                        "expected client_secret_basic Authorization header, got '{auth}'"
+                    );
                     assert!(body.contains("code_verifier="));
                     assert!(body.contains("code=test-auth-code"));
                     Json(serde_json::json!({ "access_token": "mock-authelia-access-token" }))
@@ -601,6 +620,7 @@ memory = "2GiB"
             http_listen: None,
             insecure: true,
             bootstrap_self: true,
+            demo_nodes: 0,
         };
         let (mut svc, _) = init_control_service(&cfg).await.unwrap();
         svc.auth = AuthState::new(
@@ -723,6 +743,131 @@ memory = "2GiB"
             .await
             .unwrap();
         assert_eq!(viewer_denied.status(), StatusCode::FORBIDDEN);
+
+        raft.shutdown().await;
+        let _ = std::fs::remove_dir_all(&base_dir);
+    }
+
+    #[tokio::test]
+    async fn host_networking_storage_join_token_and_pty_console_end_to_end() {
+        use axum::body::Body;
+        use axum::http::{Request as HttpRequest, StatusCode, header};
+        use http_body_util::BodyExt;
+        use tower::ServiceExt;
+
+        let base_dir = std::env::temp_dir().join(format!(
+            "nexus-real-service-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let cfg = DaemonConfig {
+            node_id: 1,
+            data_dir: base_dir.clone(),
+            grpc_listen: "127.0.0.1:0".parse().unwrap(),
+            http_listen: None,
+            insecure: true,
+            bootstrap_self: true,
+            demo_nodes: 0,
+        };
+        let (svc, _) = init_control_service(&cfg).await.unwrap();
+        let raft = svc.raft.clone();
+        let app = build_http_router(svc.clone());
+
+        // 1. Real Linux host introspection
+        let host_resp = app
+            .clone()
+            .oneshot(HttpRequest::get("/v1/host").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(host_resp.status(), StatusCode::OK);
+        let host_json: serde_json::Value =
+            serde_json::from_slice(&host_resp.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert!(!host_json["hostname"].as_str().unwrap_or("").is_empty());
+        assert!(host_json["cpu_cores"].as_u64().unwrap_or(0) >= 1);
+        assert!(host_json["mem_total_bytes"].as_u64().unwrap_or(0) > 0);
+
+        // 2. SDN Network create & list
+        let net_create = app
+            .clone()
+            .oneshot(
+                HttpRequest::post("/v1/networks")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"name":"sdn.lab","cidr":"10.89.0.0/24"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(net_create.status(), StatusCode::OK);
+
+        let nets = app
+            .clone()
+            .oneshot(HttpRequest::get("/v1/networks").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let nets_json: serde_json::Value =
+            serde_json::from_slice(&nets.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        assert!(
+            nets_json["networks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|n| n["name"] == "sdn.lab" && n["gateway"] == "10.89.0.1")
+        );
+
+        // 3. Storage pools & curated catalog
+        let st_resp = app
+            .clone()
+            .oneshot(HttpRequest::get("/v1/storage").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(st_resp.status(), StatusCode::OK);
+        let st_json: serde_json::Value =
+            serde_json::from_slice(&st_resp.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert!(!st_json["catalog"].as_array().unwrap().is_empty());
+
+        // 4. Guided Join Token
+        let jt_resp = app
+            .clone()
+            .oneshot(
+                HttpRequest::post("/v1/cluster/join-token")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(jt_resp.status(), StatusCode::OK);
+        let jt_json: serde_json::Value =
+            serde_json::from_slice(&jt_resp.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert!(jt_json["command"].as_str().unwrap().contains("cluster join"));
+
+        // 5. Real POSIX PTY console session: execute a command and read output
+        let sess = svc
+            .console
+            .create_session("host", None, 80, 24)
+            .expect("spawn pty");
+        let (_, mut rx) = svc.console.subscribe(&sess.id).expect("subscribe pty");
+        svc.console
+            .write_input(&sess.id, "echo NEXUS_PTY_OK\r")
+            .expect("write pty");
+        let mut collected = String::new();
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+        while tokio::time::Instant::now() < deadline && !collected.contains("NEXUS_PTY_OK") {
+            if let Ok(Ok(system::ConsoleEvent::Output { data })) =
+                tokio::time::timeout(std::time::Duration::from_millis(300), rx.recv()).await
+            {
+                collected.push_str(&data);
+            }
+        }
+        assert!(
+            collected.contains("NEXUS_PTY_OK"),
+            "expected PTY output to contain marker, got: {collected:?}"
+        );
+        assert!(svc.console.close(&sess.id));
 
         raft.shutdown().await;
         let _ = std::fs::remove_dir_all(&base_dir);

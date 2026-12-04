@@ -2,7 +2,7 @@ use crate::AuthError;
 use crate::rbac::{AuthenticatedUser, GroupRoleMapping};
 use crate::session::{random_hex_secret, sha256_bytes, unix_now};
 use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::engine::general_purpose::{STANDARD as BASE64_STD, URL_SAFE_NO_PAD};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::header::{AUTHORIZATION, CONTENT_TYPE};
@@ -170,12 +170,17 @@ impl OidcClient {
         }
 
         let disc = self.discover().await?;
+        // RFC 6749 §2.3.1 `client_secret_basic` (Authelia's default for confidential clients):
+        // send client_id + client_secret in HTTP Basic Authorization, never duplicated in the form body.
+        let basic_creds = BASE64_STD.encode(format!(
+            "{}:{}",
+            url_encode(&self.config.client_id),
+            url_encode(&self.config.client_secret)
+        ));
         let form_body = format!(
-            "grant_type=authorization_code&code={}&redirect_uri={}&client_id={}&client_secret={}&code_verifier={}",
+            "grant_type=authorization_code&code={}&redirect_uri={}&code_verifier={}",
             url_encode(code),
             url_encode(&self.config.redirect_uri),
-            url_encode(&self.config.client_id),
-            url_encode(&self.config.client_secret),
             url_encode(&pending.code_verifier),
         );
 
@@ -183,7 +188,7 @@ impl OidcClient {
             Method::POST,
             &disc.token_endpoint,
             Some(("application/x-www-form-urlencoded", form_body)),
-            None,
+            Some(&format!("Basic {basic_creds}")),
         )
         .await?;
         let token_resp: TokenResponse = serde_json::from_slice(&token_raw)
@@ -193,7 +198,7 @@ impl OidcClient {
             Method::GET,
             &disc.userinfo_endpoint,
             None,
-            Some(&token_resp.access_token),
+            Some(&format!("Bearer {}", token_resp.access_token)),
         )
         .await?;
         let info: UserInfoResponse = serde_json::from_slice(&userinfo_raw)
@@ -277,7 +282,7 @@ async fn http_request(
     method: Method,
     raw_url: &str,
     content_and_body: Option<(&str, String)>,
-    bearer: Option<&str>,
+    auth_header: Option<&str>,
 ) -> Result<Vec<u8>, AuthError> {
     let uri: Uri = raw_url
         .parse()
@@ -301,9 +306,11 @@ async fn http_request(
     let mut req_builder = Request::builder()
         .method(method)
         .uri(path_and_query)
-        .header("host", host_header);
-    if let Some(tok) = bearer {
-        req_builder = req_builder.header(AUTHORIZATION, format!("Bearer {tok}"));
+        .header("host", host_header)
+        .header("user-agent", "nexus-control-plane/0.1")
+        .header("accept", "application/json");
+    if let Some(auth) = auth_header {
+        req_builder = req_builder.header(AUTHORIZATION, auth);
     }
     let body = if let Some((ct, text)) = content_and_body {
         req_builder = req_builder.header(CONTENT_TYPE, ct);

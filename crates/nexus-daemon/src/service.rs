@@ -1,3 +1,4 @@
+use crate::system::{ConsoleManager, TaskHub};
 use crate::workloads::{WorkloadSummary, WorkloadSupervisor};
 use nexus_auth::AuthState;
 use nexus_core::manifest::{OffloadRoute, Provider, WriteMode};
@@ -37,9 +38,37 @@ pub struct ControlService {
     pub updater: UpdateManager,
     pub workloads: WorkloadSupervisor,
     pub auth: AuthState,
+    pub tasks: TaskHub,
+    pub console: ConsoleManager,
+    pub data_dir: PathBuf,
+    pub grpc_addr: String,
+    pub demo_nodes: u64,
 }
 
 impl ControlService {
+    /// Returns live Raft cluster members plus any dev-mode `--demo-nodes` peers for UI testing.
+    pub fn cluster_members(&self) -> (Option<u64>, Vec<nexus_raft::ClusterMember>) {
+        let (leader, mut members) = self.raft.members();
+        if self.demo_nodes > 1 {
+            let existing: std::collections::BTreeSet<u64> =
+                members.iter().map(|m| m.node_id).collect();
+            for id in 2..=self.demo_nodes {
+                if existing.contains(&id) {
+                    continue;
+                }
+                let rack = ((id - 1) / 40) + 1;
+                let host = ((id - 1) % 40) + 10;
+                members.push(nexus_raft::ClusterMember {
+                    node_id: id,
+                    addr: format!("10.20.{rack}.{host}:50051"),
+                    is_voter: id <= 5,
+                    is_leader: false,
+                });
+            }
+        }
+        (leader, members)
+    }
+
     /// Hot-reloads router tables, S3 buckets/SigV4 upstreams, and split-DNS from committed Raft state.
     pub fn sync_live_engines(&self, state: &ClusterState) -> Result<(), String> {
         self.router
@@ -319,7 +348,7 @@ impl NexusControl for ControlService {
         &self,
         _request: Request<ListClusterNodesRequest>,
     ) -> Result<Response<ListClusterNodesResponse>, Status> {
-        let (leader, members) = self.raft.members();
+        let (leader, members) = self.cluster_members();
         let nodes = members
             .into_iter()
             .map(|m| ClusterNodeInfo {

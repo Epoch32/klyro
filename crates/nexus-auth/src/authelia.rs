@@ -48,6 +48,7 @@ pub struct AutheliaBootstrapConfig {
     pub session_secret: String,
     pub storage_encryption_key: String,
     pub oidc_hmac_secret: String,
+    pub oidc_rsa_pem: Option<String>,
 }
 
 impl AutheliaBootstrapConfig {
@@ -82,6 +83,7 @@ impl AutheliaBootstrapConfig {
             session_secret: random_hex_secret(32),
             storage_encryption_key: random_hex_secret(32),
             oidc_hmac_secret: random_hex_secret(32),
+            oidc_rsa_pem: None,
             domain,
         }
     }
@@ -110,7 +112,9 @@ pub fn render_caddyfile(cfg: &AutheliaBootstrapConfig) -> String {
     }}
 
     handle {{
-        reverse_proxy 127.0.0.1:8080
+        reverse_proxy 127.0.0.1:8080 {{
+            flush_interval -1
+        }}
     }}
 }}
 "#,
@@ -125,6 +129,18 @@ pub fn render_authelia_configuration(cfg: &AutheliaBootstrapConfig) -> String {
         "{}/auth/callback",
         cfg.nexus_public_url.trim_end_matches('/')
     );
+    let jwks_key_yaml = match &cfg.oidc_rsa_pem {
+        Some(pem) => {
+            let indented = pem
+                .trim()
+                .lines()
+                .map(|l| format!("          {l}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            format!("|\n{indented}")
+        }
+        None => r#"{{ secret "/etc/authelia/oidc_rsa.pem" | mindent 10 "|" | msquote }}"#.into(),
+    };
     format!(
         r#"---
 theme: auto
@@ -182,7 +198,7 @@ identity_providers:
       - key_id: 'nexus-default'
         algorithm: 'RS256'
         use: 'sig'
-        key: {{{{ secret "/etc/authelia/oidc_rsa.pem" | mindent 10 "|" | msquote }}}}
+        key: {jwks_key}
     clients:
       - client_id: '{client_id}'
         client_name: 'Nexus Control Plane'
@@ -199,6 +215,7 @@ identity_providers:
           - 'email'
           - 'groups'
         userinfo_signed_response_alg: 'none'
+        token_endpoint_auth_method: 'client_secret_basic'
 "#,
         listen = cfg.listen_addr,
         jwt_secret = cfg.identity_validation_secret,
@@ -208,6 +225,7 @@ identity_providers:
         nexus_url = cfg.nexus_public_url.trim_end_matches('/'),
         storage_key = cfg.storage_encryption_key,
         oidc_hmac = cfg.oidc_hmac_secret,
+        jwks_key = jwks_key_yaml,
         client_id = cfg.client_id,
         client_secret_digest = cfg.client_secret_digest,
         redirect = redirect,

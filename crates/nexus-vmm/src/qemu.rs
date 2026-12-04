@@ -11,6 +11,7 @@ pub fn plan_qemu(
     images_dir: &str,
 ) -> Result<LaunchPlan, VmmError> {
     let qmp_socket = run_dir.join(format!("{id}.qmp.sock"));
+    let serial_sock = run_dir.join(format!("{id}.serial.sock"));
     let mem_mib = (spec.resources.memory.as_bytes() / (1024 * 1024)).max(128);
 
     let mut args = vec![
@@ -24,7 +25,10 @@ pub fn plan_qemu(
         spec.resources.vcpus.to_string(),
         "-m".into(),
         format!("{mem_mib}M"),
-        "-nographic".into(),
+        "-display".into(),
+        "none".into(),
+        "-serial".into(),
+        format!("unix:{},server,nowait", serial_sock.display()),
         "-qmp".into(),
         format!("unix:{},server,nowait", qmp_socket.display()),
     ];
@@ -35,19 +39,20 @@ pub fn plan_qemu(
 
     for (idx, disk) in spec.disks.iter().enumerate() {
         let dev = resolve_disk_source(&disk.source, images_dir)?;
+        let ro = if dev.ends_with(".iso") { ",readonly=on" } else { "" };
         match disk.bus {
             DiskBus::VirtioBlk => {
                 args.push("-drive".into());
-                args.push(format!("file={dev},if=virtio,format=raw"));
+                args.push(format!("file={dev},if=virtio,format=raw{ro}"));
             }
             DiskBus::Scsi => {
                 args.push("-drive".into());
-                args.push(format!("file={dev},if=scsi,format=raw"));
+                args.push(format!("file={dev},if=scsi,format=raw{ro}"));
             }
             DiskBus::Nvme => {
                 let drive_id = format!("nvme{idx}");
                 args.push("-drive".into());
-                args.push(format!("file={dev},if=none,id={drive_id},format=raw"));
+                args.push(format!("file={dev},if=none,id={drive_id},format=raw{ro}"));
                 args.push("-device".into());
                 args.push(format!("nvme,serial={id}_{idx},drive={drive_id}"));
             }

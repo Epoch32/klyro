@@ -5,6 +5,9 @@
 # Nexus local runtime, generated plugin schema cache, and packaged artifacts
 /.nexus
 /dist
+/web/node_modules
+/web/dist
+/.env.deploy
 
 # OS & editor junk
 .DS_Store

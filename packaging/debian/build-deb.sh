@@ -21,6 +21,7 @@ build_pkg() {
   local name="$1"
   local desc="$2"
   local deps="$3"
+  local recommends="${4:-}"
   local pkg_dir="${STAGE_DIR}/${name}_${VERSION}_${ARCH}"
 
   mkdir -p "${pkg_dir}/DEBIAN"
@@ -32,13 +33,19 @@ Priority: optional
 Architecture: ${ARCH}
 Maintainer: Nexus Maintainers <taco.xr@proton.me>
 Depends: ${deps}
-Description: ${desc}
 EOF
+  if [[ -n "${recommends}" ]]; then
+    echo "Recommends: ${recommends}" >> "${pkg_dir}/DEBIAN/control"
+  fi
+  echo "Description: ${desc}" >> "${pkg_dir}/DEBIAN/control"
 }
 
 # 1. nexus-daemon
 PKG="${STAGE_DIR}/nexus-daemon_${VERSION}_${ARCH}"
-build_pkg "nexus-daemon" "Nexus control-plane, offload daemon, and first-boot TUI wizard" "ca-certificates, iproute2, nftables"
+build_pkg "nexus-daemon" \
+  "Nexus control-plane, offload daemon, and first-boot TUI wizard" \
+  "ca-certificates, curl, iproute2, nftables" \
+  "caddy, avahi-daemon, libnss-mdns, bridge-utils, qemu-system-x86, qemu-utils, ovmf, lxc, containerd, lvm2, fuse3"
 install -Dm755 "${ROOT_DIR}/target/release/nexusd" "${PKG}/usr/bin/nexusd"
 install -Dm755 "${ROOT_DIR}/target/release/nexus-setup" "${PKG}/usr/bin/nexus-setup"
 install -Dm755 "${ROOT_DIR}/packaging/debian/scripts/nexus-issue-banner.sh" "${PKG}/usr/local/libexec/nexus/nexus-issue-banner.sh"
@@ -49,6 +56,10 @@ install -Dm644 "${ROOT_DIR}/packaging/debian/sysctl/99-nexus.conf" "${PKG}/etc/s
 install -Dm644 "${ROOT_DIR}/packaging/debian/apt/nexus.sources" "${PKG}/etc/apt/sources.list.d/nexus.sources"
 if [[ -f "${ROOT_DIR}/dist/apt-repo/nexus-archive-keyring.gpg" ]]; then
   install -Dm644 "${ROOT_DIR}/dist/apt-repo/nexus-archive-keyring.gpg" "${PKG}/usr/share/keyrings/nexus-archive-keyring.gpg"
+fi
+if [[ -d "${ROOT_DIR}/web/dist" ]]; then
+  mkdir -p "${PKG}/usr/share/nexus/web"
+  cp -a "${ROOT_DIR}/web/dist/." "${PKG}/usr/share/nexus/web/"
 fi
 cat > "${PKG}/DEBIAN/conffiles" <<EOF
 /etc/apt/sources.list.d/nexus.sources

@@ -1,8 +1,11 @@
+use crate::system::ConsoleManager;
 use nexus_container::{OciHostConfig, plan_oci_launch};
-use nexus_core::manifest::{VmmKind, Workload};
+use nexus_core::manifest::{DiskBus, VmDisk, VmmKind, Workload};
+use nexus_core::types::Identifier;
 use nexus_lxc::{LxcHostPaths, LxcNetConfig, plan_lxc_start, plan_lxc_stop, render_lxc_config};
 use nexus_sdn::{Ipam, SplitDnsZone};
-use nexus_vmm::DualVmmDriver;
+use nexus_vmm::cloud_init::{CloudInitConfig, CloudInitNet, write_nocloud_seed_iso};
+use nexus_vmm::{DualVmmDriver, deterministic_mac};
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::net::Ipv4Addr;
@@ -82,17 +85,28 @@ pub struct WorkloadSummary {
 pub struct WorkloadSupervisor {
     pids_dir: PathBuf,
     logs_dir: PathBuf,
+    disks_dir: PathBuf,
     vmm: Arc<DualVmmDriver>,
     lxc_paths: LxcHostPaths,
     oci_cfg: OciHostConfig,
     ipam: Ipam,
+    console: ConsoleManager,
     runtimes: Arc<RwLock<BTreeMap<String, RuntimeEntry>>>,
 }
 
 impl WorkloadSupervisor {
-    pub fn new(data_dir: &Path) -> Self {
+    pub fn ipam(&self) -> &Ipam {
+        &self.ipam
+    }
+
+    pub fn logs_dir(&self) -> &Path {
+        &self.logs_dir
+    }
+
+    pub fn new(data_dir: &Path, console: ConsoleManager) -> Self {
         let pids_dir = data_dir.join("run").join("pids");
         let logs_dir = data_dir.join("logs");
+        let disks_dir = data_dir.join("disks");
         let vmm_dir = data_dir.join("run").join("vmm");
         let images_dir = data_dir.join("images").display().to_string();
         let lxc_paths = LxcHostPaths {
@@ -134,10 +148,12 @@ impl WorkloadSupervisor {
         Self {
             pids_dir,
             logs_dir,
+            disks_dir,
             vmm: Arc::new(DualVmmDriver::new(vmm_dir, images_dir)),
             lxc_paths,
             oci_cfg: OciHostConfig::default(),
             ipam,
+            console,
             runtimes: Arc::new(RwLock::new(initial)),
         }
     }
@@ -294,7 +310,7 @@ impl WorkloadSupervisor {
         dns_zone: &SplitDnsZone,
         dry_run: bool,
     ) -> Result<WorkloadSummary, String> {
-        let plan = self.plan(id, workload)?;
+        let mut plan = self.plan(id, workload)?;
         if !plan.dns_name.is_empty() {
             dns_zone.register(&plan.dns_name, plan.ip);
         }
@@ -320,13 +336,71 @@ impl WorkloadSupervisor {
             fs::create_dir_all(&lxc_dir).map_err(|e| e.to_string())?;
             fs::write(lxc_dir.join("config"), &plan.config_preview).map_err(|e| e.to_string())?;
         }
-        if let Workload::Vm(_) = workload {
+        if let Workload::Vm(vm) = workload {
             let _ = fs::create_dir_all(&self.vmm.run_dir);
+            let _ = fs::create_dir_all(&self.disks_dir);
+
+            // 1. Resolve base image & provision an isolated per-VM raw disk so the base template
+            //    is never mutated and Cloud Hypervisor / QEMU always receive a valid writable image.
+            let vm_disk = self.prepare_vm_root_disk(id, &vm.image).await?;
+            let mut patched_vm = vm.clone();
+            patched_vm.image = vm_disk.display().to_string();
+
+            // 1b. If cloud-init is configured, render a NoCloud ISO 9660 + Joliet `cidata` seed
+            //     image and attach it read-only so Debian/Ubuntu/Alpine cloud images configure
+            //     users, passwords, SSH keys, static SDN IP, packages, and runcmd automatically.
+            if let Some(ci_map) = &vm.cloud_init {
+                let ci_cfg = CloudInitConfig::from_manifest_map(ci_map);
+                if ci_cfg.is_active() {
+                    let seed_iso = self.disks_dir.join(format!("{id}-cidata.iso"));
+                    let ci_net = CloudInitNet {
+                        mac_address: deterministic_mac(id),
+                        ip: plan.ip,
+                        prefix_len: plan.prefix_len,
+                        gateway: plan.gateway,
+                    };
+                    write_nocloud_seed_iso(&seed_iso, id, &ci_cfg, &ci_net)
+                        .map_err(|e| format!("failed to build cloud-init seed ISO: {e}"))?;
+                    if let Ok(cidata_id) = Identifier::parse("cidata") {
+                        patched_vm.disks.push(VmDisk {
+                            name: cidata_id,
+                            source: seed_iso.display().to_string(),
+                            size: None,
+                            bus: DiskBus::VirtioBlk,
+                        });
+                    }
+                }
+            }
+
+            let tap = tap_name_for(id);
+            let launch = self
+                .vmm
+                .plan_launch(id, &patched_vm, &tap)
+                .map_err(|e| e.to_string())?;
+
+            // 2. Ensure no orphaned hypervisor from a prior run is still holding this VM's TAP/socket
+            let sock_pattern = format!("/{id}.(ch|qmp).sock");
+            let _ = Command::new("pkill")
+                .args(["-KILL", "-f", &sock_pattern])
+                .status()
+                .await;
+            let _ = fs::remove_file(&launch.control_socket);
+            let _ = fs::remove_file(self.vmm.run_dir.join(format!("{id}.serial.sock")));
+            let _ = fs::remove_file(self.vmm.run_dir.join(format!("{id}.console.log")));
+            let _ = fs::remove_file(self.vmm.run_dir.join(format!("{id}.serial.log")));
+
+            // 3. Ensure SDN bridge (nxbr0) and TAP device exist on the host
+            self.ensure_vm_tap(&tap, plan.gateway, plan.prefix_len)
+                .await?;
+
+            plan.binary = launch.binary;
+            plan.args = launch.args;
         }
 
         let log_file = OpenOptions::new()
             .create(true)
-            .append(true)
+            .truncate(true)
+            .write(true)
             .open(&plan.log_path)
             .map_err(|e| e.to_string())?;
         let stderr_file = log_file.try_clone().map_err(|e| e.to_string())?;
@@ -339,9 +413,45 @@ impl WorkloadSupervisor {
 
         match workload {
             Workload::Vm(_) => {
-                let child = cmd
+                let mut child = cmd
                     .spawn()
                     .map_err(|e| format!("failed to launch '{}': {e}", plan.binary))?;
+
+                // Immediately attach the persistent serial hub to ttyS0 so millisecond-0 UEFI,
+                // GRUB, and Linux kernel boot output is captured into scrollback & Live Logs.
+                let serial_sock = self.vmm.run_dir.join(format!("{id}.serial.sock"));
+                self.console
+                    .attach_vm_serial(id, serial_sock, plan.log_path.clone());
+
+                // Give the hypervisor a brief moment to initialize and catch immediate startup errors
+                // (missing firmware, bad disk format, TAP permission failure, etc.) instead of falsely
+                // reporting "Started".
+                tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+                if let Ok(Some(exit_status)) = child.try_wait() {
+                    self.console.detach_vm_serial(id);
+                    let tail = self.tail_logs(id, 15).unwrap_or_default();
+                    let detail = if tail.trim().is_empty() {
+                        format!("'{}' exited immediately ({exit_status})", plan.binary)
+                    } else {
+                        format!(
+                            "'{}' exited immediately ({exit_status}): {}",
+                            plan.binary,
+                            tail.trim()
+                        )
+                    };
+                    let _ = fs::remove_file(self.pid_path(id));
+                    self.set_entry(
+                        id,
+                        RuntimeEntry {
+                            state: WorkloadState::Failed,
+                            pid: None,
+                            ip: Some(plan.ip),
+                            last_error: Some(detail.clone()),
+                        },
+                    );
+                    return Err(detail);
+                }
+
                 let pid = child.id().unwrap_or(0);
                 if pid > 0 {
                     let _ = fs::write(self.pid_path(id), format!("{pid}\n"));
@@ -355,7 +465,34 @@ impl WorkloadSupervisor {
                         last_error: None,
                     },
                 );
-                info!(workload = id, pid, binary = %plan.binary, "started detached VM workload");
+
+                // Reap the child process cleanly when it eventually exits so no zombie remains.
+                let runtimes = self.runtimes.clone();
+                let pid_file = self.pid_path(id);
+                let wid = id.to_string();
+                let ip = plan.ip;
+                tokio::spawn(async move {
+                    let status = child.wait().await;
+                    let _ = fs::remove_file(&pid_file);
+                    let failed = matches!(status, Ok(s) if !s.success());
+                    if let Ok(mut map) = runtimes.write() {
+                        map.insert(
+                            wid,
+                            RuntimeEntry {
+                                state: if failed {
+                                    WorkloadState::Failed
+                                } else {
+                                    WorkloadState::Stopped
+                                },
+                                pid: None,
+                                ip: Some(ip),
+                                last_error: None,
+                            },
+                        );
+                    }
+                });
+
+                info!(workload = id, pid, binary = %plan.binary, "started VM workload");
             }
             Workload::Lxc(_) | Workload::Oci(_) => {
                 let status = cmd
@@ -404,13 +541,39 @@ impl WorkloadSupervisor {
 
         match workload {
             Workload::Vm(_) => {
+                self.console.detach_vm_serial(id);
                 if let Some(pid) = entry.pid {
                     let sig = if force { "-KILL" } else { "-TERM" };
                     let _ = Command::new("kill")
                         .args([sig, &pid.to_string()])
                         .status()
                         .await;
+                    // Wait up to 2.5s for the hypervisor to exit and release its TAP fd, then SIGKILL.
+                    for _ in 0..25 {
+                        if !process_alive(pid) {
+                            break;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    }
+                    if process_alive(pid) {
+                        let _ = Command::new("kill")
+                            .args(["-KILL", &pid.to_string()])
+                            .status()
+                            .await;
+                        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                    }
                 }
+                // Reap any orphaned hypervisor process still bound to this VM's API/QMP socket.
+                let sock_pattern = format!("/{id}.(ch|qmp).sock");
+                let _ = Command::new("pkill")
+                    .args(["-KILL", "-f", &sock_pattern])
+                    .status()
+                    .await;
+                let tap = tap_name_for(id);
+                let _ = Command::new("ip")
+                    .args(["link", "del", &tap])
+                    .status()
+                    .await;
                 let _ = fs::remove_file(self.pid_path(id));
             }
             Workload::Lxc(_) => {
@@ -466,17 +629,147 @@ impl WorkloadSupervisor {
     }
 
     pub fn tail_logs(&self, id: &str, tail_lines: usize) -> Result<String, String> {
+        let mut combined = String::new();
         let path = self.logs_dir.join(format!("{id}.log"));
-        if !path.exists() {
-            return Ok(String::new());
+        if path.exists()
+            && let Ok(content) = fs::read_to_string(&path)
+            && !content.trim().is_empty()
+        {
+            combined.push_str(&content);
         }
-        let content = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        if tail_lines == 0 {
-            return Ok(content);
+        for extra_name in [format!("{id}.console.log"), format!("{id}.serial.log")] {
+            let serial_path = self.vmm.run_dir.join(extra_name);
+            if serial_path.exists()
+                && let Ok(serial) = fs::read_to_string(&serial_path)
+                && !serial.trim().is_empty()
+            {
+                if !combined.is_empty() {
+                    combined.push_str("\n--- Guest Console ---\n");
+                }
+                combined.push_str(&serial);
+            }
         }
-        let lines: Vec<&str> = content.lines().collect();
+        if combined.is_empty() || tail_lines == 0 {
+            return Ok(combined);
+        }
+        let lines: Vec<&str> = combined.lines().collect();
         let start = lines.len().saturating_sub(tail_lines);
         Ok(lines[start..].join("\n"))
+    }
+
+    async fn prepare_vm_root_disk(&self, id: &str, image_ref: &str) -> Result<PathBuf, String> {
+        // Explicit block devices / ZFS / LVM / offload URIs are attached directly.
+        if image_ref.starts_with("zfs://")
+            || image_ref.starts_with("lvm://")
+            || image_ref.starts_with("offload.")
+            || image_ref.starts_with("/dev/")
+        {
+            return Ok(PathBuf::from(image_ref));
+        }
+
+        // Reuse existing per-VM writable disk if already provisioned.
+        let vm_disk = self.disks_dir.join(format!("{id}.raw"));
+        if vm_disk.is_file() {
+            return Ok(vm_disk);
+        }
+
+        let resolved = nexus_vmm::storage::resolve_disk_source(image_ref, &self.vmm.images_dir)
+            .map_err(|e| e.to_string())?;
+        let src = PathBuf::from(&resolved);
+        if !src.is_file() {
+            return Err(format!(
+                "Base image '{image_ref}' not found in {} — download it first in Storage & Images.",
+                self.vmm.images_dir
+            ));
+        }
+
+        // ISO images are booted directly read-only without conversion.
+        if src.extension().and_then(|e| e.to_str()) == Some("iso") {
+            return Ok(src);
+        }
+
+        // Convert qcow2/img to an isolated per-VM raw disk via qemu-img, or reflink-copy if raw.
+        let tmp = self.disks_dir.join(format!("{id}.raw.part"));
+        let needs_convert = matches!(
+            src.extension().and_then(|e| e.to_str()),
+            Some("qcow2" | "img")
+        );
+        if needs_convert {
+            let out = Command::new("qemu-img")
+                .args(["convert", "-O", "raw"])
+                .arg(&src)
+                .arg(&tmp)
+                .output()
+                .await
+                .map_err(|e| {
+                    format!(
+                        "failed to run qemu-img to convert '{}': {e} (install qemu-utils)",
+                        src.display()
+                    )
+                })?;
+            if !out.status.success() {
+                let _ = fs::remove_file(&tmp);
+                return Err(format!(
+                    "qemu-img convert failed: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                ));
+            }
+        } else {
+            let out = Command::new("cp")
+                .args(["--reflink=auto"])
+                .arg(&src)
+                .arg(&tmp)
+                .output()
+                .await
+                .map_err(|e| format!("failed to clone VM disk: {e}"))?;
+            if !out.status.success() {
+                let _ = fs::remove_file(&tmp);
+                return Err(format!(
+                    "failed to clone VM disk: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                ));
+            }
+        }
+        fs::rename(&tmp, &vm_disk).map_err(|e| format!("finalize VM disk: {e}"))?;
+        Ok(vm_disk)
+    }
+
+    pub fn reset_vm_disk(&self, id: &str) {
+        let _ = fs::remove_file(self.disks_dir.join(format!("{id}.raw")));
+    }
+
+    async fn ensure_vm_tap(
+        &self,
+        tap: &str,
+        gateway: Ipv4Addr,
+        prefix_len: u8,
+    ) -> Result<(), String> {
+        let bridge = "nxbr0";
+        let subnet_mask = !0u32 << (32 - prefix_len);
+        let subnet_net = Ipv4Addr::from(u32::from(gateway) & subnet_mask);
+        let subnet_cidr = format!("{subnet_net}/{prefix_len}");
+        let script = format!(
+            "set -e; \
+             ip link show {bridge} >/dev/null 2>&1 || (ip link add name {bridge} type bridge && ip addr add {gateway}/{prefix_len} dev {bridge} && ip link set {bridge} up); \
+             ip link del {tap} >/dev/null 2>&1 || true; \
+             ip tuntap add dev {tap} mode tap && ip link set {tap} master {bridge} && ip link set {tap} up; \
+             sysctl -qw net.ipv4.ip_forward=1 || true; \
+             if command -v nft >/dev/null 2>&1; then \
+               nft list table ip nexus_nat >/dev/null 2>&1 || (nft add table ip nexus_nat && nft 'add chain ip nexus_nat postrouting {{ type nat hook postrouting priority srcnat; policy accept; }}' && nft add rule ip nexus_nat postrouting ip saddr {subnet_cidr} oifname != \"{bridge}\" masquerade); \
+             fi"
+        );
+        let out = Command::new("sh")
+            .args(["-c", &script])
+            .output()
+            .await
+            .map_err(|e| format!("failed to configure VM TAP '{tap}': {e}"))?;
+        if !out.status.success() {
+            return Err(format!(
+                "failed to set up SDN bridge '{bridge}' / TAP '{tap}': {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+        Ok(())
     }
 
     fn pid_path(&self, id: &str) -> PathBuf {

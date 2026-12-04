@@ -51,6 +51,18 @@ impl SubnetPool {
         self.prefix_len
     }
 
+    pub fn cidr(&self) -> String {
+        format!("{}/{}", Ipv4Addr::from(self.network), self.prefix_len)
+    }
+
+    pub fn capacity(&self) -> u32 {
+        (1u32 << (32 - self.prefix_len)).saturating_sub(3)
+    }
+
+    pub fn allocations(&self) -> BTreeMap<String, Ipv4Addr> {
+        self.allocated.clone()
+    }
+
     pub fn allocate(&mut self, owner_id: &str) -> Result<Ipv4Addr, SdnError> {
         if let Some(&existing) = self.allocated.get(owner_id) {
             return Ok(existing);
@@ -106,5 +118,17 @@ impl Ipam {
             .expect("ipam lock")
             .get_mut(network)?
             .release(owner_id)
+    }
+
+    pub fn remove_network(&self, name: &str) -> bool {
+        self.pools
+            .write()
+            .expect("ipam lock")
+            .remove(name)
+            .is_some()
+    }
+
+    pub fn snapshot(&self) -> BTreeMap<String, SubnetPool> {
+        self.pools.read().expect("ipam lock").clone()
     }
 }

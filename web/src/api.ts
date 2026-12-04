@@ -1,0 +1,510 @@
+export interface AuthUser {
+  sub: string;
+  username: string;
+  email: string;
+  role: "viewer" | "operator" | "admin";
+  groups: string[];
+  auth_method: string;
+}
+
+export interface AuthMeResponse {
+  authenticated: boolean;
+  oidc_configured: boolean;
+  enforce_auth: boolean;
+  user: AuthUser | null;
+}
+
+export interface NodeStatus {
+  node_id: number;
+  raft_role: string;
+  raft_term: number;
+  last_applied_index: number;
+  providers: number;
+  offloads: number;
+  workloads: number;
+  secrets: number;
+  caller: string;
+  role: string;
+}
+
+export interface TelemetryPoint {
+  time: string;
+  cpu: number;
+  ram: number;
+  gpu: number;
+}
+
+export interface TelemetryResponse {
+  cpu_util: number;
+  ram_util: number;
+  disk_util: number;
+  gpu_util: number;
+  gpu_sessions: number;
+}
+
+export interface ClusterNode {
+  node_id: number;
+  addr: string;
+  is_voter: boolean;
+  is_leader: boolean;
+}
+
+export interface WorkloadItem {
+  id: string;
+  kind: string;
+  state: "running" | "stopped" | "failed";
+  pid: number;
+  ip: string;
+  dns_name: string;
+  vcpus: number;
+  memory_bytes: number;
+  command_line: string;
+  log_path: string;
+  message: string;
+}
+
+export interface CloudInitConfig {
+  enabled: boolean;
+  hostname: string;
+  username: string;
+  password: string;
+  ssh_pwauth: boolean;
+  ssh_authorized_keys: string[];
+  packages: string[];
+  runcmd: string[];
+  timezone: string;
+  use_dhcp: boolean;
+  nameservers: string[];
+  custom_user_data: string;
+}
+
+export interface WorkloadInspect {
+  workload: WorkloadItem;
+  config_preview: string;
+  cloud_init?: CloudInitConfig | null;
+}
+
+export interface OffloadProvider {
+  id: string;
+  kind: string;
+  target: string;
+}
+
+export interface OffloadRouteInfo {
+  id: string;
+  engine: string;
+  mode: string;
+  monthly_spend_usd: number;
+  monthly_budget_usd: number | null;
+  monthly_egress_gb: number;
+  max_egress_gb_month: number | null;
+  requests: number;
+  on_budget_exceeded: string;
+}
+
+export interface OffloadsResponse {
+  providers: OffloadProvider[];
+  routes: OffloadRouteInfo[];
+}
+
+export interface PendingPackage {
+  name: string;
+  current_version: string;
+  candidate_version: string;
+  is_nexus_package: boolean;
+  requires_reboot: boolean;
+}
+
+export interface UpdateCheckResponse {
+  channel: string;
+  repo_url: string;
+  snapshot_backend: string;
+  reboot_required: boolean;
+  pending: PendingPackage[];
+}
+
+export interface SnapshotItem {
+  id: string;
+  backend: string;
+  created: string;
+}
+
+export interface ApiTokenItem {
+  id: string;
+  label: string;
+  role: string;
+  created_at: number;
+}
+
+async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {})
+    },
+    ...init
+  });
+  const text = await res.text();
+  let data: any = {};
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = { error: text };
+    }
+  }
+  if (!res.ok) {
+    throw new Error(data?.error || `HTTP ${res.status}`);
+  }
+  return data as T;
+}
+
+export async function fetchAuthMe(): Promise<AuthMeResponse> {
+  const res = await fetch("/auth/me", { credentials: "include" });
+  const data = (await res.json()) as AuthMeResponse;
+  return data;
+}
+
+export const api = {
+  logout: () => apiFetch<{ logged_out: boolean }>("/auth/logout", { method: "POST" }),
+  status: () => apiFetch<NodeStatus>("/v1/status"),
+  telemetry: () => apiFetch<TelemetryResponse>("/v1/telemetry"),
+  clusterNodes: () => apiFetch<{ leader_id: number; nodes: ClusterNode[] }>("/v1/cluster/nodes"),
+  workloads: () => apiFetch<WorkloadItem[]>("/v1/workloads"),
+  createWorkload: (payload: {
+    id: string;
+    kind: "vm" | "lxc" | "oci";
+    vmm?: string;
+    image?: string;
+    template?: string;
+    unprivileged?: boolean;
+    vcpus: number;
+    memory: string;
+    network: string;
+    dns_name?: string;
+    cloud_init?: CloudInitConfig;
+  }) =>
+    apiFetch<WorkloadItem>("/v1/workloads", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  updateCloudInit: (
+    id: string,
+    payload: { cloud_init: CloudInitConfig; reset_disk?: boolean; restart?: boolean }
+  ) =>
+    apiFetch<{ ok: boolean; message: string }>(
+      `/v1/workloads/${encodeURIComponent(id)}/cloud-init`,
+      {
+        method: "PUT",
+        body: JSON.stringify(payload)
+      }
+    ),
+  deleteWorkload: (id: string) =>
+    apiFetch<{ deleted: boolean }>(`/v1/workloads/${encodeURIComponent(id)}`, {
+      method: "DELETE"
+    }),
+  importCompose: (yaml: string, network = "sdn.default", dryRun = false) =>
+    apiFetch<{ applied: boolean; workloads: string[]; toml: string }>(
+      "/v1/workloads/import-compose",
+      {
+        method: "POST",
+        body: JSON.stringify({ yaml, network, dry_run: dryRun })
+      }
+    ),
+  startWorkload: (id: string, dryRun = false) =>
+    apiFetch<WorkloadItem>(`/v1/workloads/${encodeURIComponent(id)}/start`, {
+      method: "POST",
+      body: JSON.stringify({ dry_run: dryRun })
+    }),
+  stopWorkload: (id: string, force = false) =>
+    apiFetch<WorkloadItem>(`/v1/workloads/${encodeURIComponent(id)}/stop`, {
+      method: "POST",
+      body: JSON.stringify({ force })
+    }),
+  restartWorkload: (id: string) =>
+    apiFetch<WorkloadItem>(`/v1/workloads/${encodeURIComponent(id)}/restart`, {
+      method: "POST"
+    }),
+  inspectWorkload: (id: string) =>
+    apiFetch<WorkloadInspect>(`/v1/workloads/${encodeURIComponent(id)}/inspect`),
+  workloadLogs: (id: string, tail = 120) =>
+    apiFetch<{ id: string; logs: string }>(
+      `/v1/workloads/${encodeURIComponent(id)}/logs?tail=${tail}`
+    ),
+  offloads: () => apiFetch<OffloadsResponse>("/v1/offloads"),
+  createProvider: (payload: {
+    id: string;
+    endpoint: string;
+    region: string;
+    access_key?: string;
+    secret_key?: string;
+    force_path_style?: boolean;
+  }) =>
+    apiFetch<{ id: string; vault_uri: string }>("/v1/providers", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  deleteProvider: (id: string) =>
+    apiFetch<{ deleted: boolean }>(`/v1/providers/${encodeURIComponent(id)}`, {
+      method: "DELETE"
+    }),
+  createOffload: (payload: {
+    id: string;
+    engine: string;
+    provider_id: string;
+    bucket?: string;
+    listen_host?: string;
+    cache_size?: string;
+    mode?: string;
+    monthly_budget_usd?: number | null;
+    max_egress_gb_month?: number | null;
+    on_budget_exceeded?: string;
+  }) =>
+    apiFetch<{ id: string; created: boolean }>("/v1/offloads", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  deleteOffload: (id: string) =>
+    apiFetch<{ deleted: boolean }>(`/v1/offloads/${encodeURIComponent(id)}`, {
+      method: "DELETE"
+    }),
+  joinCluster: (nodeId: number, addr: string) =>
+    apiFetch<{ joined: boolean; node_id: number; leader_id: number }>("/v1/cluster/join", {
+      method: "POST",
+      body: JSON.stringify({ node_id: nodeId, addr })
+    }),
+  listSecrets: () => apiFetch<{ paths: string[] }>("/v1/secrets"),
+  putSecret: (path: string, value: string) =>
+    apiFetch<{ vault_uri: string; raft_index: number }>("/v1/secrets", {
+      method: "POST",
+      body: JSON.stringify({ path, value })
+    }),
+  deleteSecret: (path: string) =>
+    apiFetch<{ deleted: boolean }>(`/v1/secrets/${path}`, {
+      method: "DELETE"
+    }),
+  setUpdateChannel: (channel: string, repoUrl = "") =>
+    apiFetch<{ channel: string; repo_url: string }>("/v1/updates/channel", {
+      method: "POST",
+      body: JSON.stringify({ channel, repo_url: repoUrl })
+    }),
+  applyManifests: (files: { path: string; toml_content: string }[], dryRun = false) =>
+    apiFetch<{
+      applied: boolean;
+      ok: boolean;
+      raft_index?: number;
+      diagnostics: { severity: string; file: string; subject: string; message: string }[];
+    }>("/v1/manifests/apply", {
+      method: "POST",
+      body: JSON.stringify({ files, dry_run: dryRun })
+    }),
+  checkUpdates: () => apiFetch<UpdateCheckResponse>("/v1/updates/check"),
+  applyUpdates: (nexusOnly: boolean, dryRun = false) =>
+    apiFetch<{ applied: boolean; snapshot_id?: string; message: string; reboot_required: boolean }>(
+      "/v1/updates/apply",
+      {
+        method: "POST",
+        body: JSON.stringify({ nexus_only: nexusOnly, dry_run: dryRun })
+      }
+    ),
+  snapshots: () => apiFetch<{ snapshots: SnapshotItem[] }>("/v1/updates/snapshots"),
+  rollbackSnapshot: (snapshotId: string) =>
+    apiFetch<{ message: string }>("/v1/updates/rollback", {
+      method: "POST",
+      body: JSON.stringify({ snapshot_id: snapshotId })
+    }),
+  listTokens: () => apiFetch<{ tokens: ApiTokenItem[] }>("/v1/tokens"),
+  createToken: (label: string, role: string) =>
+    apiFetch<{ token: string; record: ApiTokenItem }>("/v1/tokens", {
+      method: "POST",
+      body: JSON.stringify({ label, role })
+    }),
+  revokeToken: (id: string) =>
+    apiFetch<{ revoked: boolean }>(`/v1/tokens/${encodeURIComponent(id)}`, {
+      method: "DELETE"
+    }),
+  host: () => apiFetch<HostSnapshot>("/v1/host"),
+  installComponent: (component: string) =>
+    apiFetch<{ task_id: string }>("/v1/host/components/install", {
+      method: "POST",
+      body: JSON.stringify({ component })
+    }),
+  controlService: (name: string, action: "start" | "stop" | "restart") =>
+    apiFetch<{ ok: boolean; message: string }>(
+      `/v1/host/services/${encodeURIComponent(name)}/${action}`,
+      { method: "POST" }
+    ),
+  bootstrapSso: (payload: {
+    domain: string;
+    admin_username: string;
+    admin_email: string;
+    admin_password: string;
+  }) =>
+    apiFetch<{ ok: boolean; public_url: string; message: string }>("/v1/host/bootstrap-sso", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  tasks: () => apiFetch<{ tasks: TaskRecord[] }>("/v1/tasks"),
+  networks: () => apiFetch<NetworksResponse>("/v1/networks"),
+  createNetwork: (name: string, cidr: string) =>
+    apiFetch<{ name: string; cidr: string; gateway: string }>("/v1/networks", {
+      method: "POST",
+      body: JSON.stringify({ name, cidr })
+    }),
+  deleteNetwork: (name: string) =>
+    apiFetch<{ deleted: string }>(`/v1/networks/${encodeURIComponent(name)}`, {
+      method: "DELETE"
+    }),
+  storage: () => apiFetch<StorageResponse>("/v1/storage"),
+  pullImage: (catalogId: string, url = "") =>
+    apiFetch<{ task_id: string }>("/v1/images/pull", {
+      method: "POST",
+      body: JSON.stringify({ catalog_id: catalogId, url })
+    }),
+  deleteImage: (name: string) =>
+    apiFetch<{ deleted: string }>(`/v1/images/${encodeURIComponent(name)}`, {
+      method: "DELETE"
+    }),
+  createJoinToken: () =>
+    apiFetch<JoinTokenResponse>("/v1/cluster/join-token", { method: "POST" }),
+  listConsoleSessions: () => apiFetch<{ sessions: ConsoleSessionInfo[] }>("/v1/console/sessions"),
+  createConsoleSession: (target = "host", cols = 100, rows = 28) =>
+    apiFetch<{ session: ConsoleSessionInfo; scrollback?: string }>("/v1/console/sessions", {
+      method: "POST",
+      body: JSON.stringify({ target, cols, rows })
+    }),
+  sendConsoleInput: (id: string, payload: { data?: string; cols?: number; rows?: number }) =>
+    apiFetch<{ ok: boolean }>(`/v1/console/sessions/${encodeURIComponent(id)}/input`, {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  closeConsoleSession: (id: string) =>
+    apiFetch<{ closed: boolean }>(`/v1/console/sessions/${encodeURIComponent(id)}`, {
+      method: "DELETE"
+    })
+};
+
+export interface HostServiceInfo {
+  name: string;
+  label: string;
+  state: "active" | "inactive" | "available" | "missing" | string;
+  detail: string;
+  installable: boolean;
+}
+
+export interface HostInterfaceInfo {
+  name: string;
+  state: string;
+  mac: string;
+  ipv4: string[];
+  rx_bytes: number;
+  tx_bytes: number;
+  is_bridge: boolean;
+}
+
+export interface StoragePoolInfo {
+  name: string;
+  mountpoint: string;
+  fstype: string;
+  total_bytes: number;
+  used_bytes: number;
+  avail_bytes: number;
+  used_pct: number;
+}
+
+export interface HostSnapshot {
+  hostname: string;
+  os_name: string;
+  kernel: string;
+  arch: string;
+  uptime_secs: number;
+  load_avg: [number, number, number];
+  cpu_model: string;
+  cpu_cores: number;
+  mem_total_bytes: number;
+  mem_used_bytes: number;
+  mem_avail_bytes: number;
+  kvm_available: boolean;
+  services: HostServiceInfo[];
+  interfaces: HostInterfaceInfo[];
+  storage_pools: StoragePoolInfo[];
+}
+
+export interface TaskRecord {
+  id: string;
+  kind: string;
+  title: string;
+  target: string;
+  status: "running" | "succeeded" | "failed" | string;
+  progress_pct?: number | null;
+  started_at_ms: number;
+  finished_at_ms?: number | null;
+  summary: string;
+  lines: string[];
+}
+
+export interface SdnNetworkInfo {
+  name: string;
+  cidr: string;
+  gateway: string;
+  prefix_len: number;
+  capacity: number;
+  allocated_count: number;
+  allocations: { owner: string; ip: string }[];
+  builtin: boolean;
+}
+
+export interface DnsRecordInfo {
+  fqdn: string;
+  ip: string;
+  kind: string;
+}
+
+export interface NetworksResponse {
+  networks: SdnNetworkInfo[];
+  dns_records: DnsRecordInfo[];
+  offload_gateway: string;
+  interfaces: HostInterfaceInfo[];
+}
+
+export interface LocalImageInfo {
+  name: string;
+  kind: string;
+  size_bytes: number;
+  modified_ms: number;
+  path: string;
+}
+
+export interface CatalogImage {
+  id: string;
+  label: string;
+  kind: "vm" | "lxc" | "oci" | string;
+  description: string;
+  filename: string;
+  download_url: string;
+  approx_size: string;
+  installed: boolean;
+}
+
+export interface StorageResponse {
+  pools: StoragePoolInfo[];
+  local_images: LocalImageInfo[];
+  catalog: CatalogImage[];
+  images_dir: string;
+}
+
+export interface JoinTokenResponse {
+  next_node_id: number;
+  leader_addr: string;
+  token: string;
+  token_id: string;
+  command: string;
+}
+
+export interface ConsoleSessionInfo {
+  id: string;
+  target: string;
+  command: string;
+  created_at_ms: number;
+}

@@ -128,6 +128,14 @@ impl OffloadRouter {
         self
     }
 
+    pub fn telemetry_snapshot(&self) -> TelemetrySnapshot {
+        self.telemetry.snapshot()
+    }
+
+    pub fn route_usage(&self, route_id: &str) -> nexus_telemetry::RouteUsage {
+        self.ledger.usage(route_id)
+    }
+
     pub fn ledger(&self) -> &SpendLedger {
         &self.ledger
     }

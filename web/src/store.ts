@@ -1,0 +1,365 @@
+import { computed, signal } from "@epoch32/visage";
+import { toast } from "@epoch32/visage/ui";
+import {
+  type ApiTokenItem,
+  type AuthMeResponse,
+  api,
+  type ClusterNode,
+  fetchAuthMe,
+  type HostSnapshot,
+  type NetworksResponse,
+  type NodeStatus,
+  type OffloadsResponse,
+  type SnapshotItem,
+  type StorageResponse,
+  type TaskRecord,
+  type TelemetryPoint,
+  type UpdateCheckResponse,
+  type WorkloadItem
+} from "./api";
+
+function fmtTime(date = new Date()): string {
+  const m = String(date.getMinutes()).padStart(2, "0");
+  const s = String(date.getSeconds()).padStart(2, "0");
+  return `${m}:${s}`;
+}
+
+export function fmtMem(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  const gib = bytes / (1024 * 1024 * 1024);
+  if (gib >= 1024) return `${(gib / 1024).toFixed(2)} TiB`;
+  if (gib >= 1) return `${gib.toFixed(1)} GiB`;
+  const mib = bytes / (1024 * 1024);
+  if (mib >= 1) return `${Math.round(mib)} MiB`;
+  const kib = bytes / 1024;
+  if (kib >= 1) return `${Math.round(kib)} KiB`;
+  return `${bytes} B`;
+}
+
+export function fmtUptime(secs: number): string {
+  if (!secs || secs < 60) return `${secs || 0}s`;
+  const d = Math.floor(secs / 86400);
+  const h = Math.floor((secs % 86400) / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h ${m}m`;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m`;
+}
+
+export function fmtAgo(tsMs: number): string {
+  if (!tsMs) return "just now";
+  const diff = Math.max(0, Math.floor((Date.now() - tsMs) / 1000));
+  if (diff < 5) return "just now";
+  if (diff < 60) return `${diff}s ago`;
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return `${Math.floor(diff / 86400)}d ago`;
+}
+
+export const auth = signal<AuthMeResponse | null>(null);
+export const status = signal<NodeStatus | null>(null);
+export const host = signal<HostSnapshot | null>(null);
+export const nodes = signal<ClusterNode[]>([]);
+export const workloads = signal<WorkloadItem[]>([]);
+export const offloads = signal<OffloadsResponse>({ providers: [], routes: [] });
+export const networks = signal<NetworksResponse>({
+  networks: [],
+  dns_records: [],
+  offload_gateway: "127.0.0.1",
+  interfaces: []
+});
+export const storage = signal<StorageResponse>({
+  pools: [],
+  local_images: [],
+  catalog: [],
+  images_dir: ""
+});
+export const tasks = signal<TaskRecord[]>([]);
+export const connectionState = signal<"connecting" | "live" | "reconnecting">("connecting");
+
+export const telemetryHistory = signal<TelemetryPoint[]>([
+  { time: fmtTime(), cpu: 0, ram: 0, gpu: 0 }
+]);
+export const latestDisk = signal<number>(0);
+
+export const updateInfo = signal<UpdateCheckResponse | null>(null);
+export const snapshots = signal<SnapshotItem[]>([]);
+export const updateBusy = signal<boolean>(false);
+export const tokens = signal<ApiTokenItem[]>([]);
+export const secretPaths = signal<string[]>([]);
+
+export const pinnedNodeIds = signal<number[]>([], { persist: "nexus.ui.pinnedNodes" });
+export const paletteOpen = signal<boolean>(false);
+export const taskDrawerOpen = signal<boolean>(false);
+
+export const isAdmin = computed(() => auth()?.user?.role === "admin");
+export const canOperate = computed(() => {
+  const r = auth()?.user?.role;
+  return r === "admin" || r === "operator";
+});
+export const runningWorkloadsCount = computed(
+  () => workloads().filter((w) => w.state === "running").length
+);
+export const runningTasksCount = computed(
+  () => tasks().filter((t) => t.status === "running").length
+);
+export const voterCount = computed(() => nodes().filter((n) => n.is_voter).length);
+export const quorumSize = computed(() => Math.floor(voterCount() / 2) + 1);
+export const pinnedNodes = computed<ClusterNode[]>(() => {
+  const set = new Set(pinnedNodeIds());
+  return nodes().filter((n) => set.has(n.node_id));
+});
+export const totalMonthlySpend = computed(() =>
+  offloads().routes.reduce((sum, r) => sum + (r.monthly_spend_usd || 0), 0)
+);
+export const totalMonthlyCap = computed(() =>
+  offloads().routes.reduce((sum, r) => sum + (r.monthly_budget_usd || 0), 0)
+);
+export const missingComponents = computed(() =>
+  (host()?.services ?? []).filter((s) => s.installable && s.state === "missing")
+);
+
+export async function installHostComponent(component: string): Promise<void> {
+  try {
+    await api.installComponent(component);
+    toast.info(
+      component === "all"
+        ? "Installing missing appliance stack — watch progress in Activity"
+        : `Installing '${component}' — watch progress in Activity`
+    );
+    taskDrawerOpen.set(true);
+  } catch (err: any) {
+    toast.error(err?.message || `Failed to start install for '${component}'`);
+  }
+}
+
+export function togglePinNode(id: number): void {
+  const wasPinned = pinnedNodeIds().includes(id);
+  pinnedNodeIds.update((prev) =>
+    prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+  );
+  toast.info(wasPinned ? `Unpinned node-${id}` : `Pinned node-${id} to sidebar`);
+}
+
+let eventSource: EventSource | null = null;
+
+export function connectEventStream(): void {
+  if (eventSource) {
+    eventSource.close();
+    eventSource = null;
+  }
+  connectionState.set("connecting");
+  const es = new EventSource("/v1/events");
+  eventSource = es;
+
+  es.onopen = () => {
+    connectionState.set("live");
+  };
+
+  es.onmessage = (ev) => {
+    connectionState.set("live");
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === "task_updated" && msg.task) {
+        const incoming: TaskRecord = msg.task;
+        tasks.update((prev) => {
+          const idx = prev.findIndex((t) => t.id === incoming.id);
+          if (idx >= 0) {
+            const next = [...prev];
+            next[idx] = incoming;
+            return next;
+          }
+          return [incoming, ...prev].slice(0, 80);
+        });
+      } else if (msg.type === "state_changed") {
+        if (msg.scope === "networking") {
+          void refreshNetworking();
+        } else if (msg.scope === "storage") {
+          void refreshStorage();
+        } else if (msg.scope === "host") {
+          void refreshHost();
+        } else {
+          void refreshCore();
+        }
+      }
+    } catch {
+      // Ignore malformed frames
+    }
+  };
+
+  es.onerror = () => {
+    connectionState.set("reconnecting");
+  };
+}
+
+export async function refreshHost(): Promise<void> {
+  try {
+    host.set(await api.host());
+  } catch {
+    // non-fatal
+  }
+}
+
+export async function refreshNetworking(): Promise<void> {
+  try {
+    networks.set(await api.networks());
+  } catch {
+    // non-fatal
+  }
+}
+
+export async function refreshStorage(): Promise<void> {
+  try {
+    storage.set(await api.storage());
+  } catch {
+    // non-fatal
+  }
+}
+
+export async function refreshCore(): Promise<void> {
+  try {
+    const [st, cl, wl, off, tk] = await Promise.all([
+      api.status(),
+      api.clusterNodes(),
+      api.workloads(),
+      api.offloads(),
+      api.tasks()
+    ]);
+    status.set(st);
+    nodes.set(cl.nodes);
+    workloads.set(wl);
+    offloads.set(off);
+    tasks.set(tk.tasks);
+
+    void refreshHost();
+    void refreshNetworking();
+    void refreshStorage();
+
+    if (auth()?.user?.role === "admin") {
+      api
+        .listTokens()
+        .then((res) => tokens.set(res.tokens))
+        .catch(() => {});
+      api
+        .listSecrets()
+        .then((res) => secretPaths.set(res.paths))
+        .catch(() => {});
+    }
+    api
+      .snapshots()
+      .then((res) => snapshots.set(res.snapshots))
+      .catch(() => {});
+  } catch (err: any) {
+    toast.error(err?.message || "Failed to load cluster state");
+  }
+}
+
+export async function sampleTelemetry(): Promise<void> {
+  try {
+    const snap = await api.telemetry();
+    latestDisk.set(Math.round(snap.disk_util));
+    telemetryHistory.update((prev) => [
+      ...prev.slice(-23),
+      {
+        time: fmtTime(),
+        cpu: Math.round(snap.cpu_util * 10) / 10,
+        ram: Math.round(snap.ram_util * 10) / 10,
+        gpu: Math.round(snap.gpu_util * 10) / 10
+      }
+    ]);
+  } catch {
+    // Ignore transient poll hiccups
+  }
+}
+
+export async function bootstrapApp(): Promise<void> {
+  try {
+    const me = await fetchAuthMe();
+    auth.set(me);
+    if (me.authenticated) {
+      connectEventStream();
+      await Promise.all([refreshCore(), sampleTelemetry()]);
+    }
+  } catch {
+    auth.set({
+      authenticated: false,
+      oidc_configured: false,
+      enforce_auth: true,
+      user: null
+    });
+  }
+}
+
+export async function runWorkloadAction(
+  id: string,
+  action: "start" | "stop" | "restart"
+): Promise<void> {
+  try {
+    if (action === "start") {
+      const res = await api.startWorkload(id);
+      toast.success(res.message || `Started ${id}`);
+    } else if (action === "stop") {
+      const res = await api.stopWorkload(id);
+      toast.info(res.message || `Stopped ${id}`);
+    } else {
+      const res = await api.restartWorkload(id);
+      toast.success(res.message || `Restarted ${id}`);
+    }
+    await refreshCore();
+  } catch (err: any) {
+    toast.error(err?.message || `Failed to ${action} ${id}`);
+  }
+}
+
+export async function runCheckUpdates(): Promise<void> {
+  updateBusy.set(true);
+  try {
+    const res = await api.checkUpdates();
+    updateInfo.set(res);
+    toast.info(
+      res.pending.length === 0
+        ? "Node is up to date."
+        : `${res.pending.length} pending update(s) available.`
+    );
+  } catch (err: any) {
+    toast.error(err?.message || "Update check failed");
+  } finally {
+    updateBusy.set(false);
+  }
+}
+
+export async function runApplyUpdates(nexusOnly: boolean): Promise<void> {
+  updateBusy.set(true);
+  try {
+    const res = await api.applyUpdates(nexusOnly);
+    toast.success(res.message);
+    await refreshCore();
+  } catch (err: any) {
+    toast.error(err?.message || "Failed to apply updates");
+  } finally {
+    updateBusy.set(false);
+  }
+}
+
+export async function runRollback(snapshotId: string): Promise<void> {
+  try {
+    const res = await api.rollbackSnapshot(snapshotId);
+    toast.info(res.message);
+  } catch (err: any) {
+    toast.error(err?.message || "Rollback failed");
+  }
+}
+
+export async function logoutUser(): Promise<void> {
+  if (eventSource) {
+    eventSource.close();
+    eventSource = null;
+  }
+  await api.logout();
+  auth.set({
+    authenticated: false,
+    oidc_configured: auth()?.oidc_configured ?? true,
+    enforce_auth: true,
+    user: null
+  });
+}

@@ -30,7 +30,7 @@ struct Args {
     #[arg(long, default_value = "127.0.0.1:8081")]
     media_listen: SocketAddr,
 
-    #[arg(long, default_value = "127.0.0.1:5353")]
+    #[arg(long, default_value = "127.0.0.1:5354")]
     dns_listen: SocketAddr,
 
     /// Join an existing cluster by registering with a seed leader's gRPC URL instead of bootstrapping a new cluster.
@@ -40,6 +40,10 @@ struct Args {
     /// Disable mTLS on the gRPC listener (development only).
     #[arg(long)]
     insecure: bool,
+
+    /// Seed N simulated cluster nodes in `/v1/cluster/nodes` when `--insecure` is set (for UI testing).
+    #[arg(long, default_value_t = 0)]
+    demo_nodes: u64,
 }
 
 #[tokio::main]
@@ -59,6 +63,7 @@ async fn main() -> Result<()> {
         http_listen: Some(args.http_listen),
         insecure: args.insecure,
         bootstrap_self: args.join.is_none(),
+        demo_nodes: args.demo_nodes,
     };
 
     let (svc, pki) = init_control_service(&cfg).await?;

@@ -9,5 +9,7 @@ description = "Unified Dual-VMM engine (Rust Cloud Hypervisor + QEMU/KVM) and lo
 
 [dependencies]
 nexus-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

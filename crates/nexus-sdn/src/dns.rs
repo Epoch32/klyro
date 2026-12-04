@@ -46,6 +46,14 @@ impl SplitDnsZone {
         }
         None
     }
+
+    pub fn offload_gateway(&self) -> Ipv4Addr {
+        self.offload_gateway
+    }
+
+    pub fn snapshot(&self) -> BTreeMap<String, Ipv4Addr> {
+        self.records.read().expect("dns zone lock").clone()
+    }
 }
 
 /// Minimal RFC 1035 UDP DNS server bound to Nexus bridge gateways.

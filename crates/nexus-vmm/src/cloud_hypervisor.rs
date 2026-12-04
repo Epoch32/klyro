@@ -18,6 +18,26 @@ pub fn plan_cloud_hypervisor(
         format!("boot={}", spec.resources.vcpus),
     ];
 
+    // Prefer full EDK2 UEFI firmware (CLOUDHV.fd) so Shim/SecureBoot-signed cloud images
+    // (Debian 12, Ubuntu 24.04, Fedora, Windows) boot cleanly without MokListRT failures.
+    let edk2_fw = Path::new("/usr/share/cloud-hypervisor/CLOUDHV.fd");
+    let rust_fw = Path::new("/usr/share/cloud-hypervisor/hypervisor-fw");
+    if edk2_fw.is_file() {
+        args.push("--firmware".into());
+        args.push(edk2_fw.display().to_string());
+    } else if rust_fw.is_file() {
+        args.push("--kernel".into());
+        args.push(rust_fw.display().to_string());
+    }
+
+    // Route all UEFI, GRUB, Linux kernel, and getty I/O strictly through ttyS0 (--serial socket)
+    // with virtio-console disabled so cloud images never split output onto hvc0.
+    let serial_sock = run_dir.join(format!("{id}.serial.sock"));
+    args.push("--serial".into());
+    args.push(format!("socket={}", serial_sock.display()));
+    args.push("--console".into());
+    args.push("off".into());
+
     let mem_arg = if spec.mounts.is_empty() {
         format!("size={}", spec.resources.memory.as_bytes())
     } else {
@@ -31,7 +51,11 @@ pub fn plan_cloud_hypervisor(
     let mut disks = vec![format!("path={root_img}")];
     for disk in &spec.disks {
         let dev = resolve_disk_source(&disk.source, images_dir)?;
-        disks.push(format!("path={dev}"));
+        if dev.ends_with(".iso") {
+            disks.push(format!("path={dev},readonly=on"));
+        } else {
+            disks.push(format!("path={dev}"));
+        }
     }
     args.push("--disk".into());
     args.extend(disks);

@@ -41,13 +41,16 @@ mkdir -p config/package-lists config/packages.chroot config/includes.chroot/etc/
 cat > config/package-lists/nexus-base.list.chroot <<'EOF'
 linux-image-amd64
 ca-certificates
+curl
 openssl
 caddy
 avahi-daemon
+libnss-mdns
 iproute2
 nftables
 bridge-utils
 qemu-system-x86
+qemu-utils
 ovmf
 lxc
 containerd
@@ -56,11 +59,18 @@ fuse3
 openssh-server
 EOF
 
-# Optionally fetch & bundle official Authelia .deb (set NEXUS_BUNDLE_AUTHELIA=0 to disable)
+# Bundle official Authelia .deb (set NEXUS_BUNDLE_AUTHELIA=0 to disable)
 if [[ "${NEXUS_BUNDLE_AUTHELIA:-1}" == "1" ]]; then
   "${ROOT_DIR}/packaging/authelia/fetch-authelia-deb.sh" "${NEXUS_AUTHELIA_VERSION:-4.38.18}" "${ARCH}"
   cp "${DEB_DIR}"/authelia_*.deb config/packages.chroot/
   cp "${ROOT_DIR}/packaging/authelia/authelia.service" config/includes.chroot/lib/systemd/system/authelia.service
+fi
+
+# Bundle Cloud Hypervisor static VMM + firmware .deb (set NEXUS_BUNDLE_CLOUD_HYPERVISOR=0 to disable)
+if [[ "${NEXUS_BUNDLE_CLOUD_HYPERVISOR:-1}" == "1" ]]; then
+  "${ROOT_DIR}/packaging/cloud-hypervisor/fetch-cloud-hypervisor-deb.sh" \
+    "${NEXUS_CH_VERSION:-44.0}" "${NEXUS_CH_FW_VERSION:-0.4.2}" "${ARCH}"
+  cp "${DEB_DIR}"/cloud-hypervisor_*.deb config/packages.chroot/
 fi
 
 cp "${DEB_DIR}"/nexus-*.deb config/packages.chroot/

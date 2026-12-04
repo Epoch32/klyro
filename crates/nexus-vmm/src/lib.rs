@@ -1,4 +1,5 @@
 pub mod cloud_hypervisor;
+pub mod cloud_init;
 pub mod qemu;
 pub mod storage;
 
@@ -140,5 +141,45 @@ mod tests {
             storage::resolve_disk_source("offload.archive", "/img").unwrap(),
             "/dev/nexus-ublk/archive"
         );
+    }
+
+    #[test]
+    fn generates_valid_joliet_nocloud_cidata_iso() {
+        let dir = std::env::temp_dir().join("nexus-cidata-test");
+        let iso_path = dir.join("vm1-cidata.iso");
+        let cfg = cloud_init::CloudInitConfig {
+            enabled: true,
+            hostname: "web-01".into(),
+            username: "hazel".into(),
+            password: "testpassword123".into(),
+            ssh_pwauth: true,
+            ssh_authorized_keys: vec!["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAItest hazel@laptop".into()],
+            packages: vec!["curl".into(), "htop".into()],
+            runcmd: vec!["echo hello > /tmp/nexus-init".into()],
+            timezone: "UTC".into(),
+            use_dhcp: false,
+            nameservers: vec!["1.1.1.1".into()],
+            custom_user_data: String::new(),
+        };
+        let net = cloud_init::CloudInitNet {
+            mac_address: deterministic_mac("web_01"),
+            ip: std::net::Ipv4Addr::new(10, 88, 0, 2),
+            prefix_len: 24,
+            gateway: std::net::Ipv4Addr::new(10, 88, 0, 1),
+        };
+        cloud_init::write_nocloud_seed_iso(&iso_path, "web_01", &cfg, &net).unwrap();
+        let bytes = std::fs::read(&iso_path).unwrap();
+        // Primary Volume Descriptor at sector 16 (32768)
+        assert_eq!(&bytes[16 * 2048 + 1..16 * 2048 + 6], b"CD001");
+        assert_eq!(&bytes[16 * 2048 + 40..16 * 2048 + 46], b"cidata");
+        // Joliet Supplementary Volume Descriptor at sector 17
+        assert_eq!(bytes[17 * 2048], 0x02);
+        assert_eq!(&bytes[17 * 2048 + 88..17 * 2048 + 91], &[0x25, 0x2F, 0x45]);
+        // Payload contains #cloud-config and user
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("#cloud-config"));
+        assert!(text.contains("hazel"));
+        assert!(text.contains("10.88.0.2/24"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
