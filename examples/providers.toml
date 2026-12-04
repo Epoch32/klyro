@@ -1,0 +1,62 @@
+#:schema ../schemas/providers.schema.json
+
+schema_version = "v1"
+
+# 1. Zero-code S3-compatible object storage (Cloudflare R2)
+[provider.cloudflare_r2]
+kind = "s3"
+endpoint = "https://example-account.r2.cloudflarestorage.com"
+region = "auto"
+credentials = "vault://providers/cloudflare_r2"
+
+[provider.cloudflare_r2.pricing]
+storage_per_gb_month_usd = 0.015
+egress_per_gb_usd = 0.0
+class_a_per_million_usd = 4.50
+class_b_per_million_usd = 0.36
+
+# 2. BYO static VPS running standalone `nexus-worker` (HTTP Edge + CPU fallback transcode)
+[provider.hetzner_edge_eu]
+kind = "nexus_worker"
+tunnel_id = "worker-hel1-edge-01"
+capabilities = ["http_edge", "media_transcode_cpu"]
+region = "eu-central"
+
+[provider.hetzner_edge_eu.pricing]
+fixed_monthly_usd = 4.50
+egress_included_tb = 20.0
+
+# 3. Ephemeral scale-to-zero cloud GPU pool (WASM provisioner plugin)
+[provider.runpod_gpu_burst]
+kind = "provisioner"
+driver = "wasm://drivers/runpod-provisioner.wasm"
+credentials = "vault://providers/runpod"
+region = "US-TX-3"
+min_nodes = 0
+max_nodes = 2
+idle_shutdown_seconds = 300
+deadman_timeout_seconds = 600
+worker_bootstrap = "nexus-worker --role media_transcode_gpu"
+allowed_domains = ["api.runpod.io"]
+
+[provider.runpod_gpu_burst.pricing]
+compute_per_hour_usd = 0.44
+egress_per_gb_usd = 0.0
+
+[provider.runpod_gpu_burst.config]
+gpu_class = "NVIDIA L4"
+container_disk_gb = 20
+
+# 4. Serverless chunked transcoder (Modal WASM adapter)
+[provider.modal_transcode]
+kind = "serverless"
+driver = "wasm://drivers/modal-adapter.wasm"
+endpoint = "https://nexus--transcode.modal.run"
+credentials = "vault://providers/modal"
+timeout = "5m"
+cold_start_ms = 1200
+allowed_domains = ["nexus--transcode.modal.run"]
+
+[provider.modal_transcode.pricing]
+compute_per_second_usd = 0.00022
+egress_per_gb_usd = 0.0

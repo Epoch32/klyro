@@ -1,0 +1,69 @@
+# Nexus — Control Plane, Clustering & Zero-Trust Security
+
+> Part of the [Nexus Architecture Overview](../ARCHITECTURE.md).
+
+---
+
+## 1. Control Plane & Embedded Raft Clustering (`nexus-raft`)
+
+Unlike Proxmox VE's Corosync + `pmxcfs` FUSE stack, **`nexusd`** is a self-contained Rust control-plane daemon with zero external database dependencies.
+
+### State & Consensus Architecture
+- **Consensus Engine:** Embedded **`openraft`** running inside `nexusd`.
+- **Storage Backend:** Embedded transactional KV/SQL engine (**`redb`** or WAL-mode **SQLite**) storing cluster-wide desired state:
+  - Workload specifications (VMs, LXCs, OCI stacks, K8s clusters)
+  - SDN IPAM allocations, VLANs, and internal DNS records
+  - Offload provider definitions, routing policies, and the **cluster-wide spend & egress ledger**
+  - RBAC roles, OIDC configs, encrypted secrets blobs, and mTLS CA state
+- **Real-Time Data Plane:** High-frequency host telemetry (1s metrics), console streams, and log tails flow directly over authenticated node-to-node gRPC/QUIC streams rather than bloating the Raft log.
+
+### Seamless 1-to-N Node Scaling
+- **Single-Node Mode:** Starts immediately as a 1-node Raft leader on boot—zero clustering overhead or external services required.
+- **Multi-Node HA Mode:** Running `nexusctl cluster join <token> <seed-ip>`:
+  1. Exchanges short-lived mTLS bootstrap credentials.
+  2. Joins the node to the WireGuard cluster mesh and Raft group (3/5/7 voters + unlimited non-voting learners).
+  3. Enables HA workload failover, live VM migration, and cluster-wide budget enforcement across all nodes.
+
+---
+
+## 2. Zero-Trust Security Architecture (`nexus-vault`)
+
+Because Nexus manages bare-metal virtualization, holds third-party cloud API keys, and tiers user data onto external cloud infrastructure, security is enforced by default across every layer.
+
+### 2.1 Key Hierarchy & Embedded Secrets Vault
+```text
+TPM2 Hardware Seal / Shamir Recovery Shares
+  └── Cluster Master Key (in-memory only while unsealed)
+        └── Cluster KEK (Key Encryption Key, rotated periodically)
+              ├── Per-Secret DEKs (Cloud API keys, OIDC secrets, ACME keys)
+              └── Per-Volume DEKs (ublk block volumes, FUSE filesystems, S3 encrypted buckets)
+```
+- **Auto-Unseal:** Supports **TPM2** hardware auto-unseal on trusted boot so unattended homelab/server reboots resume cleanly, paired with offline Shamir recovery shares for disaster recovery.
+- **Client-Side Storage Encryption:** Every chunk written by `nexus-engine-storage` (`ublk` / FUSE) is compressed (`zstd`) and encrypted locally with **`AES-256-GCM`** or **`XChaCha20-Poly1305`** (with chunk-index/volume AAD to prevent block-reordering attacks) *before* transmission. Cloud storage providers never see plaintext data or directory names.
+
+### 2.2 Mutual TLS Identity (Embedded PKI)
+- `nexusd` maintains an embedded Root/Intermediate CA in Raft.
+- Issues short-lived **mTLS X.509 certificates** (auto-rotated every 24h) for:
+  - Cluster node-to-node Raft and mesh traffic
+  - Remote `nexus-worker` outbound QUIC/WireGuard tunnels
+  - `nexusctl` CLI and GitOps automation clients
+
+### 2.3 Authentication & Fine-Grained RBAC
+- **Identity Providers:** Local Argon2id user accounts, scoped API tokens, and native **OIDC/SSO** (Authentik, Authelia, Keycloak, GitHub, Google).
+- **Scoped Authorization:** Permissions are scoped per namespace/project across workload types, storage pools, cloud providers, and **offload spend limits** (e.g., allowing a project team to deploy OCI stacks with a $10/mo S3 offload cap without viewing global cloud credentials or touching bare-metal networking).
+
+### 2.4 Plugin & Offload Sandboxing
+- **WASM Components (`wasmtime`):** Enforced per-invocation memory caps and CPU fuel limits; zero filesystem access; outbound HTTP restricted to manifest-declared host allowlists with host-injected credentials from `nexus-vault`.
+- **Unprivileged Compute:** LXCs default to unprivileged user namespaces; Cloud Hypervisor & QEMU processes run under strict seccomp/cgroupv2 isolation.
+
+---
+
+## 3. Key Technical Risks & Mitigations
+
+| Risk | Mitigation |
+| :--- | :--- |
+| **Runaway cloud spend / retry loops** | Hard circuit-breaker spend ledger in `nexus-offload-router` evaluated *before* dispatch; default `on_budget_exceeded = "fallback_local"` and mandatory `idle_shutdown_seconds` on all auto-provisioned pools. |
+| **Orphaned cloud VMs after local power/WAN loss** | Every ephemeral `nexus-worker` runs a **dead-man's switch watchdog** (self-terminates after missed heartbeats) plus provider-side TTL tags reconciled automatically when `nexusd` boots. |
+| **WAN outage stalling tiered block/file storage** | Default `write_back` mode backed by local NVMe WAL journal + pinned-local dataset option; cold-read misses follow bounded timeout/retry semantics (`ublk` recovery mode) instead of hanging host I/O. |
+| **WASM plugin crashes or secret exfiltration** | `wasmtime` memory/fuel caps isolate crashes cleanly; host-injected credential middleware restricted to explicit outbound domain allowlists ensures plugins never read raw API keys. |
+| **Scope creep across 15+ subsystems** | Strict vertical-slice phasing (see [Workspace & Roadmap](workspace-and-roadmap.md)); Web UI deferred until Phase 5 after core Rust engines are battle-tested via CLI & TOML GitOps. |

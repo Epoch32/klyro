@@ -1,0 +1,100 @@
+#:schema ../schemas/offloads.schema.json
+
+schema_version = "v1"
+
+# 1. Transparent S3 Object Storage Gateway (Hot NVMe cache + Cloudflare R2 tiering)
+[offload.media_objects]
+engine = "s3"
+listen_host = "s3.offload.nexus"
+bucket = "media"
+client_encryption = false # Public HLS segments served via Edge
+
+[offload.media_objects.cache]
+local_pool = "nvme-fast"
+max_size = "250GiB"
+eviction = "lru"
+write_mode = "write_back"
+
+[offload.media_objects.policy]
+mode = "tier"
+hot_backend = "local"
+cold_backend = "provider.cloudflare_r2"
+monthly_budget_usd = 10.00
+on_budget_exceeded = "fallback_local"
+
+# 2. Transparent Cloud-Tiered File Storage (Rust FUSE / virtio-fs, encrypted client-side)
+[offload.tiered_media_fs]
+engine = "storage_file"
+chunk_size = "4MiB"
+compression = "zstd"
+client_encryption = true
+
+[offload.tiered_media_fs.cache]
+local_pool = "nvme-fast"
+max_size = "500GiB"
+eviction = "lru"
+write_mode = "write_back"
+
+[offload.tiered_media_fs.policy]
+mode = "tier"
+hot_backend = "local"
+cold_backend = "provider.cloudflare_r2"
+monthly_budget_usd = 15.00
+on_budget_exceeded = "fallback_local"
+
+# 3. Transparent Cloud-Tiered Block Storage (Rust ublk / NBD for VMs & K8s PVCs)
+[offload.vm_archive_disk]
+engine = "storage_block"
+logical_size = "2TiB"
+chunk_size = "4MiB"
+compression = "zstd"
+client_encryption = true
+snapshot_interval = "6h"
+
+[offload.vm_archive_disk.cache]
+local_pool = "nvme-fast"
+max_size = "100GiB"
+eviction = "lru"
+write_mode = "write_back"
+
+[offload.vm_archive_disk.policy]
+mode = "tier"
+hot_backend = "local"
+cold_backend = "provider.cloudflare_r2"
+monthly_budget_usd = 12.00
+on_budget_exceeded = "fallback_local"
+
+# 4. Transparent Video Streaming & Transcoding (Local GPU -> Cloud GPU Spillover)
+[offload.video_transcode]
+engine = "media"
+listen_rtmp = "rtmp://stream.offload.nexus/live"
+listen_http = "http://stream.offload.nexus"
+enable_ffmpeg_shim = true
+hw_accel = "auto"
+segment_storage = "offload.media_objects"
+
+[offload.video_transcode.policy]
+mode = "spillover"
+primary = "local.gpu0"
+spillover_when = "local.gpu.util > 80% || local.gpu.sessions >= 3"
+secondary = "provider.runpod_gpu_burst"
+monthly_budget_usd = 25.00
+max_egress_gb_month = 500
+on_budget_exceeded = "fallback_local"
+
+# 5. Transparent HTTP Edge Ingress (Zero Port-Forwarding via Outbound QUIC Tunnel)
+[offload.public_web]
+engine = "http_edge"
+edge_providers = ["provider.hetzner_edge_eu"]
+domains = ["stream.example.com", "app.example.com"]
+tls = "acme_auto"
+waf = "basic"
+cache_paths = ["/hls/*", "/static/*"]
+
+[[offload.public_web.upstreams]]
+domain = "stream.example.com"
+target = "http://stream.offload.nexus"
+
+[[offload.public_web.upstreams]]
+domain = "app.example.com"
+target = "http://jellyfin.oci.nexus:8096"

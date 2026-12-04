@@ -1,0 +1,199 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://schemas.nexus.dev/v1/common.schema.json",
+  "title": "Nexus Common Schema Definitions",
+  "description": "Shared canonical primitive types, URIs, pricing models, and routing policy structures reused across Nexus TOML manifests.",
+  "definitions": {
+    "SchemaVersion": {
+      "type": "string",
+      "enum": ["v1"],
+      "default": "v1",
+      "description": "Manifest schema version."
+    },
+    "Identifier": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+      "description": "Lowercase identifier starting with a letter (letters, digits, hyphens, underscores)."
+    },
+    "ByteSize": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*(\\.[0-9]+)?(B|KiB|MiB|GiB|TiB|PiB|KB|MB|GB|TB|PB)$",
+      "description": "Human-readable byte size (e.g., '4MiB', '250GiB', '2TiB')."
+    },
+    "Duration": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*(ms|s|m|h|d)$",
+      "description": "Human-readable duration (e.g., '500ms', '30s', '5m', '24h', '7d')."
+    },
+    "VaultUri": {
+      "type": "string",
+      "pattern": "^vault://[a-zA-Z0-9._/-]+$",
+      "description": "Reference to a secret stored in the encrypted Nexus Vault (e.g., 'vault://providers/cloudflare_r2')."
+    },
+    "DriverUri": {
+      "type": "string",
+      "pattern": "^(wasm|grpc|oci)://[a-zA-Z0-9._:@/-]+$",
+      "description": "Extension driver URI pointing to a WASM component ('wasm://...'), gRPC socket ('grpc://...'), or OCI driver image ('oci://...')."
+    },
+    "ProviderRef": {
+      "type": "string",
+      "pattern": "^(local(\\.[a-z0-9_-]+)?|provider\\.[a-z][a-z0-9_-]*)$",
+      "description": "Target backend reference: 'local', 'local.<device>' (e.g., 'local.gpu0'), or 'provider.<id>'."
+    },
+    "PolicyExpr": {
+      "type": "string",
+      "minLength": 3,
+      "description": "Boolean telemetry predicate evaluated by nexus-offload-router (e.g., 'local.gpu.util > 80% || local.gpu.sessions >= 3')."
+    },
+    "Hostname": {
+      "type": "string",
+      "pattern": "^(\\*\\.)?[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$",
+      "description": "Valid DNS hostname or wildcard domain (e.g., 'stream.example.com', 's3.offload.nexus')."
+    },
+    "PricingSpec": {
+      "type": "object",
+      "description": "Optional unit pricing metadata used by the real-time spend ledger to enforce hard monthly budgets.",
+      "additionalProperties": false,
+      "properties": {
+        "fixed_monthly_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Fixed recurring monthly cost for a server/VPS in USD."
+        },
+        "compute_per_hour_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Hourly compute cost in USD for ephemeral VMs or GPU workers."
+        },
+        "compute_per_second_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Per-second serverless execution cost in USD."
+        },
+        "storage_per_gb_month_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Cloud object storage cost per GB-month in USD."
+        },
+        "egress_per_gb_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Outbound cloud data transfer cost per GB in USD."
+        },
+        "egress_included_tb": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Included monthly egress allowance in TB before overage charges apply."
+        },
+        "class_a_per_million_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Write/list/mutate API request cost per million requests in USD."
+        },
+        "class_b_per_million_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Read/get API request cost per million requests in USD."
+        }
+      }
+    },
+    "CachePolicy": {
+      "type": "object",
+      "description": "Local hot-cache and write-durability settings for storage and S3 offload gateways.",
+      "additionalProperties": false,
+      "required": ["local_pool", "max_size"],
+      "properties": {
+        "local_pool": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+          "description": "Name of the local ZFS/LVM/NVMe storage pool backing the hot cache."
+        },
+        "max_size": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*(\\.[0-9]+)?(B|KiB|MiB|GiB|TiB|PiB|KB|MB|GB|TB|PB)$",
+          "description": "Maximum local cache capacity before eviction (e.g., '250GiB')."
+        },
+        "eviction": {
+          "type": "string",
+          "enum": ["lru", "lfu", "fifo"],
+          "default": "lru",
+          "description": "Eviction strategy when local cache reaches max_size."
+        },
+        "write_mode": {
+          "type": "string",
+          "enum": ["write_back", "write_through"],
+          "default": "write_back",
+          "description": "'write_back' commits locally to NVMe WAL first (offline-resilient); 'write_through' waits for cloud durability."
+        }
+      }
+    },
+    "RoutingPolicy": {
+      "type": "object",
+      "description": "Telemetry-driven routing and hard cost/egress guardrail policy.",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["pin", "failover", "spillover", "tier", "lowest_latency", "lowest_cost"],
+          "description": "Routing strategy used to choose between local and cloud/serverless backends."
+        },
+        "primary": {
+          "type": "string",
+          "pattern": "^(local(\\.[a-z0-9_-]+)?|provider\\.[a-z][a-z0-9_-]*)$",
+          "description": "Primary execution target (used by pin, failover, and spillover modes)."
+        },
+        "secondary": {
+          "type": "string",
+          "pattern": "^(local(\\.[a-z0-9_-]+)?|provider\\.[a-z][a-z0-9_-]*)$",
+          "description": "Secondary/overflow execution target."
+        },
+        "backends": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(local(\\.[a-z0-9_-]+)?|provider\\.[a-z][a-z0-9_-]*)$"
+          },
+          "minItems": 1,
+          "description": "Ordered list of candidate backends (used by failover, lowest_latency, or lowest_cost modes)."
+        },
+        "hot_backend": {
+          "type": "string",
+          "pattern": "^(local(\\.[a-z0-9_-]+)?|provider\\.[a-z][a-z0-9_-]*)$",
+          "description": "Hot-tier backend for 'tier' mode (typically 'local')."
+        },
+        "cold_backend": {
+          "type": "string",
+          "pattern": "^(local(\\.[a-z0-9_-]+)?|provider\\.[a-z][a-z0-9_-]*)$",
+          "description": "Cold-tier cloud backend for 'tier' mode (e.g., 'provider.cloudflare_r2')."
+        },
+        "spillover_when": {
+          "type": "string",
+          "minLength": 3,
+          "description": "Telemetry predicate triggering spillover to secondary backend (e.g., 'local.gpu.util > 80% || local.gpu.sessions >= 3')."
+        },
+        "policy_plugin": {
+          "type": "string",
+          "pattern": "^(wasm|grpc|oci)://[a-zA-Z0-9._:@/-]+$",
+          "description": "Optional custom WASM/gRPC policy-plugin overriding built-in routing heuristics."
+        },
+        "monthly_budget_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Hard rolling monthly spend cap in USD for this route."
+        },
+        "max_egress_gb_month": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Hard monthly cloud egress cap in GB for this route."
+        },
+        "on_budget_exceeded": {
+          "type": "string",
+          "enum": ["fallback_local", "throttle", "reject", "alert_only"],
+          "default": "fallback_local",
+          "description": "Action enforced automatically when monthly_budget_usd or max_egress_gb_month is exceeded."
+        }
+      }
+    }
+  }
+}

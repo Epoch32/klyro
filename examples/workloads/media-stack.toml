@@ -1,0 +1,64 @@
+schema_version = "v1"
+
+# 1. Native OCI container transparently consuming tiered storage + ffmpeg cloud GPU offload
+[workload.jellyfin]
+kind = "oci"
+image = "ghcr.io/jellyfin/jellyfin:latest"
+restart = "unless_stopped"
+network = "sdn.default"
+dns_name = "jellyfin.oci.nexus"
+
+[workload.jellyfin.resources]
+vcpus = 4
+memory = "4GiB"
+gpu = "local.gpu0"
+
+[workload.jellyfin.mounts]
+"/media" = { source = "offload.tiered_media_fs", mode = "ro" }
+"/config" = { source = "zfs://tank/jellyfin-cfg", mode = "rw" }
+
+[workload.jellyfin.offload_hooks]
+ffmpeg_shim = "offload.video_transcode"
+
+# 2. Rust Cloud Hypervisor VM with a 2TiB cloud-tiered ublk data disk
+[workload.analytics_vm]
+kind = "vm"
+vmm = "cloud_hypervisor"
+image = "debian-12-cloud"
+network = "sdn.default"
+dns_name = "analytics.vm.nexus"
+
+[workload.analytics_vm.resources]
+vcpus = 4
+memory = "8GiB"
+
+[[workload.analytics_vm.disks]]
+name = "archive"
+source = "offload.vm_archive_disk"
+bus = "virtio_blk"
+
+# 3. Native LXC system container
+[workload.build_box]
+kind = "lxc"
+template = "debian-12"
+unprivileged = true
+rootfs_size = "40GiB"
+network = "sdn.default"
+dns_name = "build.lxc.nexus"
+
+[workload.build_box.resources]
+vcpus = 4
+memory = "4GiB"
+
+# 4. One-click isolated Kubernetes cluster inside Cloud Hypervisor VMs
+[workload.prod_k8s]
+kind = "kubernetes"
+k8s_version = "1.32"
+vmm = "cloud_hypervisor"
+control_plane_nodes = 1
+worker_nodes = 2
+node_spec = { vcpus = 4, memory = "8GiB", disk = "60GiB" }
+network = "sdn.k8s_prod"
+storage_csi = "nexus-csi"
+inject_offload_dns = true
+edge_offload = "offload.public_web"

@@ -1,0 +1,26 @@
+# Taplo configuration for automatic TOML validation & autocomplete in VS Code
+# (Even Better TOML), Zed, Neovim, and Helix.
+
+[formatting]
+align_entries = false
+array_auto_expand = true
+column_width = 100
+indent_string = "  "
+
+[[rule]]
+include = ["**/providers.toml", "**/*.providers.toml"]
+
+[rule.schema]
+path = "schemas/providers.schema.json"
+
+[[rule]]
+include = ["**/offloads.toml", "**/*.offloads.toml"]
+
+[rule.schema]
+path = "schemas/offloads.schema.json"
+
+[[rule]]
+include = ["**/workloads/*.toml", "**/workloads/**/*.toml", "**/*.workload.toml"]
+
+[rule.schema]
+path = "schemas/workloads.schema.json"

@@ -1,0 +1,292 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://schemas.nexus.dev/v1/workloads.schema.json",
+  "title": "Nexus Workloads Manifest (workloads/*.toml)",
+  "description": "Unified declarative specification for VMs (Cloud Hypervisor / QEMU), native LXCs, native OCI/Docker containers, and one-click managed Kubernetes clusters with transparent offload bindings.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["workload"],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "enum": ["v1"],
+      "default": "v1",
+      "description": "Manifest schema version."
+    },
+    "workload": {
+      "type": "object",
+      "description": "Map of named workloads keyed by workload ID.",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z][a-z0-9_-]{0,62}$": {
+          "$ref": "#/definitions/Workload"
+        }
+      }
+    }
+  },
+  "definitions": {
+    "ByteSize": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*(\\.[0-9]+)?(B|KiB|MiB|GiB|TiB|PiB|KB|MB|GB|TB|PB)$",
+      "description": "Human-readable byte size (e.g., '4GiB', '60GiB')."
+    },
+    "Hostname": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$",
+      "description": "Internal SDN DNS name (e.g., 'jellyfin.oci.nexus')."
+    },
+    "NetworkRef": {
+      "type": "string",
+      "pattern": "^sdn\\.[a-z][a-z0-9_-]*$",
+      "description": "Reference to a Nexus Linux SDN network (e.g., 'sdn.default')."
+    },
+    "Resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vcpus", "memory"],
+      "properties": {
+        "vcpus": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Allocated vCPU count or CPU quota."
+        },
+        "memory": {
+          "$ref": "#/definitions/ByteSize",
+          "description": "Allocated RAM limit (e.g., '4GiB')."
+        },
+        "gpu": {
+          "type": "string",
+          "pattern": "^(local\\.gpu[0-9]+|auto)$",
+          "description": "Local GPU device binding (e.g., 'local.gpu0')."
+        },
+        "pci_passthrough": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\\.[0-7]$"
+          },
+          "description": "VFIO PCIe device BDF addresses for VM passthrough (e.g., '0000:01:00.0')."
+        }
+      }
+    },
+    "MountSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source"],
+      "properties": {
+        "source": {
+          "type": "string",
+          "pattern": "^(offload\\.[a-z][a-z0-9_-]*|zfs://.+|lvm://.+|host:///.+)$",
+          "description": "Storage source: cloud-tiered offload ('offload.<id>'), ZFS dataset ('zfs://...'), LVM volume, or host path."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["rw", "ro"],
+          "default": "rw"
+        }
+      }
+    },
+    "MountMap": {
+      "type": "object",
+      "description": "Map of guest mount paths (e.g., '/media') to Nexus storage or tiered offload sources.",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^/.+$": { "$ref": "#/definitions/MountSpec" }
+      }
+    },
+    "OffloadHooks": {
+      "type": "object",
+      "description": "Transparent offload integrations injected directly into the workload.",
+      "additionalProperties": false,
+      "properties": {
+        "ffmpeg_shim": {
+          "type": "string",
+          "pattern": "^offload\\.[a-z][a-z0-9_-]*$",
+          "description": "Auto-injects the drop-in nexus-ffmpeg binary bound to the specified media offload route."
+        },
+        "s3_env_inject": {
+          "type": "string",
+          "pattern": "^offload\\.[a-z][a-z0-9_-]*$",
+          "description": "Automatically injects AWS_ENDPOINT_URL and scoped local credentials for the specified S3 offload route."
+        }
+      }
+    },
+    "VmDisk": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "source"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+        },
+        "source": {
+          "type": "string",
+          "pattern": "^(offload\\.[a-z][a-z0-9_-]*|zfs://.+|lvm://.+)$",
+          "description": "Backing block volume (ZFS zvol, LVM-thin, or cloud-tiered ublk 'offload.<id>')."
+        },
+        "size": { "$ref": "#/definitions/ByteSize" },
+        "bus": {
+          "type": "string",
+          "enum": ["virtio_blk", "scsi", "nvme"],
+          "default": "virtio_blk"
+        }
+      }
+    },
+    "Workload": {
+      "oneOf": [
+        { "$ref": "#/definitions/VmWorkload" },
+        { "$ref": "#/definitions/LxcWorkload" },
+        { "$ref": "#/definitions/OciWorkload" },
+        { "$ref": "#/definitions/KubernetesWorkload" }
+      ]
+    },
+    "VmWorkload": {
+      "title": "Virtual Machine Workload (Cloud Hypervisor / QEMU)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "image", "network", "resources"],
+      "properties": {
+        "kind": { "const": "vm" },
+        "vmm": {
+          "type": "string",
+          "enum": ["cloud_hypervisor", "qemu"],
+          "default": "cloud_hypervisor",
+          "description": "VMM backend: Rust Cloud Hypervisor by default, or QEMU/KVM for Windows/legacy/full passthrough."
+        },
+        "image": {
+          "type": "string",
+          "description": "Base OS disk image URI or local template name."
+        },
+        "cloud_init": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Optional cloud-init user-data/network-data overrides."
+        },
+        "network": { "$ref": "#/definitions/NetworkRef" },
+        "dns_name": { "$ref": "#/definitions/Hostname" },
+        "resources": { "$ref": "#/definitions/Resources" },
+        "disks": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/VmDisk" }
+        },
+        "mounts": { "$ref": "#/definitions/MountMap" },
+        "offload_hooks": { "$ref": "#/definitions/OffloadHooks" }
+      }
+    },
+    "LxcWorkload": {
+      "title": "Native LXC System Container Workload",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "template", "network", "resources"],
+      "properties": {
+        "kind": { "const": "lxc" },
+        "template": {
+          "type": "string",
+          "description": "OS rootfs template (e.g., 'debian-12', 'ubuntu-24.04', 'alpine-3.20')."
+        },
+        "unprivileged": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run inside unprivileged Linux user namespaces (strongly recommended)."
+        },
+        "rootfs_size": { "$ref": "#/definitions/ByteSize" },
+        "network": { "$ref": "#/definitions/NetworkRef" },
+        "dns_name": { "$ref": "#/definitions/Hostname" },
+        "resources": { "$ref": "#/definitions/Resources" },
+        "mounts": { "$ref": "#/definitions/MountMap" },
+        "offload_hooks": { "$ref": "#/definitions/OffloadHooks" }
+      }
+    },
+    "OciWorkload": {
+      "title": "Native OCI / Docker Container Workload (containerd + youki)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "image", "network", "resources"],
+      "properties": {
+        "kind": { "const": "oci" },
+        "image": {
+          "type": "string",
+          "description": "OCI container image reference (e.g., 'ghcr.io/jellyfin/jellyfin:latest')."
+        },
+        "command": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "Environment variables (supports 'vault://...' secret references)."
+        },
+        "restart": {
+          "type": "string",
+          "enum": ["always", "unless_stopped", "on_failure", "no"],
+          "default": "unless_stopped"
+        },
+        "network": { "$ref": "#/definitions/NetworkRef" },
+        "dns_name": { "$ref": "#/definitions/Hostname" },
+        "resources": { "$ref": "#/definitions/Resources" },
+        "mounts": { "$ref": "#/definitions/MountMap" },
+        "offload_hooks": { "$ref": "#/definitions/OffloadHooks" }
+      }
+    },
+    "KubernetesWorkload": {
+      "title": "One-Click Managed Kubernetes Cluster (in Cloud Hypervisor VMs)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "k8s_version", "control_plane_nodes", "worker_nodes", "node_spec", "network"],
+      "properties": {
+        "kind": { "const": "kubernetes" },
+        "k8s_version": {
+          "type": "string",
+          "pattern": "^1\\.[0-9]{2}(\\.[0-9]+)?$",
+          "description": "Kubernetes minor or patch version (e.g., '1.32')."
+        },
+        "vmm": {
+          "type": "string",
+          "enum": ["cloud_hypervisor", "qemu"],
+          "default": "cloud_hypervisor"
+        },
+        "control_plane_nodes": {
+          "type": "integer",
+          "enum": [1, 3, 5],
+          "default": 1,
+          "description": "Number of control plane nodes (odd count for etcd quorum)."
+        },
+        "worker_nodes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of dedicated worker nodes."
+        },
+        "node_spec": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["vcpus", "memory", "disk"],
+          "properties": {
+            "vcpus": { "type": "integer", "minimum": 1 },
+            "memory": { "$ref": "#/definitions/ByteSize" },
+            "disk": { "$ref": "#/definitions/ByteSize" }
+          }
+        },
+        "network": { "$ref": "#/definitions/NetworkRef" },
+        "storage_csi": {
+          "type": "string",
+          "enum": ["nexus-csi", "none"],
+          "default": "nexus-csi",
+          "description": "Automatically deploys Nexus CSI exposing ZFS + cloud-tiered ublk/FUSE PVCs."
+        },
+        "inject_offload_dns": {
+          "type": "boolean",
+          "default": true,
+          "description": "Configures CoreDNS inside the cluster to resolve *.offload.nexus seamlessly."
+        },
+        "edge_offload": {
+          "type": "string",
+          "pattern": "^offload\\.[a-z][a-z0-9_-]*$",
+          "description": "Optional HTTP Edge offload route automatically wired to cluster Ingress/Gateway."
+        }
+      }
+    }
+  }
+}
