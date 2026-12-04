@@ -58,6 +58,12 @@ enum Commands {
         #[command(subcommand)]
         action: SecretAction,
     },
+    /// Convert a docker-compose.yml file into a Nexus TOML workload manifest.
+    ImportCompose {
+        file: PathBuf,
+        #[arg(long, default_value = "sdn.default")]
+        network: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -248,6 +254,14 @@ async fn run(cli: Cli) -> Result<bool> {
                     }
                 }
             }
+            Ok(true)
+        }
+        Commands::ImportCompose { file, network } => {
+            let yaml = std::fs::read_to_string(&file)
+                .with_context(|| format!("failed to read {}", file.display()))?;
+            let manifest = nexus_container::import_docker_compose_yaml(&yaml, &network)?;
+            println!("#:schema ../schemas/workloads.schema.json\n");
+            print!("{}", toml::to_string_pretty(&manifest)?);
             Ok(true)
         }
     }

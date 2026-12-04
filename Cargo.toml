@@ -11,6 +11,10 @@ members = [
     "crates/nexus-tunnel",
     "crates/nexus-engine-s3",
     "crates/nexus-engine-edge",
+    "crates/nexus-sdn",
+    "crates/nexus-vmm",
+    "crates/nexus-lxc",
+    "crates/nexus-container",
     "crates/nexus-daemon",
     "bins/nexusctl",
     "bins/nexus-worker",
@@ -48,3 +52,4 @@ nexus-telemetry = { path = "crates/nexus-telemetry" }
 nexus-offload-router = { path = "crates/nexus-offload-router" }
 nexus-wasm-host = { path = "crates/nexus-wasm-host" }
 nexus-tunnel = { path = "crates/nexus-tunnel" }
+nexus-container = { path = "crates/nexus-container" }

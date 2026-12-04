@@ -1609,6 +1609,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
+name = "nexus-container"
+version = "0.1.0"
+dependencies = [
+ "nexus-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
 name = "nexus-core"
 version = "0.1.0"
 dependencies = [
@@ -1680,6 +1691,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nexus-lxc"
+version = "0.1.0"
+dependencies = [
+ "nexus-core",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "nexus-offload-router"
 version = "0.1.0"
 dependencies = [
@@ -1710,6 +1729,16 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "nexus-sdn"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -1751,6 +1780,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nexus-vmm"
+version = "0.1.0"
+dependencies = [
+ "nexus-core",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "nexus-wasm-host"
 version = "0.1.0"
 dependencies = [
@@ -1779,10 +1817,12 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "nexus-container",
  "nexus-core",
  "nexus-proto",
  "rustls",
  "tokio",
+ "toml",
  "tonic",
  "walkdir",
 ]

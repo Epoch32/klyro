@@ -1,0 +1,13 @@
+[package]
+name = "nexus-vmm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Unified Dual-VMM engine (Rust Cloud Hypervisor + QEMU/KVM) and local ZFS/LVM storage helpers."
+
+[dependencies]
+nexus-core.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
