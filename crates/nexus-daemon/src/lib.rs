@@ -4,9 +4,12 @@ use anyhow::Result;
 use axum::extract::State;
 use axum::routing::get;
 use axum::{Json, Router};
+use nexus_offload_router::{HealthTracker, OffloadRouter};
 use nexus_proto::api::nexus_control_server::NexusControlServer;
 use nexus_raft::NexusRaft;
+use nexus_telemetry::{SpendLedger, TelemetryHandle};
 use nexus_vault::{ClusterCa, MasterKey, Vault};
+use nexus_wasm_host::{PluginLimits, WasmPluginHost};
 use serde::Serialize;
 use service::ControlService;
 use std::net::SocketAddr;
@@ -112,7 +115,14 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
     )
     .await?;
 
-    Ok((ControlService { raft, vault }, pki))
+    let telemetry = TelemetryHandle::spawn(std::time::Duration::from_secs(1), "/");
+    let wasm_host = Arc::new(WasmPluginHost::new(PluginLimits::default())?);
+    let router = OffloadRouter::new(telemetry, SpendLedger::new(), HealthTracker::default())
+        .with_plugin_host(wasm_host);
+    let initial = raft.state();
+    router.reload(initial.providers, initial.offloads)?;
+
+    Ok((ControlService { raft, vault, router }, pki))
 }
 
 pub fn grpc_server_builder(pki: Option<&PkiFiles>) -> Result<Server> {

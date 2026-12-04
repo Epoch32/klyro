@@ -1,4 +1,5 @@
 use nexus_core::validate::{ConfigBundle, Severity};
+use nexus_offload_router::OffloadRouter;
 use nexus_proto::api::nexus_control_server::NexusControl;
 use nexus_proto::api::{
     ApplyRequest, ApplyResponse, DeleteSecretRequest, DeleteSecretResponse, DiagnosticMessage,
@@ -16,6 +17,7 @@ use tonic::{Request, Response, Status};
 pub struct ControlService {
     pub raft: NexusRaft,
     pub vault: Arc<Vault>,
+    pub router: OffloadRouter,
 }
 
 fn is_valid_secret_path(path: &str) -> bool {
@@ -111,11 +113,15 @@ impl NexusControl for ControlService {
         let (raft_index, _) = self
             .raft
             .commit(StateCommand::ApplyBundle {
-                providers,
-                offloads,
+                providers: providers.clone(),
+                offloads: offloads.clone(),
                 workloads,
             })
             .await
+            .map_err(|e| Status::internal(e.to_string()))?;
+
+        self.router
+            .reload(providers, offloads)
             .map_err(|e| Status::internal(e.to_string()))?;
 
         Ok(Response::new(ApplyResponse {

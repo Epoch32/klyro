@@ -1,0 +1,13 @@
+[package]
+name = "nexus-telemetry"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Host resource probes (CPU, RAM, disk, GPU, WAN) and rolling spend/egress ledger for Nexus."
+
+[dependencies]
+nexus-core.workspace = true
+serde.workspace = true
+tokio.workspace = true

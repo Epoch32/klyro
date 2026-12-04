@@ -5,6 +5,9 @@ members = [
     "crates/nexus-proto",
     "crates/nexus-vault",
     "crates/nexus-raft",
+    "crates/nexus-telemetry",
+    "crates/nexus-offload-router",
+    "crates/nexus-wasm-host",
     "crates/nexus-daemon",
     "bins/nexusctl",
 ]
@@ -36,3 +39,6 @@ nexus-core = { path = "crates/nexus-core" }
 nexus-proto = { path = "crates/nexus-proto" }
 nexus-vault = { path = "crates/nexus-vault" }
 nexus-raft = { path = "crates/nexus-raft" }
+nexus-telemetry = { path = "crates/nexus-telemetry" }
+nexus-offload-router = { path = "crates/nexus-offload-router" }
+nexus-wasm-host = { path = "crates/nexus-wasm-host" }

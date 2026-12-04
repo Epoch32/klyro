@@ -1,0 +1,13 @@
+[package]
+name = "nexus-offload-router"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Telemetry-driven, cost-capped offload routing engine with circuit breakers for Nexus."
+
+[dependencies]
+nexus-core.workspace = true
+nexus-telemetry.workspace = true
+thiserror.workspace = true
