@@ -1,0 +1,31 @@
+FROM debian:bookworm
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    PATH=/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    git \
+    build-essential \
+    cmake \
+    pkg-config \
+    dpkg-dev \
+    live-build \
+    debootstrap \
+    xorriso \
+    squashfs-tools \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install current stable Rust toolchain (supports Rust 2024 edition)
+RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable \
+    && rustc --version && cargo --version
+
+COPY container-build.sh /usr/local/bin/nexus-build
+RUN chmod +x /usr/local/bin/nexus-build
+
+WORKDIR /src
+ENTRYPOINT ["/usr/local/bin/nexus-build"]
+CMD ["deb"]
