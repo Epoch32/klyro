@@ -29,6 +29,15 @@ impl MasterKey {
         format!("kek-{}", hex_prefix(&digest[..8]))
     }
 
+    /// Derives a domain-separated 32-byte subkey without exposing raw master key bytes.
+    pub fn derive_subkey(&self, domain: &[u8]) -> [u8; 32] {
+        let mut hasher = Sha256::new();
+        hasher.update(domain);
+        hasher.update(b":");
+        hasher.update(self.0);
+        hasher.finalize().into()
+    }
+
     /// Loads an existing base64-encoded master key from disk or generates one with `0600` perms.
     pub fn load_or_create(path: &Path) -> Result<Self, VaultError> {
         if path.exists() {

@@ -1,10 +1,12 @@
+pub mod http_api;
 pub mod service;
 pub mod workloads;
 
+pub use http_api::build_http_router;
+
 use anyhow::Result;
-use axum::extract::State;
-use axum::routing::get;
-use axum::{Json, Router};
+use axum::Router;
+use nexus_auth::{AuthState, OidcConfig};
 use nexus_engine_media::{MediaOriginState, TranscodeDispatcher, build_media_router};
 use nexus_engine_s3::{DiskLruCache, S3GatewayState, build_s3_router};
 use nexus_offload_router::{HealthTracker, OffloadRouter};
@@ -15,7 +17,6 @@ use nexus_telemetry::{SpendLedger, TelemetryHandle};
 use nexus_updater::{DEFAULT_SOURCES_PATH, SnapshotBackend, UpdateManager};
 use nexus_vault::{ClusterCa, MasterKey, Vault};
 use nexus_wasm_host::{PluginLimits, WasmPluginHost};
-use serde::Serialize;
 use service::ControlService;
 use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -71,48 +72,11 @@ pub fn ensure_pki(pki_dir: &Path, node_id: u64) -> Result<PkiFiles> {
     })
 }
 
-#[derive(Serialize)]
-struct HttpStatus {
-    node_id: u64,
-    raft_role: String,
-    raft_term: u64,
-    last_applied_index: u64,
-    providers: usize,
-    offloads: usize,
-    workloads: usize,
-    secrets: usize,
-}
-
-async fn http_health() -> &'static str {
-    "ok\n"
-}
-
-async fn http_status(State(svc): State<ControlService>) -> Json<HttpStatus> {
-    let rs = svc.raft.status();
-    let st = svc.raft.state();
-    Json(HttpStatus {
-        node_id: rs.node_id,
-        raft_role: rs.role,
-        raft_term: rs.current_term,
-        last_applied_index: rs.last_applied_index,
-        providers: st.providers.len(),
-        offloads: st.offloads.len(),
-        workloads: st.workloads.len(),
-        secrets: st.secrets.len(),
-    })
-}
-
-pub fn build_http_router(svc: ControlService) -> Router {
-    Router::new()
-        .route("/healthz", get(http_health))
-        .route("/v1/status", get(http_status))
-        .with_state(svc)
-}
-
 pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService, Option<PkiFiles>)> {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     std::fs::create_dir_all(&cfg.data_dir)?;
     let master_key = MasterKey::load_or_create(&cfg.data_dir.join("master.key"))?;
+    let session_subkey = master_key.derive_subkey(b"nexus-http-session-v1");
     let vault = Arc::new(Vault::new(master_key));
 
     let pki = if cfg.insecure {
@@ -155,6 +119,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
         .unwrap_or_else(|| PathBuf::from(DEFAULT_SOURCES_PATH));
     let updater = UpdateManager::new(sources_path, SnapshotBackend::detect_host());
     let workloads = WorkloadSupervisor::new(&cfg.data_dir);
+    let auth = AuthState::new(&session_subkey, OidcConfig::from_env(), !cfg.insecure);
 
     let svc = ControlService {
         raft,
@@ -164,6 +129,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
         dns_zone,
         updater,
         workloads,
+        auth,
     };
     svc.sync_live_engines(&svc.raft.state())
         .map_err(anyhow::Error::msg)?;
@@ -565,6 +531,199 @@ memory = "2GiB"
         assert!(logs.logs.is_empty());
 
         let _ = tx.send(());
+        raft.shutdown().await;
+        let _ = std::fs::remove_dir_all(&base_dir);
+    }
+
+    #[tokio::test]
+    async fn authelia_oidc_pkce_cookie_and_rbac_end_to_end() {
+        use axum::body::Body;
+        use axum::http::{Request as HttpRequest, StatusCode, header};
+        use axum::routing::{get, post};
+        use axum::Json;
+        use http_body_util::BodyExt;
+        use nexus_auth::{GroupRoleMapping, OidcConfig};
+        use tower::ServiceExt;
+
+        // 1. Spin up a local mock Authelia OIDC provider
+        let idp_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let idp_addr = idp_listener.local_addr().unwrap();
+        let issuer = format!("http://{idp_addr}");
+        let issuer_for_disc = issuer.clone();
+
+        let idp_router = Router::new()
+            .route(
+                "/.well-known/openid-configuration",
+                get(move || {
+                    let iss = issuer_for_disc.clone();
+                    async move {
+                        Json(serde_json::json!({
+                            "issuer": iss,
+                            "authorization_endpoint": format!("{iss}/api/oidc/authorization"),
+                            "token_endpoint": format!("{iss}/api/oidc/token"),
+                            "userinfo_endpoint": format!("{iss}/api/oidc/userinfo"),
+                        }))
+                    }
+                }),
+            )
+            .route(
+                "/api/oidc/token",
+                post(|body: String| async move {
+                    assert!(body.contains("code_verifier="));
+                    assert!(body.contains("code=test-auth-code"));
+                    Json(serde_json::json!({ "access_token": "mock-authelia-access-token" }))
+                }),
+            )
+            .route(
+                "/api/oidc/userinfo",
+                get(|headers: axum::http::HeaderMap| async move {
+                    let auth = headers.get(header::AUTHORIZATION).unwrap().to_str().unwrap();
+                    assert_eq!(auth, "Bearer mock-authelia-access-token");
+                    Json(serde_json::json!({
+                        "sub": "authelia-user-1",
+                        "preferred_username": "hazel",
+                        "email": "hazel@nexus.local",
+                        "groups": ["nexus-admins"]
+                    }))
+                }),
+            );
+        tokio::spawn(async move {
+            let _ = axum::serve(idp_listener, idp_router).await;
+        });
+
+        // 2. Initialize nexusd ControlService with enforced OIDC auth
+        let base_dir = std::env::temp_dir().join("nexus_oidc_e2e_test");
+        let _ = std::fs::remove_dir_all(&base_dir);
+        let cfg = DaemonConfig {
+            node_id: 1,
+            data_dir: base_dir.clone(),
+            grpc_listen: "127.0.0.1:0".parse().unwrap(),
+            http_listen: None,
+            insecure: true,
+            bootstrap_self: true,
+        };
+        let (mut svc, _) = init_control_service(&cfg).await.unwrap();
+        svc.auth = AuthState::new(
+            b"test-cluster-session-key",
+            Some(OidcConfig {
+                issuer_url: issuer,
+                client_id: "nexus-ui".into(),
+                client_secret: "secret".into(),
+                redirect_uri: "http://127.0.0.1:8080/auth/callback".into(),
+                scopes: vec!["openid".into(), "profile".into(), "email".into(), "groups".into()],
+                group_mapping: GroupRoleMapping::default(),
+                cookie_secure: false,
+            }),
+            true,
+        );
+        let raft = svc.raft.clone();
+        let app = build_http_router(svc);
+
+        // 3. Unauthenticated /v1/status must be rejected (401)
+        let unauth = app
+            .clone()
+            .oneshot(HttpRequest::get("/v1/status").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+        // 4. Begin login -> 302 redirect to Authelia with PKCE S256 & state
+        let login = app
+            .clone()
+            .oneshot(HttpRequest::get("/auth/login").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(login.status(), StatusCode::FOUND);
+        let loc = login.headers().get(header::LOCATION).unwrap().to_str().unwrap();
+        assert!(loc.contains("code_challenge_method=S256"));
+        let state = loc
+            .split("state=")
+            .nth(1)
+            .unwrap()
+            .split('&')
+            .next()
+            .unwrap()
+            .to_string();
+
+        // 5. Complete callback -> receives signed HttpOnly nexus_session cookie
+        let cb = app
+            .clone()
+            .oneshot(
+                HttpRequest::get(format!("/auth/callback?code=test-auth-code&state={state}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(cb.status(), StatusCode::FOUND);
+        let set_cookie = cb
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(set_cookie.contains("HttpOnly"));
+        let cookie_pair = set_cookie.split(';').next().unwrap().to_string();
+
+        // 6. Authenticated /v1/status with session cookie -> 200 OK as admin
+        let authed = app
+            .clone()
+            .oneshot(
+                HttpRequest::get("/v1/status")
+                    .header(header::COOKIE, &cookie_pair)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(authed.status(), StatusCode::OK);
+        let status_bytes = authed.into_body().collect().await.unwrap().to_bytes();
+        let status_json: serde_json::Value = serde_json::from_slice(&status_bytes).unwrap();
+        assert_eq!(status_json["caller"], "hazel");
+        assert_eq!(status_json["role"], "admin");
+
+        // 7. Create a viewer API token and verify RBAC blocks admin route (403)
+        let tok_resp = app
+            .clone()
+            .oneshot(
+                HttpRequest::post("/v1/tokens")
+                    .header(header::COOKIE, &cookie_pair)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"label":"dash","role":"viewer"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(tok_resp.status(), StatusCode::OK);
+        let tok_bytes = tok_resp.into_body().collect().await.unwrap().to_bytes();
+        let tok_json: serde_json::Value = serde_json::from_slice(&tok_bytes).unwrap();
+        let viewer_token = tok_json["token"].as_str().unwrap();
+
+        let viewer_ok = app
+            .clone()
+            .oneshot(
+                HttpRequest::get("/v1/workloads")
+                    .header(header::AUTHORIZATION, format!("Bearer {viewer_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(viewer_ok.status(), StatusCode::OK);
+
+        let viewer_denied = app
+            .clone()
+            .oneshot(
+                HttpRequest::get("/v1/tokens")
+                    .header(header::AUTHORIZATION, format!("Bearer {viewer_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(viewer_denied.status(), StatusCode::FORBIDDEN);
+
         raft.shutdown().await;
         let _ = std::fs::remove_dir_all(&base_dir);
     }

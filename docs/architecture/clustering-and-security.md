@@ -65,3 +65,15 @@ TPM2 Hardware Seal / Shamir Recovery Shares
 | **WAN outage stalling tiered block/file storage** | Default `write_back` mode backed by local NVMe WAL journal + pinned-local dataset option; cold-read misses follow bounded timeout/retry semantics (`ublk` recovery mode) instead of hanging host I/O. |
 | **WASM plugin crashes or secret exfiltration** | `wasmtime` memory/fuel caps isolate crashes cleanly; host-injected credential middleware restricted to explicit outbound domain allowlists ensures plugins never read raw API keys. |
 | **Scope creep across 15+ subsystems** | Strict vertical-slice phasing (see [Workspace & Roadmap](workspace-and-roadmap.md)); Web UI deferred until Phase 5 after core Rust engines are battle-tested via CLI & TOML GitOps. |
+
+---
+
+## Bundled Authelia OIDC + RBAC (`crates/nexus-auth`)
+
+For Web UI and REST API authentication, the turnkey appliance ISO bundles **Authelia** (official Debian `.deb` + `authelia.service`) as the built-in OIDC 1.0 + Argon2id + TOTP/WebAuthn Identity Provider, wired automatically into `nexusd`:
+
+- **Authorization Code + PKCE (S256):** `GET /auth/login` redirects to Authelia (or any external OIDC IdP configured via `NEXUS_OIDC_ISSUER`), and `GET /auth/callback` verifies CSRF `state`, exchanges the authorization code with the PKCE `code_verifier`, and fetches `/userinfo`.
+- **Cluster-Shared Stateless Sessions:** `nexusd` signs `HttpOnly`, `SameSite=Lax` (`Secure` on HTTPS) `nexus_session` cookies with an HMAC-SHA256 subkey derived from the cluster `MasterKey`—so sessions stay valid seamlessly across Raft leader failovers.
+- **Scoped API Tokens:** Admins can mint `nx_<id>_<secret>` bearer tokens (`POST /v1/tokens`) bound to `viewer`, `operator`, or `admin` roles (only SHA-256 digests are stored and compared in constant time).
+- **Group-to-Role RBAC Mapping:** Authelia `groups` claims map to `nexus-admins` → `Admin`, `nexus-operators` → `Operator`, and `nexus-viewers` → `Viewer` across all `/v1/*` endpoints.
+- **Bring-Your-Own-IdP Escape Hatch:** Point `NEXUS_OIDC_ISSUER` at an existing Authentik, Keycloak, Pocket ID, or external Authelia instance and disable local `authelia.service` with zero code changes.

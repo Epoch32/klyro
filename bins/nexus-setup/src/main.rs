@@ -689,8 +689,8 @@ fn render_form_pane(frame: &mut Frame<'_>, area: Rect, app: &WizardApp) {
             push_text_field(
                 &mut form_lines,
                 app.field_idx == 0,
-                "Hostname",
-                "Used as the node's mTLS certificate identity and Raft peer label.",
+                "Hostname or Domain",
+                "Sets your HTTPS URL via Caddy + mDNS (e.g. 'nexus' -> https://nexus.local, or enter a full FQDN for Let's Encrypt).",
                 &app.ans.hostname,
                 input_w,
             );
@@ -821,8 +821,11 @@ fn render_review_pane(frame: &mut Frame<'_>, area: Rect, app: &WizardApp) {
         "Verify your settings. Generated TOML manifests are validated with nexus-core before touching disk.",
     );
 
+    let domain = nexus_auth::normalize_appliance_domain(&app.ans.hostname);
     let left_lines = vec![
         kv_row("Hostname", app.ans.hostname.clone()),
+        Line::raw(""),
+        kv_row("HTTPS Web UI", format!("https://{domain}")),
         Line::raw(""),
         kv_row(
             "Cluster Mode",
@@ -834,9 +837,7 @@ fn render_review_pane(frame: &mut Frame<'_>, area: Rect, app: &WizardApp) {
         Line::raw(""),
         kv_row("Storage", app.ans.storage_backend.label().into()),
         Line::raw(""),
-        kv_row("Local Pool", app.ans.local_pool.clone()),
-        Line::raw(""),
-        kv_row("Hot Cache Cap", app.ans.cache_size.clone()),
+        kv_row("Local Pool", format!("{} ({} cache)", app.ans.local_pool, app.ans.cache_size)),
     ];
 
     let mut right_lines = vec![
@@ -942,28 +943,23 @@ fn render_done_pane(frame: &mut Frame<'_>, area: Rect, app: &WizardApp) {
         "All manifests passed schema validation and were written cleanly. Ready to start nexusd.",
     );
 
+    let domain = nexus_auth::normalize_appliance_domain(&app.ans.hostname);
     let endpoints = vec![
+        kv_dot_row(true, "Web UI (HTTPS)", format!("https://{domain}")),
+        Line::raw(""),
+        kv_dot_row(true, "Auth / 2FA", format!("https://{domain}/authelia")),
+        Line::raw(""),
         kv_dot_row(
             true,
             "gRPC Control",
             format!("https://{}:50051 (mTLS)", app.hw.primary_ip),
         ),
         Line::raw(""),
-        kv_dot_row(
-            true,
-            "Status API",
-            format!("http://{}:8080/v1/status", app.hw.primary_ip),
-        ),
-        Line::raw(""),
-        kv_dot_row(
-            true,
-            "S3 Gateway",
-            format!("http://{}:9000", app.hw.primary_ip),
-        ),
+        kv_dot_row(true, "S3 Gateway", format!("http://{}:9000", app.hw.primary_ip)),
         Line::raw(""),
         Line::styled("Quick commands:", Style::default().fg(C_MUTED)),
         Line::styled("  nexusctl status", Style::default().fg(C_ACCENT)),
-        Line::styled("  nexusctl cluster list", Style::default().fg(C_ACCENT)),
+        Line::styled("  nexusctl workload list", Style::default().fg(C_ACCENT)),
     ];
 
     let mut files = vec![Line::styled("Written files:", Style::default().fg(C_MUTED)), Line::raw("")];
@@ -1231,8 +1227,12 @@ mod tests {
         };
 
         let written = write_setup_output(&etc_dir, &state_dir, &ans).unwrap();
-        assert_eq!(written.len(), 4);
+        assert_eq!(written.len(), 8);
         assert!(etc_dir.join("nexusd.env").exists());
+        assert!(etc_dir.join("oidc.env").exists());
+        assert!(etc_dir.join("caddy/Caddyfile").exists());
+        assert!(etc_dir.join("authelia/configuration.yml").exists());
+        assert!(etc_dir.join("authelia/users_database.yml").exists());
         assert!(etc_dir.join("providers.toml").exists());
         assert!(etc_dir.join("offloads.toml").exists());
         assert!(state_dir.join(".setup-complete").exists());

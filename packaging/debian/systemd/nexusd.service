@@ -7,6 +7,8 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=root
+EnvironmentFile=-/etc/nexus/nexusd.env
+EnvironmentFile=-/etc/nexus/oidc.env
 ExecStart=/usr/bin/nexusd \
   --data-dir /var/lib/nexus \
   --grpc-listen 0.0.0.0:50051 \

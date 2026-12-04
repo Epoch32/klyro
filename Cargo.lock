@@ -1752,6 +1752,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
+name = "nexus-auth"
+version = "0.1.0"
+dependencies = [
+ "axum 0.8.9",
+ "base64 0.22.1",
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "rand 0.8.8",
+ "rustls",
+ "rustls-pemfile",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+]
+
+[[package]]
 name = "nexus-container"
 version = "0.1.0"
 dependencies = [
@@ -1781,6 +1803,8 @@ dependencies = [
  "anyhow",
  "axum 0.8.9",
  "clap",
+ "http-body-util",
+ "nexus-auth",
  "nexus-container",
  "nexus-core",
  "nexus-engine-media",
@@ -1801,6 +1825,7 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tonic",
+ "tower 0.5.3",
  "tracing",
  "tracing-subscriber",
 ]
@@ -1960,6 +1985,7 @@ dependencies = [
  "anyhow",
  "clap",
  "crossterm",
+ "nexus-auth",
  "nexus-core",
  "ratatui",
 ]

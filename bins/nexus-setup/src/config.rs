@@ -1,4 +1,8 @@
 use anyhow::{Context, Result};
+use nexus_auth::{
+    AutheliaBootstrapConfig, render_authelia_configuration, render_authelia_users_db,
+    render_caddyfile, render_nexus_oidc_env,
+};
 use std::fs;
 use std::path::Path;
 
@@ -149,6 +153,25 @@ pub fn write_setup_output(
     let env_path = etc_dir.join("nexusd.env");
     fs::write(&env_path, &rendered.nexusd_env)?;
     written.push(env_path.display().to_string());
+
+    // Generate bundled Caddy (HTTPS reverse proxy) + Authelia (OIDC/2FA) wired under one hostname
+    let authelia_cfg = AutheliaBootstrapConfig::for_domain(&ans.hostname);
+    let authelia_dir = etc_dir.join("authelia");
+    let caddy_dir = etc_dir.join("caddy");
+    fs::create_dir_all(&authelia_dir)?;
+    fs::create_dir_all(&caddy_dir)?;
+    let authelia_yml = authelia_dir.join("configuration.yml");
+    let authelia_users = authelia_dir.join("users_database.yml");
+    let caddyfile = caddy_dir.join("Caddyfile");
+    let oidc_env = etc_dir.join("oidc.env");
+    fs::write(&authelia_yml, render_authelia_configuration(&authelia_cfg))?;
+    fs::write(&authelia_users, render_authelia_users_db(&authelia_cfg))?;
+    fs::write(&caddyfile, render_caddyfile(&authelia_cfg))?;
+    fs::write(&oidc_env, render_nexus_oidc_env(&authelia_cfg))?;
+    written.push(oidc_env.display().to_string());
+    written.push(caddyfile.display().to_string());
+    written.push(authelia_yml.display().to_string());
+    written.push(authelia_users.display().to_string());
 
     if let (Some(prov), Some(off)) = (&rendered.providers_toml, &rendered.offloads_toml) {
         let p_path = etc_dir.join("providers.toml");

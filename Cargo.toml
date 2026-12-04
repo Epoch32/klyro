@@ -19,6 +19,7 @@ members = [
     "crates/nexus-lxc",
     "crates/nexus-container",
     "crates/nexus-updater",
+    "crates/nexus-auth",
     "crates/nexus-daemon",
     "bins/nexusctl",
     "bins/nexus-worker",
@@ -67,3 +68,4 @@ nexus-vmm = { path = "crates/nexus-vmm" }
 nexus-lxc = { path = "crates/nexus-lxc" }
 nexus-container = { path = "crates/nexus-container" }
 nexus-updater = { path = "crates/nexus-updater" }
+nexus-auth = { path = "crates/nexus-auth" }

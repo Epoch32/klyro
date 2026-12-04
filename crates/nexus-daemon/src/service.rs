@@ -1,4 +1,5 @@
 use crate::workloads::{WorkloadSummary, WorkloadSupervisor};
+use nexus_auth::AuthState;
 use nexus_core::manifest::{OffloadRoute, Provider, WriteMode};
 use nexus_core::validate::{ConfigBundle, Severity};
 use nexus_engine_s3::{BucketConfig, HttpS3Backend, ObjectBackend, S3Credentials, S3GatewayState};
@@ -35,6 +36,7 @@ pub struct ControlService {
     pub dns_zone: SplitDnsZone,
     pub updater: UpdateManager,
     pub workloads: WorkloadSupervisor,
+    pub auth: AuthState,
 }
 
 impl ControlService {

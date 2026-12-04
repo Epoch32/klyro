@@ -15,6 +15,7 @@ path = "src/main.rs"
 anyhow.workspace = true
 axum.workspace = true
 clap.workspace = true
+nexus-auth.workspace = true
 nexus-core.workspace = true
 nexus-container.workspace = true
 nexus-engine-media.workspace = true
@@ -38,4 +39,6 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+http-body-util = "0.1"
 tokio-stream = { version = "0.1", features = ["net"] }
+tower = { version = "0.5", features = ["util"] }

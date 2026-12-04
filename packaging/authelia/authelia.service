@@ -1,0 +1,24 @@
+[Unit]
+Description=Authelia OIDC & 2FA Identity Provider (Bundled for Nexus)
+Documentation=https://www.authelia.com
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/authelia/configuration.yml
+
+[Service]
+Type=simple
+User=authelia
+Group=authelia
+StateDirectory=authelia
+ConfigurationDirectory=authelia
+ExecStartPre=+/bin/sh -c 'test -f /etc/authelia/oidc_rsa.pem || (openssl genrsa -out /etc/authelia/oidc_rsa.pem 2048 && chown authelia:authelia /etc/authelia/oidc_rsa.pem && chmod 0600 /etc/authelia/oidc_rsa.pem)'
+ExecStart=/usr/bin/authelia --config /etc/authelia/configuration.yml
+Restart=on-failure
+RestartSec=3s
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/authelia /etc/authelia
+
+[Install]
+WantedBy=multi-user.target

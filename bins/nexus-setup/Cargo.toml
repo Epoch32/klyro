@@ -11,5 +11,6 @@ description = "Interactive ratatui first-boot setup wizard for Nexus bare-metal 
 anyhow.workspace = true
 clap.workspace = true
 crossterm = "0.28"
+nexus-auth.workspace = true
 nexus-core.workspace = true
 ratatui = "0.29"

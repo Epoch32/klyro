@@ -36,11 +36,14 @@ lb config \
   --iso-application "Nexus Appliance" \
   --iso-volume "NEXUS_APPLIANCE"
 
-mkdir -p config/package-lists config/packages.chroot config/includes.chroot/etc/sysctl.d config/includes.installer
+mkdir -p config/package-lists config/packages.chroot config/includes.chroot/etc/sysctl.d config/includes.chroot/lib/systemd/system config/includes.installer
 
 cat > config/package-lists/nexus-base.list.chroot <<'EOF'
 linux-image-amd64
 ca-certificates
+openssl
+caddy
+avahi-daemon
 iproute2
 nftables
 bridge-utils
@@ -52,6 +55,13 @@ lvm2
 fuse3
 openssh-server
 EOF
+
+# Optionally fetch & bundle official Authelia .deb (set NEXUS_BUNDLE_AUTHELIA=0 to disable)
+if [[ "${NEXUS_BUNDLE_AUTHELIA:-1}" == "1" ]]; then
+  "${ROOT_DIR}/packaging/authelia/fetch-authelia-deb.sh" "${NEXUS_AUTHELIA_VERSION:-4.38.18}" "${ARCH}"
+  cp "${DEB_DIR}"/authelia_*.deb config/packages.chroot/
+  cp "${ROOT_DIR}/packaging/authelia/authelia.service" config/includes.chroot/lib/systemd/system/authelia.service
+fi
 
 cp "${DEB_DIR}"/nexus-*.deb config/packages.chroot/
 cp "${ROOT_DIR}/packaging/debian/sysctl/99-nexus.conf" config/includes.chroot/etc/sysctl.d/
