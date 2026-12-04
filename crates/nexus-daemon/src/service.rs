@@ -4,9 +4,10 @@ use nexus_engine_s3::{BucketConfig, HttpS3Backend, ObjectBackend, S3Credentials,
 use nexus_offload_router::OffloadRouter;
 use nexus_proto::api::nexus_control_server::NexusControl;
 use nexus_proto::api::{
-    ApplyRequest, ApplyResponse, DeleteSecretRequest, DeleteSecretResponse, DiagnosticMessage,
-    ListResourcesRequest, ListResourcesResponse, ListSecretsRequest, ListSecretsResponse,
-    PutSecretRequest, PutSecretResponse, StatusRequest, StatusResponse,
+    ApplyRequest, ApplyResponse, ClusterNodeInfo, DeleteSecretRequest, DeleteSecretResponse,
+    DiagnosticMessage, JoinClusterRequest, JoinClusterResponse, ListClusterNodesRequest,
+    ListClusterNodesResponse, ListResourcesRequest, ListResourcesResponse, ListSecretsRequest,
+    ListSecretsResponse, PutSecretRequest, PutSecretResponse, StatusRequest, StatusResponse,
 };
 use nexus_raft::{ClusterState, NexusRaft, StateCommand, StateResponse};
 use nexus_sdn::SplitDnsZone;
@@ -282,6 +283,42 @@ impl NexusControl for ControlService {
         Ok(Response::new(DeleteSecretResponse {
             deleted,
             raft_index,
+        }))
+    }
+
+    async fn join_cluster(
+        &self,
+        request: Request<JoinClusterRequest>,
+    ) -> Result<Response<JoinClusterResponse>, Status> {
+        let req = request.into_inner();
+        self.raft
+            .add_voter(req.node_id, req.addr)
+            .await
+            .map_err(|e| Status::failed_precondition(e.to_string()))?;
+        let leader_id = self.raft.status().leader_id.unwrap_or(0);
+        Ok(Response::new(JoinClusterResponse {
+            joined: true,
+            leader_id,
+        }))
+    }
+
+    async fn list_cluster_nodes(
+        &self,
+        _request: Request<ListClusterNodesRequest>,
+    ) -> Result<Response<ListClusterNodesResponse>, Status> {
+        let (leader, members) = self.raft.members();
+        let nodes = members
+            .into_iter()
+            .map(|m| ClusterNodeInfo {
+                node_id: m.node_id,
+                addr: m.addr,
+                is_voter: m.is_voter,
+                is_leader: m.is_leader,
+            })
+            .collect();
+        Ok(Response::new(ListClusterNodesResponse {
+            leader_id: leader.unwrap_or(0),
+            nodes,
         }))
     }
 }

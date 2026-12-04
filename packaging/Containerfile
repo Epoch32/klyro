@@ -8,6 +8,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
+    wget \
     git \
     build-essential \
     cmake \
@@ -17,6 +18,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     debootstrap \
     xorriso \
     squashfs-tools \
+    cpio \
+    dosfstools \
+    mtools \
+    isolinux \
+    syslinux-common \
+    grub-pc-bin \
+    grub-efi-amd64-bin \
+    xz-utils \
     && rm -rf /var/lib/apt/lists/*
 
 # Install current stable Rust toolchain (supports Rust 2024 edition)

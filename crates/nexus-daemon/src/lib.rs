@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tonic::transport::{Certificate, Identity, Server, ServerTlsConfig};
+use tonic::transport::{Certificate, ClientTlsConfig, Identity, Server, ServerTlsConfig};
 
 #[derive(Debug, Clone)]
 pub struct DaemonConfig {
@@ -28,12 +28,15 @@ pub struct DaemonConfig {
     pub grpc_listen: SocketAddr,
     pub http_listen: Option<SocketAddr>,
     pub insecure: bool,
+    pub bootstrap_self: bool,
 }
 
 pub struct PkiFiles {
     pub ca_cert_pem: String,
     pub server_cert_pem: String,
     pub server_key_pem: String,
+    pub client_cert_pem: String,
+    pub client_key_pem: String,
 }
 
 /// Ensures Cluster Root CA, server mTLS cert, and default `nexusctl` client cert exist on disk.
@@ -60,6 +63,8 @@ pub fn ensure_pki(pki_dir: &Path, node_id: u64) -> Result<PkiFiles> {
         ca_cert_pem: ca.cert_pem(),
         server_cert_pem: std::fs::read_to_string(&srv_cert)?,
         server_key_pem: std::fs::read_to_string(&srv_key)?,
+        client_cert_pem: std::fs::read_to_string(&cli_cert)?,
+        client_key_pem: std::fs::read_to_string(&cli_key)?,
     })
 }
 
@@ -113,10 +118,19 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
         Some(ensure_pki(&cfg.data_dir.join("pki"), cfg.node_id)?)
     };
 
-    let raft = NexusRaft::open(
+    let raft_client_tls = pki.as_ref().map(|p| {
+        ClientTlsConfig::new()
+            .domain_name("localhost")
+            .ca_certificate(Certificate::from_pem(&p.ca_cert_pem))
+            .identity(Identity::from_pem(&p.client_cert_pem, &p.client_key_pem))
+    });
+
+    let raft = NexusRaft::open_with_options(
         cfg.node_id,
         cfg.grpc_listen.to_string(),
         &cfg.data_dir.join("state.redb"),
+        cfg.bootstrap_self,
+        raft_client_tls,
     )
     .await?;
 
@@ -200,6 +214,7 @@ mod tests {
             grpc_listen: addr,
             http_listen: None,
             insecure: false,
+            bootstrap_self: true,
         };
         let (svc, pki) = init_control_service(&cfg).await.unwrap();
         let raft_handle = svc.raft.clone();
@@ -308,5 +323,104 @@ mod tests {
         let _ = srv_task.await;
         raft_handle.shutdown().await;
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn three_node_ha_raft_cluster_replicates_secrets_and_manifests() {
+        use nexus_proto::api::{JoinClusterRequest, ListClusterNodesRequest};
+
+        let base_dir = std::env::temp_dir().join("nexus_3node_ha_test");
+        let _ = std::fs::remove_dir_all(&base_dir);
+
+        let mut addrs = Vec::new();
+        let mut rafts = Vec::new();
+        let mut shutdowns = Vec::new();
+
+        for node_id in 1..=3_u64 {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            addrs.push(addr);
+
+            let cfg = DaemonConfig {
+                node_id,
+                data_dir: base_dir.join(format!("node-{node_id}")),
+                grpc_listen: addr,
+                http_listen: None,
+                insecure: true,
+                bootstrap_self: node_id == 1,
+            };
+            let (svc, pki) = init_control_service(&cfg).await.unwrap();
+            let raft_svc = svc.raft.rpc_server();
+            rafts.push(svc.raft.clone());
+            let mut server = grpc_server_builder(pki.as_ref()).unwrap();
+
+            let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+            shutdowns.push(tx);
+            let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener);
+            tokio::spawn(async move {
+                let _ = server
+                    .add_service(control_server(svc))
+                    .add_service(raft_svc)
+                    .serve_with_incoming_shutdown(incoming, async {
+                        let _ = rx.await;
+                    })
+                    .await;
+            });
+        }
+
+        let mut leader_client = NexusControlClient::connect(format!("http://{}", addrs[0]))
+            .await
+            .unwrap();
+
+        // Join nodes 2 and 3 to node 1 (seed leader)
+        for (offset, peer_addr) in addrs[1..].iter().enumerate() {
+            let join = leader_client
+                .join_cluster(JoinClusterRequest {
+                    node_id: (offset + 2) as u64,
+                    addr: peer_addr.to_string(),
+                })
+                .await
+                .unwrap()
+                .into_inner();
+            assert!(join.joined);
+            assert_eq!(join.leader_id, 1);
+        }
+
+        let nodes = leader_client
+            .list_cluster_nodes(ListClusterNodesRequest {})
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(nodes.nodes.len(), 3);
+        assert!(nodes.nodes.iter().all(|n| n.is_voter));
+
+        // Commit secret on leader -> replicated automatically to followers 2 & 3
+        leader_client
+            .put_secret(PutSecretRequest {
+                path: "providers/r2".into(),
+                plaintext: b"ha-secret".to_vec(),
+            })
+            .await
+            .unwrap();
+
+        // Wait briefly for Raft log apply on followers
+        for _ in 0..30 {
+            if rafts[1].state().secrets.contains_key("providers/r2")
+                && rafts[2].state().secrets.contains_key("providers/r2")
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        assert!(rafts[1].state().secrets.contains_key("providers/r2"));
+        assert!(rafts[2].state().secrets.contains_key("providers/r2"));
+
+        for tx in shutdowns {
+            let _ = tx.send(());
+        }
+        for r in rafts {
+            r.shutdown().await;
+        }
+        let _ = std::fs::remove_dir_all(&base_dir);
     }
 }

@@ -33,6 +33,10 @@ struct Args {
     #[arg(long, default_value = "127.0.0.1:5353")]
     dns_listen: SocketAddr,
 
+    /// Join an existing cluster by registering with a seed leader's gRPC URL instead of bootstrapping a new cluster.
+    #[arg(long)]
+    join: Option<String>,
+
     /// Disable mTLS on the gRPC listener (development only).
     #[arg(long)]
     insecure: bool,
@@ -54,9 +58,11 @@ async fn main() -> Result<()> {
         grpc_listen: args.grpc_listen,
         http_listen: Some(args.http_listen),
         insecure: args.insecure,
+        bootstrap_self: args.join.is_none(),
     };
 
     let (svc, pki) = init_control_service(&cfg).await?;
+    let raft_rpc_svc = svc.raft.rpc_server();
 
     // 1. REST status/health API
     let http_router = build_http_router(svc.clone());
@@ -109,6 +115,7 @@ async fn main() -> Result<()> {
 
     grpc_server_builder(pki.as_ref())?
         .add_service(control_server(svc))
+        .add_service(raft_rpc_svc)
         .serve_with_shutdown(cfg.grpc_listen, async {
             let _ = tokio::signal::ctrl_c().await;
             info!("shutting down nexusd");

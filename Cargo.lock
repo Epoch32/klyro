@@ -1785,6 +1785,7 @@ name = "nexus-raft"
 version = "0.1.0"
 dependencies = [
  "nexus-core",
+ "nexus-proto",
  "nexus-vault",
  "openraft",
  "redb",
@@ -1792,6 +1793,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "tonic",
 ]
 
 [[package]]

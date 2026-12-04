@@ -9,6 +9,8 @@ service NexusControl {
   rpc PutSecret(PutSecretRequest) returns (PutSecretResponse);
   rpc ListSecrets(ListSecretsRequest) returns (ListSecretsResponse);
   rpc DeleteSecret(DeleteSecretRequest) returns (DeleteSecretResponse);
+  rpc JoinCluster(JoinClusterRequest) returns (JoinClusterResponse);
+  rpc ListClusterNodes(ListClusterNodesRequest) returns (ListClusterNodesResponse);
 }
 
 message StatusRequest {}
@@ -82,4 +84,28 @@ message DeleteSecretRequest {
 message DeleteSecretResponse {
   bool deleted = 1;
   uint64 raft_index = 2;
+}
+
+message JoinClusterRequest {
+  uint64 node_id = 1;
+  string addr = 2;
+}
+
+message JoinClusterResponse {
+  bool joined = 1;
+  uint64 leader_id = 2;
+}
+
+message ListClusterNodesRequest {}
+
+message ClusterNodeInfo {
+  uint64 node_id = 1;
+  string addr = 2;
+  bool is_voter = 3;
+  bool is_leader = 4;
+}
+
+message ListClusterNodesResponse {
+  uint64 leader_id = 1;
+  repeated ClusterNodeInfo nodes = 2;
 }

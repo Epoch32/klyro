@@ -1,22 +1,20 @@
+pub mod network;
 pub mod state;
 pub mod storage;
 
+pub use network::{GrpcRaftNetworkFactory, RaftRpcService};
 pub use state::{ClusterState, StateCommand, StateResponse};
 
-use openraft::error::{InstallSnapshotError, RPCError, RaftError, Unreachable};
-use openraft::network::{RPCOption, RaftNetwork, RaftNetworkFactory};
-use openraft::raft::{
-    AppendEntriesRequest, AppendEntriesResponse, InstallSnapshotRequest, InstallSnapshotResponse,
-    VoteRequest, VoteResponse,
-};
+use nexus_proto::raft::raft_internal_server::RaftInternalServer;
 use openraft::{BasicNode, Config, Raft};
 use redb::Database;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 use std::path::Path;
 use std::sync::Arc;
 use storage::{RedbLogStore, RedbStateMachine};
 use thiserror::Error;
+use tonic::transport::ClientTlsConfig;
 
 openraft::declare_raft_types!(
     pub TypeConfig:
@@ -40,62 +38,24 @@ pub enum RaftStoreError {
     Io(#[from] std::io::Error),
 }
 
-/// Phase 0B single-node network stub; Phase 4 replaces this with mTLS gRPC node-to-node transport.
-#[derive(Clone, Default)]
-struct SingleNodeNetwork;
-
-impl RaftNetworkFactory<TypeConfig> for SingleNodeNetwork {
-    type Network = Self;
-
-    async fn new_client(&mut self, _target: u64, _node: &BasicNode) -> Self::Network {
-        Self
-    }
-}
-
-impl RaftNetwork<TypeConfig> for SingleNodeNetwork {
-    async fn append_entries(
-        &mut self,
-        _rpc: AppendEntriesRequest<TypeConfig>,
-        _option: RPCOption,
-    ) -> Result<AppendEntriesResponse<u64>, RPCError<u64, BasicNode, RaftError<u64>>> {
-        Err(RPCError::Unreachable(Unreachable::new(&std::io::Error::other(
-            "multi-node Raft transport not enabled yet",
-        ))))
-    }
-
-    async fn install_snapshot(
-        &mut self,
-        _rpc: InstallSnapshotRequest<TypeConfig>,
-        _option: RPCOption,
-    ) -> Result<
-        InstallSnapshotResponse<u64>,
-        RPCError<u64, BasicNode, RaftError<u64, InstallSnapshotError>>,
-    > {
-        Err(RPCError::Unreachable(Unreachable::new(&std::io::Error::other(
-            "multi-node Raft transport not enabled yet",
-        ))))
-    }
-
-    async fn vote(
-        &mut self,
-        _rpc: VoteRequest<u64>,
-        _option: RPCOption,
-    ) -> Result<VoteResponse<u64>, RPCError<u64, BasicNode, RaftError<u64>>> {
-        Err(RPCError::Unreachable(Unreachable::new(&std::io::Error::other(
-            "multi-node Raft transport not enabled yet",
-        ))))
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct RaftStatus {
     pub node_id: u64,
+    pub leader_id: Option<u64>,
     pub role: String,
     pub current_term: u64,
     pub last_applied_index: u64,
 }
 
-/// Embedded single-node-to-HA Raft control-plane handle backed by `redb`.
+#[derive(Debug, Clone)]
+pub struct ClusterMember {
+    pub node_id: u64,
+    pub addr: String,
+    pub is_voter: bool,
+    pub is_leader: bool,
+}
+
+/// Embedded single-node-to-HA Raft control-plane handle backed by `redb` + mTLS gRPC transport.
 #[derive(Clone)]
 pub struct NexusRaft {
     node_id: u64,
@@ -105,13 +65,24 @@ pub struct NexusRaft {
 
 impl NexusRaft {
     pub async fn open(node_id: u64, addr: String, db_path: &Path) -> Result<Self, RaftStoreError> {
+        Self::open_with_options(node_id, addr, db_path, true, None).await
+    }
+
+    pub async fn open_with_options(
+        node_id: u64,
+        addr: String,
+        db_path: &Path,
+        bootstrap_self: bool,
+        client_tls: Option<ClientTlsConfig>,
+    ) -> Result<Self, RaftStoreError> {
         if let Some(parent) = db_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
         let db = Arc::new(
             Database::create(db_path).map_err(|e| RaftStoreError::Redb(Box::new(e.into())))?,
         );
-        let log_store = RedbLogStore::new(db.clone()).map_err(|e| RaftStoreError::Redb(Box::new(e)))?;
+        let log_store =
+            RedbLogStore::new(db.clone()).map_err(|e| RaftStoreError::Redb(Box::new(e)))?;
         let state_machine =
             RedbStateMachine::new(db).map_err(|e| RaftStoreError::Raft(e.to_string()))?;
 
@@ -130,32 +101,32 @@ impl NexusRaft {
         let raft = Raft::new(
             node_id,
             config,
-            SingleNodeNetwork,
+            GrpcRaftNetworkFactory::new(client_tls),
             log_store,
             state_machine.clone(),
         )
         .await
         .map_err(|e| RaftStoreError::Raft(e.to_string()))?;
 
-        // Bootstrap single-node membership on fresh store; ignore AlreadyInitialized on restart.
-        let mut nodes = BTreeMap::new();
-        nodes.insert(node_id, BasicNode { addr });
-        let _ = raft.initialize(nodes).await;
+        if bootstrap_self {
+            let mut nodes = BTreeMap::new();
+            nodes.insert(node_id, BasicNode { addr });
+            let _ = raft.initialize(nodes).await;
 
-        // Wait briefly for single-node leader election so immediate writes succeed.
-        let mut metrics_rx = raft.metrics();
-        for _ in 0..40 {
-            if metrics_rx.borrow().current_leader == Some(node_id) {
-                break;
-            }
-            if tokio::time::timeout(
-                std::time::Duration::from_millis(50),
-                metrics_rx.changed(),
-            )
-            .await
-            .is_err()
-            {
-                break;
+            let mut metrics_rx = raft.metrics();
+            for _ in 0..40 {
+                if metrics_rx.borrow().current_leader == Some(node_id) {
+                    break;
+                }
+                if tokio::time::timeout(
+                    std::time::Duration::from_millis(50),
+                    metrics_rx.changed(),
+                )
+                .await
+                .is_err()
+                {
+                    break;
+                }
             }
         }
 
@@ -164,6 +135,51 @@ impl NexusRaft {
             raft,
             state_machine,
         })
+    }
+
+    pub fn rpc_server(&self) -> RaftInternalServer<RaftRpcService> {
+        RaftInternalServer::new(RaftRpcService::new(self.raft.clone()))
+    }
+
+    /// Adds a peer node as a learner, replicates logs, and promotes it to a full Raft voter.
+    pub async fn add_voter(&self, node_id: u64, addr: String) -> Result<(), RaftStoreError> {
+        self.raft
+            .add_learner(node_id, BasicNode { addr }, true)
+            .await
+            .map_err(|e| RaftStoreError::Raft(e.to_string()))?;
+
+        let mut voters: BTreeSet<u64> = self
+            .raft
+            .metrics()
+            .borrow()
+            .membership_config
+            .membership()
+            .voter_ids()
+            .collect();
+        voters.insert(node_id);
+
+        self.raft
+            .change_membership(voters, false)
+            .await
+            .map_err(|e| RaftStoreError::Raft(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn members(&self) -> (Option<u64>, Vec<ClusterMember>) {
+        let m = self.raft.metrics().borrow().clone();
+        let leader = m.current_leader;
+        let membership = m.membership_config.membership();
+        let voters: BTreeSet<u64> = membership.voter_ids().collect();
+        let nodes = membership
+            .nodes()
+            .map(|(id, node)| ClusterMember {
+                node_id: *id,
+                addr: node.addr.clone(),
+                is_voter: voters.contains(id),
+                is_leader: leader == Some(*id),
+            })
+            .collect();
+        (leader, nodes)
     }
 
     pub async fn commit(&self, cmd: StateCommand) -> Result<(u64, StateResponse), RaftStoreError> {
@@ -183,6 +199,7 @@ impl NexusRaft {
         let m = self.raft.metrics().borrow().clone();
         RaftStatus {
             node_id: self.node_id,
+            leader_id: m.current_leader,
             role: format!("{:?}", m.state),
             current_term: m.current_term,
             last_applied_index: m.last_applied.map(|l| l.index).unwrap_or(0),

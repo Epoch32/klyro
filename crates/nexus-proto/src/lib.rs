@@ -11,3 +11,7 @@ pub mod driver {
 pub mod worker {
     tonic::include_proto!("nexus.worker.v1");
 }
+
+pub mod raft {
+    tonic::include_proto!("nexus.raft.v1");
+}

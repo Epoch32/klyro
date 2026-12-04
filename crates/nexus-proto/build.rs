@@ -11,6 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "../../proto/nexus_api.proto",
                 "../../proto/nexus_driver.proto",
                 "../../proto/nexus_worker.proto",
+                "../../proto/nexus_raft.proto",
             ],
             &["../../proto"],
         )?;

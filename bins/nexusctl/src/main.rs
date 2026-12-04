@@ -7,8 +7,8 @@ use nexus_core::schema::{
 use nexus_core::validate::ConfigBundle;
 use nexus_proto::api::nexus_control_client::NexusControlClient;
 use nexus_proto::api::{
-    ApplyRequest, DeleteSecretRequest, ListSecretsRequest, ManifestFile, PutSecretRequest,
-    StatusRequest,
+    ApplyRequest, DeleteSecretRequest, JoinClusterRequest, ListClusterNodesRequest,
+    ListSecretsRequest, ManifestFile, PutSecretRequest, StatusRequest,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -58,6 +58,11 @@ enum Commands {
         #[command(subcommand)]
         action: SecretAction,
     },
+    /// Manage multi-node HA Raft cluster membership.
+    Cluster {
+        #[command(subcommand)]
+        action: ClusterAction,
+    },
     /// Convert a docker-compose.yml file into a Nexus TOML workload manifest.
     ImportCompose {
         file: PathBuf,
@@ -85,6 +90,14 @@ enum SecretAction {
     Set { path: String, value: String },
     List,
     Delete { path: String },
+}
+
+#[derive(Debug, Subcommand)]
+enum ClusterAction {
+    /// List Raft cluster nodes, voters, and current leader.
+    List,
+    /// Add a peer node (`--join`) to this leader's Raft quorum.
+    Join { node_id: u64, addr: String },
 }
 
 async fn connect(endpoint: &str, pki_dir: &Path) -> Result<NexusControlClient<Channel>> {
@@ -252,6 +265,39 @@ async fn run(cli: Cli) -> Result<bool> {
                     } else {
                         println!("Secret vault://{path} not found");
                     }
+                }
+            }
+            Ok(true)
+        }
+        Commands::Cluster { action } => {
+            let mut client = connect(&cli.endpoint, &cli.pki_dir).await?;
+            match action {
+                ClusterAction::List => {
+                    let resp = client
+                        .list_cluster_nodes(ListClusterNodesRequest {})
+                        .await?
+                        .into_inner();
+                    println!("Leader: node {}", resp.leader_id);
+                    for n in resp.nodes {
+                        let role = if n.is_leader {
+                            "leader"
+                        } else if n.is_voter {
+                            "voter"
+                        } else {
+                            "learner"
+                        };
+                        println!("  node {} ({}) — {role}", n.node_id, n.addr);
+                    }
+                }
+                ClusterAction::Join { node_id, addr } => {
+                    let resp = client
+                        .join_cluster(JoinClusterRequest { node_id, addr: addr.clone() })
+                        .await?
+                        .into_inner();
+                    println!(
+                        "Joined node {node_id} ({addr}) to cluster (leader: node {})",
+                        resp.leader_id
+                    );
                 }
             }
             Ok(true)

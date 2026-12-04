@@ -9,6 +9,7 @@ description = "Embedded openraft consensus engine backed by redb for Nexus contr
 
 [dependencies]
 nexus-core.workspace = true
+nexus-proto.workspace = true
 nexus-vault.workspace = true
 openraft = { version = "0.9", features = ["serde", "storage-v2"] }
 redb = "2"
@@ -16,3 +17,4 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tonic.workspace = true
