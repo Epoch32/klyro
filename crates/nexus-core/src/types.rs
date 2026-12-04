@@ -1,5 +1,7 @@
 use schemars::r#gen::SchemaGenerator;
-use schemars::schema::{InstanceType, Metadata, ObjectValidation, Schema, SchemaObject, StringValidation};
+use schemars::schema::{
+    InstanceType, Metadata, ObjectValidation, Schema, SchemaObject, StringValidation,
+};
 use schemars::JsonSchema;
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -9,7 +11,6 @@ use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
 use std::time::Duration;
 
-/// Manifest schema version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum SchemaVersion {
@@ -32,142 +33,309 @@ fn string_schema(description: &str, pattern: &str) -> Schema {
     })
 }
 
-/// Validates lowercase Nexus identifiers: `^[a-z][a-z0-9_-]{0,62}$`.
 pub fn is_valid_identifier(s: &str) -> bool {
     let bytes = s.as_bytes();
-    if bytes.is_empty() || bytes.len() > 63 {
-        return false;
-    }
-    if !bytes[0].is_ascii_lowercase() {
-        return false;
-    }
-    bytes[1..]
-        .iter()
-        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_' || *b == b'-')
+    !bytes.is_empty()
+        && bytes.len() <= 63
+        && bytes[0].is_ascii_lowercase()
+        && bytes[1..]
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
 }
 
-/// A validated lowercase identifier (`^[a-z][a-z0-9_-]{0,62}$`).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
-pub struct Identifier(String);
+macro_rules! string_newtype {
+    (
+        $name:ident,
+        schema_name = $sname:literal,
+        pattern = $pat:literal,
+        desc = $desc:literal,
+        validate = $validator:expr
+    ) => {
+        #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+        pub struct $name(String);
 
-impl Identifier {
-    pub fn parse(raw: impl Into<String>) -> Result<Self, String> {
-        let s = raw.into();
-        if is_valid_identifier(&s) {
-            Ok(Self(s))
-        } else {
-            Err(format!(
-                "invalid identifier '{s}': must start with a lowercase letter and contain only [a-z0-9_-] (max 63 chars)"
-            ))
-        }
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Display for Identifier {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl<'de> Deserialize<'de> for Identifier {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let s = String::deserialize(deserializer)?;
-        Self::parse(s).map_err(de::Error::custom)
-    }
-}
-
-impl JsonSchema for Identifier {
-    fn schema_name() -> String {
-        "Identifier".to_string()
-    }
-
-    fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        string_schema(
-            "Lowercase identifier starting with a letter (letters, digits, hyphens, underscores).",
-            "^[a-z][a-z0-9_-]{0,62}$",
-        )
-    }
-}
-
-/// A map keyed by validated Nexus [`Identifier`]s, emitting `patternProperties` in JSON Schema.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct NamedMap<T>(BTreeMap<Identifier, T>);
-
-impl<T> Default for NamedMap<T> {
-    fn default() -> Self {
-        Self(BTreeMap::new())
-    }
-}
-
-impl<T> Deref for NamedMap<T> {
-    type Target = BTreeMap<Identifier, T>;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl<T> DerefMut for NamedMap<T> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
-    }
-}
-
-impl<'de, T: Deserialize<'de>> Deserialize<'de> for NamedMap<T> {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct NamedMapVisitor<T>(PhantomData<T>);
-
-        impl<'de, T: Deserialize<'de>> Visitor<'de> for NamedMapVisitor<T> {
-            type Value = NamedMap<T>;
-
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a table keyed by lowercase identifiers")
+        impl $name {
+            pub fn parse(raw: impl Into<String>) -> Result<Self, String> {
+                let s = raw.into();
+                let validate: fn(&str) -> Result<(), String> = $validator;
+                validate(&s)?;
+                Ok(Self(s))
             }
 
-            fn visit_map<M: MapAccess<'de>>(self, mut access: M) -> Result<Self::Value, M::Error> {
-                let mut map = BTreeMap::new();
-                while let Some((k, v)) = access.next_entry::<String, T>()? {
-                    let id = Identifier::parse(k).map_err(de::Error::custom)?;
-                    if map.insert(id.clone(), v).is_some() {
-                        return Err(de::Error::custom(format!("duplicate key '{id}'")));
-                    }
-                }
-                Ok(NamedMap(map))
+            pub fn as_str(&self) -> &str {
+                &self.0
             }
         }
 
-        deserializer.deserialize_map(NamedMapVisitor(PhantomData))
-    }
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(&self.0)
+            }
+        }
+
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                Self::parse(String::deserialize(deserializer)?).map_err(de::Error::custom)
+            }
+        }
+
+        impl JsonSchema for $name {
+            fn schema_name() -> String {
+                $sname.to_string()
+            }
+
+            fn json_schema(_: &mut SchemaGenerator) -> Schema {
+                string_schema($desc, $pat)
+            }
+        }
+    };
 }
 
-impl<T: JsonSchema> JsonSchema for NamedMap<T> {
-    fn schema_name() -> String {
-        format!("NamedMap_{}", T::schema_name())
-    }
-
-    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-        let mut pattern_props = schemars::Map::new();
-        pattern_props.insert(
-            "^[a-z][a-z0-9_-]{0,62}$".to_string(),
-            generator.subschema_for::<T>(),
-        );
-        Schema::Object(SchemaObject {
-            instance_type: Some(InstanceType::Object.into()),
-            object: Some(Box::new(ObjectValidation {
-                min_properties: Some(1),
-                additional_properties: Some(Box::new(Schema::Bool(false))),
-                pattern_properties: pattern_props,
-                ..Default::default()
-            })),
-            ..Default::default()
+string_newtype!(
+    Identifier,
+    schema_name = "Identifier",
+    pattern = "^[a-z][a-z0-9_-]{0,62}$",
+    desc = "Lowercase identifier starting with a letter (letters, digits, hyphens, underscores).",
+    validate = |s| {
+        is_valid_identifier(s).then_some(()).ok_or_else(|| {
+            format!("invalid identifier '{s}': must match ^[a-z][a-z0-9_-]{{0,62}}$")
         })
     }
+);
+
+string_newtype!(
+    VaultUri,
+    schema_name = "VaultUri",
+    pattern = "^vault://[a-zA-Z0-9._/-]+$",
+    desc = "Encrypted Nexus Vault secret URI (e.g., 'vault://providers/cloudflare_r2').",
+    validate = |s| {
+        let rest = s
+            .strip_prefix("vault://")
+            .ok_or_else(|| format!("invalid VaultUri '{s}': must start with 'vault://'"))?;
+        (!rest.is_empty()
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'-')))
+        .then_some(())
+        .ok_or_else(|| format!("invalid VaultUri '{s}'"))
+    }
+);
+
+string_newtype!(
+    DriverUri,
+    schema_name = "DriverUri",
+    pattern = "^(wasm|grpc|oci)://[a-zA-Z0-9._:@/-]+$",
+    desc = "Extension driver URI ('wasm://...', 'grpc://...', or 'oci://...').",
+    validate = |s| {
+        let rest = s
+            .strip_prefix("wasm://")
+            .or_else(|| s.strip_prefix("grpc://"))
+            .or_else(|| s.strip_prefix("oci://"))
+            .ok_or_else(|| {
+                format!("invalid DriverUri '{s}': must start with wasm://, grpc://, or oci://")
+            })?;
+        (!rest.is_empty()
+            && rest.bytes().all(|b| {
+                b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'@' | b'/' | b'-')
+            }))
+        .then_some(())
+        .ok_or_else(|| format!("invalid DriverUri '{s}'"))
+    }
+);
+
+string_newtype!(
+    ProviderRef,
+    schema_name = "ProviderRef",
+    pattern = "^(local(\\.[a-z0-9_-]+)?|provider\\.[a-z][a-z0-9_-]*)$",
+    desc = "Target backend ('local', 'local.<device>', or 'provider.<id>').",
+    validate = |s| {
+        let valid = s == "local"
+            || s.strip_prefix("local.").is_some_and(|d| {
+                !d.is_empty()
+                    && d.bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
+            })
+            || s.strip_prefix("provider.").is_some_and(is_valid_identifier);
+        valid
+            .then_some(())
+            .ok_or_else(|| format!("invalid ProviderRef '{s}'"))
+    }
+);
+
+impl ProviderRef {
+    pub fn provider_id(&self) -> Option<&str> {
+        self.0.strip_prefix("provider.")
+    }
+
+    pub fn is_local(&self) -> bool {
+        self.0 == "local" || self.0.starts_with("local.")
+    }
 }
 
-/// Human-readable byte size (e.g., `"4MiB"`, `"250GiB"`, `"2TiB"`).
+string_newtype!(
+    OffloadRef,
+    schema_name = "OffloadRef",
+    pattern = "^offload\\.[a-z][a-z0-9_-]*$",
+    desc = "Reference to an offload route declared in offloads.toml (e.g., 'offload.video_transcode').",
+    validate = |s| {
+        s.strip_prefix("offload.")
+            .is_some_and(is_valid_identifier)
+            .then_some(())
+            .ok_or_else(|| format!("invalid OffloadRef '{s}': expected 'offload.<id>'"))
+    }
+);
+
+impl OffloadRef {
+    pub fn offload_id(&self) -> &str {
+        self.0.strip_prefix("offload.").expect("validated prefix")
+    }
+}
+
+string_newtype!(
+    NetworkRef,
+    schema_name = "NetworkRef",
+    pattern = "^sdn\\.[a-z][a-z0-9_-]*$",
+    desc = "Reference to a Nexus Linux SDN network (e.g., 'sdn.default').",
+    validate = |s| {
+        s.strip_prefix("sdn.")
+            .is_some_and(is_valid_identifier)
+            .then_some(())
+            .ok_or_else(|| format!("invalid NetworkRef '{s}': expected 'sdn.<id>'"))
+    }
+);
+
+string_newtype!(
+    Hostname,
+    schema_name = "Hostname",
+    pattern = "^(\\*\\.)?[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$",
+    desc = "Valid DNS hostname or wildcard domain (e.g., 'stream.example.com', 's3.offload.nexus').",
+    validate = |s| {
+        let trimmed = s.strip_prefix("*.").unwrap_or(s);
+        let labels: Vec<&str> = trimmed.split('.').collect();
+        let valid = labels.len() >= 2
+            && labels.iter().all(|l| {
+                !l.is_empty()
+                    && !l.starts_with('-')
+                    && !l.ends_with('-')
+                    && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            });
+        valid
+            .then_some(())
+            .ok_or_else(|| format!("invalid hostname '{s}'"))
+    }
+);
+
+string_newtype!(
+    MountPath,
+    schema_name = "MountPath",
+    pattern = "^/.+$",
+    desc = "Absolute guest mount path (e.g., '/media').",
+    validate = |s| {
+        (s.len() >= 2 && s.starts_with('/'))
+            .then_some(())
+            .ok_or_else(|| format!("invalid mount path '{s}': must start with '/'"))
+    }
+);
+
+macro_rules! pattern_map {
+    ($name:ident, key = $key:ty, pattern = $pat:literal, min = $min:expr, desc = $desc:expr) => {
+        #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+        pub struct $name<T>(BTreeMap<$key, T>);
+
+        impl<T> Default for $name<T> {
+            fn default() -> Self {
+                Self(BTreeMap::new())
+            }
+        }
+
+        impl<T> Deref for $name<T> {
+            type Target = BTreeMap<$key, T>;
+            fn deref(&self) -> &Self::Target {
+                &self.0
+            }
+        }
+
+        impl<T> DerefMut for $name<T> {
+            fn deref_mut(&mut self) -> &mut Self::Target {
+                &mut self.0
+            }
+        }
+
+        impl<'de, T: Deserialize<'de>> Deserialize<'de> for $name<T> {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                struct MapVisitor<T>(PhantomData<T>);
+
+                impl<'de, T: Deserialize<'de>> Visitor<'de> for MapVisitor<T> {
+                    type Value = $name<T>;
+
+                    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                        f.write_str("a validated TOML table")
+                    }
+
+                    fn visit_map<M: MapAccess<'de>>(
+                        self,
+                        mut access: M,
+                    ) -> Result<Self::Value, M::Error> {
+                        let mut map = BTreeMap::new();
+                        while let Some((k, v)) = access.next_entry::<String, T>()? {
+                            let key = <$key>::parse(k).map_err(de::Error::custom)?;
+                            if map.insert(key.clone(), v).is_some() {
+                                return Err(de::Error::custom(format!("duplicate key '{key}'")));
+                            }
+                        }
+                        Ok($name(map))
+                    }
+                }
+
+                deserializer.deserialize_map(MapVisitor(PhantomData))
+            }
+        }
+
+        impl<T: JsonSchema> JsonSchema for $name<T> {
+            fn schema_name() -> String {
+                format!("{}_{}", stringify!($name), T::schema_name())
+            }
+
+            fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+                let mut pattern_props = schemars::Map::new();
+                pattern_props.insert($pat.to_string(), generator.subschema_for::<T>());
+                Schema::Object(SchemaObject {
+                    instance_type: Some(InstanceType::Object.into()),
+                    metadata: $desc.map(|d: &str| {
+                        Box::new(Metadata {
+                            description: Some(d.to_string()),
+                            ..Default::default()
+                        })
+                    }),
+                    object: Some(Box::new(ObjectValidation {
+                        min_properties: $min,
+                        additional_properties: Some(Box::new(Schema::Bool(false))),
+                        pattern_properties: pattern_props,
+                        ..Default::default()
+                    })),
+                    ..Default::default()
+                })
+            }
+        }
+    };
+}
+
+pattern_map!(
+    NamedMap,
+    key = Identifier,
+    pattern = "^[a-z][a-z0-9_-]{0,62}$",
+    min = Some(1),
+    desc = None
+);
+
+pattern_map!(
+    MountMap,
+    key = MountPath,
+    pattern = "^/.+$",
+    min = None,
+    desc = Some("Map of guest mount paths (e.g., '/media') to Nexus storage or tiered offload sources.")
+);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ByteSize {
     raw: String,
@@ -177,19 +345,16 @@ pub struct ByteSize {
 impl ByteSize {
     pub fn parse(raw: impl Into<String>) -> Result<Self, String> {
         let s = raw.into();
-        let split_idx = s
+        let split = s
             .find(|c: char| !c.is_ascii_digit() && c != '.')
-            .ok_or_else(|| format!("invalid byte size '{s}': missing unit (e.g., MiB, GiB, TiB)"))?;
-        let (num_str, unit) = s.split_at(split_idx);
+            .ok_or_else(|| format!("invalid byte size '{s}': missing unit"))?;
+        let (num_str, unit) = s.split_at(split);
         if num_str.is_empty() || num_str.starts_with('0') {
             return Err(format!("invalid byte size '{s}': numeric part must be positive"));
         }
         let val: f64 = num_str
             .parse()
-            .map_err(|_| format!("invalid byte size '{s}': invalid number"))?;
-        if !val.is_finite() || val <= 0.0 {
-            return Err(format!("invalid byte size '{s}': must be > 0"));
-        }
+            .map_err(|_| format!("invalid byte size '{s}'"))?;
         let mult: f64 = match unit {
             "B" => 1.0,
             "KiB" => 1024.0,
@@ -197,24 +362,20 @@ impl ByteSize {
             "GiB" => 1024.0_f64.powi(3),
             "TiB" => 1024.0_f64.powi(4),
             "PiB" => 1024.0_f64.powi(5),
-            "KB" => 1000.0,
-            "MB" => 1000.0_f64.powi(2),
-            "GB" => 1000.0_f64.powi(3),
-            "TB" => 1000.0_f64.powi(4),
-            "PB" => 1000.0_f64.powi(5),
-            _ => {
-                return Err(format!(
-                    "invalid byte size '{s}': unknown unit '{unit}' (use B, KiB, MiB, GiB, TiB, PiB, KB, MB, GB, TB, PB)"
-                ));
-            }
+            "KB" => 1e3,
+            "MB" => 1e6,
+            "GB" => 1e9,
+            "TB" => 1e12,
+            "PB" => 1e15,
+            _ => return Err(format!("invalid byte size '{s}': unknown unit '{unit}'")),
         };
-        let bytes_f = val * mult;
-        if bytes_f > u64::MAX as f64 {
-            return Err(format!("invalid byte size '{s}': exceeds u64 range"));
+        let total = val * mult;
+        if !total.is_finite() || total <= 0.0 || total > u64::MAX as f64 {
+            return Err(format!("invalid byte size '{s}': out of range"));
         }
         Ok(Self {
             raw: s,
-            bytes: bytes_f.round() as u64,
+            bytes: total.round() as u64,
         })
     }
 
@@ -241,8 +402,7 @@ impl Serialize for ByteSize {
 
 impl<'de> Deserialize<'de> for ByteSize {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let s = String::deserialize(deserializer)?;
-        Self::parse(s).map_err(de::Error::custom)
+        Self::parse(String::deserialize(deserializer)?).map_err(de::Error::custom)
     }
 }
 
@@ -259,7 +419,6 @@ impl JsonSchema for ByteSize {
     }
 }
 
-/// Human-readable duration (e.g., `"500ms"`, `"30s"`, `"5m"`, `"6h"`, `"7d"`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DurationSpec {
     raw: String,
@@ -269,27 +428,23 @@ pub struct DurationSpec {
 impl DurationSpec {
     pub fn parse(raw: impl Into<String>) -> Result<Self, String> {
         let s = raw.into();
-        let split_idx = s
+        let split = s
             .find(|c: char| !c.is_ascii_digit())
             .ok_or_else(|| format!("invalid duration '{s}': missing unit (ms, s, m, h, d)"))?;
-        let (num_str, unit) = s.split_at(split_idx);
+        let (num_str, unit) = s.split_at(split);
         if num_str.is_empty() || num_str.starts_with('0') {
-            return Err(format!("invalid duration '{s}': value must be a positive integer"));
+            return Err(format!("invalid duration '{s}': must be a positive integer"));
         }
         let val: u64 = num_str
             .parse()
-            .map_err(|_| format!("invalid duration '{s}': invalid integer"))?;
+            .map_err(|_| format!("invalid duration '{s}'"))?;
         let duration = match unit {
             "ms" => Duration::from_millis(val),
             "s" => Duration::from_secs(val),
             "m" => Duration::from_secs(val.checked_mul(60).ok_or("duration overflow")?),
             "h" => Duration::from_secs(val.checked_mul(3600).ok_or("duration overflow")?),
             "d" => Duration::from_secs(val.checked_mul(86_400).ok_or("duration overflow")?),
-            _ => {
-                return Err(format!(
-                    "invalid duration '{s}': unknown unit '{unit}' (use ms, s, m, h, d)"
-                ));
-            }
+            _ => return Err(format!("invalid duration '{s}': unknown unit '{unit}'")),
         };
         Ok(Self { raw: s, duration })
     }
@@ -317,8 +472,7 @@ impl Serialize for DurationSpec {
 
 impl<'de> Deserialize<'de> for DurationSpec {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let s = String::deserialize(deserializer)?;
-        Self::parse(s).map_err(de::Error::custom)
+        Self::parse(String::deserialize(deserializer)?).map_err(de::Error::custom)
     }
 }
 
@@ -332,421 +486,5 @@ impl JsonSchema for DurationSpec {
             "Human-readable duration (e.g., '500ms', '30s', '5m', '6h', '7d').",
             "^[1-9][0-9]*(ms|s|m|h|d)$",
         )
-    }
-}
-
-/// Reference to an encrypted secret inside Nexus Vault (`vault://<path>`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct VaultUri(String);
-
-impl VaultUri {
-    pub fn parse(raw: impl Into<String>) -> Result<Self, String> {
-        let s = raw.into();
-        let rest = s
-            .strip_prefix("vault://")
-            .ok_or_else(|| format!("invalid VaultUri '{s}': must start with 'vault://'"))?;
-        if rest.is_empty()
-            || !rest
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'-'))
-        {
-            return Err(format!("invalid VaultUri '{s}': invalid secret path"));
-        }
-        Ok(Self(s))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl<'de> Deserialize<'de> for VaultUri {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let s = String::deserialize(deserializer)?;
-        Self::parse(s).map_err(de::Error::custom)
-    }
-}
-
-impl JsonSchema for VaultUri {
-    fn schema_name() -> String {
-        "VaultUri".to_string()
-    }
-
-    fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        string_schema(
-            "Reference to a secret stored in the encrypted Nexus Vault (e.g., 'vault://providers/cloudflare_r2').",
-            "^vault://[a-zA-Z0-9._/-]+$",
-        )
-    }
-}
-
-/// Reference to a WASM component, gRPC driver socket, or OCI driver (`wasm://...`, `grpc://...`, `oci://...`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct DriverUri(String);
-
-impl DriverUri {
-    pub fn parse(raw: impl Into<String>) -> Result<Self, String> {
-        let s = raw.into();
-        let rest = s
-            .strip_prefix("wasm://")
-            .or_else(|| s.strip_prefix("grpc://"))
-            .or_else(|| s.strip_prefix("oci://"))
-            .ok_or_else(|| {
-                format!("invalid DriverUri '{s}': must start with 'wasm://', 'grpc://', or 'oci://'")
-            })?;
-        if rest.is_empty()
-            || !rest
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'@' | b'/' | b'-'))
-        {
-            return Err(format!("invalid DriverUri '{s}': invalid driver path"));
-        }
-        Ok(Self(s))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl<'de> Deserialize<'de> for DriverUri {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let s = String::deserialize(deserializer)?;
-        Self::parse(s).map_err(de::Error::custom)
-    }
-}
-
-impl JsonSchema for DriverUri {
-    fn schema_name() -> String {
-        "DriverUri".to_string()
-    }
-
-    fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        string_schema(
-            "Extension driver URI ('wasm://...', 'grpc://...', or 'oci://...').",
-            "^(wasm|grpc|oci)://[a-zA-Z0-9._:@/-]+$",
-        )
-    }
-}
-
-/// Reference to a routing target: `local`, `local.<device>`, or `provider.<id>`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ProviderRef(String);
-
-impl ProviderRef {
-    pub fn parse(raw: impl Into<String>) -> Result<Self, String> {
-        let s = raw.into();
-        if s == "local" {
-            return Ok(Self(s));
-        }
-        if let Some(dev) = s.strip_prefix("local.") {
-            if !dev.is_empty()
-                && dev
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
-            {
-                return Ok(Self(s));
-            }
-        }
-        if let Some(id) = s.strip_prefix("provider.") {
-            if is_valid_identifier(id) {
-                return Ok(Self(s));
-            }
-        }
-        Err(format!(
-            "invalid ProviderRef '{s}': expected 'local', 'local.<device>', or 'provider.<id>'"
-        ))
-    }
-
-    pub fn provider_id(&self) -> Option<&str> {
-        self.0.strip_prefix("provider.")
-    }
-
-    pub fn is_local(&self) -> bool {
-        self.0 == "local" || self.0.starts_with("local.")
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Display for ProviderRef {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl<'de> Deserialize<'de> for ProviderRef {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let s = String::deserialize(deserializer)?;
-        Self::parse(s).map_err(de::Error::custom)
-    }
-}
-
-impl JsonSchema for ProviderRef {
-    fn schema_name() -> String {
-        "ProviderRef".to_string()
-    }
-
-    fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        string_schema(
-            "Target backend ('local', 'local.<device>', or 'provider.<id>').",
-            "^(local(\\.[a-z0-9_-]+)?|provider\\.[a-z][a-z0-9_-]*)$",
-        )
-    }
-}
-
-/// Reference to a declared offload route (`offload.<id>`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct OffloadRef(String);
-
-impl OffloadRef {
-    pub fn parse(raw: impl Into<String>) -> Result<Self, String> {
-        let s = raw.into();
-        match s.strip_prefix("offload.") {
-            Some(id) if is_valid_identifier(id) => Ok(Self(s)),
-            _ => Err(format!("invalid OffloadRef '{s}': expected 'offload.<id>'")),
-        }
-    }
-
-    pub fn offload_id(&self) -> &str {
-        self.0.strip_prefix("offload.").expect("validated prefix")
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Display for OffloadRef {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl<'de> Deserialize<'de> for OffloadRef {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let s = String::deserialize(deserializer)?;
-        Self::parse(s).map_err(de::Error::custom)
-    }
-}
-
-impl JsonSchema for OffloadRef {
-    fn schema_name() -> String {
-        "OffloadRef".to_string()
-    }
-
-    fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        string_schema(
-            "Reference to an offload route declared in offloads.toml (e.g., 'offload.video_transcode').",
-            "^offload\\.[a-z][a-z0-9_-]*$",
-        )
-    }
-}
-
-/// Reference to a Nexus SDN network (`sdn.<id>`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct NetworkRef(String);
-
-impl NetworkRef {
-    pub fn parse(raw: impl Into<String>) -> Result<Self, String> {
-        let s = raw.into();
-        match s.strip_prefix("sdn.") {
-            Some(id) if is_valid_identifier(id) => Ok(Self(s)),
-            _ => Err(format!("invalid NetworkRef '{s}': expected 'sdn.<id>'")),
-        }
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl<'de> Deserialize<'de> for NetworkRef {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let s = String::deserialize(deserializer)?;
-        Self::parse(s).map_err(de::Error::custom)
-    }
-}
-
-impl JsonSchema for NetworkRef {
-    fn schema_name() -> String {
-        "NetworkRef".to_string()
-    }
-
-    fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        string_schema(
-            "Reference to a Nexus Linux SDN network (e.g., 'sdn.default').",
-            "^sdn\\.[a-z][a-z0-9_-]*$",
-        )
-    }
-}
-
-/// Valid DNS hostname or wildcard domain (e.g., `stream.example.com`, `*.example.com`).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
-pub struct Hostname(String);
-
-impl Hostname {
-    pub fn parse(raw: impl Into<String>) -> Result<Self, String> {
-        let s = raw.into();
-        let trimmed = s.strip_prefix("*.").unwrap_or(&s);
-        let labels: Vec<&str> = trimmed.split('.').collect();
-        if labels.len() < 2 {
-            return Err(format!("invalid hostname '{s}': must contain at least one dot"));
-        }
-        for label in labels {
-            if label.is_empty()
-                || label.starts_with('-')
-                || label.ends_with('-')
-                || !label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-            {
-                return Err(format!("invalid hostname '{s}': invalid label '{label}'"));
-            }
-        }
-        Ok(Self(s))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Display for Hostname {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl<'de> Deserialize<'de> for Hostname {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let s = String::deserialize(deserializer)?;
-        Self::parse(s).map_err(de::Error::custom)
-    }
-}
-
-impl JsonSchema for Hostname {
-    fn schema_name() -> String {
-        "Hostname".to_string()
-    }
-
-    fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        string_schema(
-            "Valid DNS hostname or wildcard domain (e.g., 'stream.example.com', 's3.offload.nexus').",
-            "^(\\*\\.)?[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$",
-        )
-    }
-}
-
-/// Validated absolute guest mount path (must start with `/`).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
-pub struct MountPath(String);
-
-impl MountPath {
-    pub fn parse(raw: impl Into<String>) -> Result<Self, String> {
-        let s = raw.into();
-        if s.len() >= 2 && s.starts_with('/') {
-            Ok(Self(s))
-        } else {
-            Err(format!("invalid mount path '{s}': must be an absolute path starting with '/'"))
-        }
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Display for MountPath {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl<'de> Deserialize<'de> for MountPath {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let s = String::deserialize(deserializer)?;
-        Self::parse(s).map_err(de::Error::custom)
-    }
-}
-
-impl JsonSchema for MountPath {
-    fn schema_name() -> String {
-        "MountPath".to_string()
-    }
-
-    fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        string_schema("Absolute guest mount path (e.g., '/media').", "^/.+$")
-    }
-}
-
-/// Map of guest mount paths (`^/.+$`) to mount specifications.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct MountMap<T>(BTreeMap<MountPath, T>);
-
-impl<T> Default for MountMap<T> {
-    fn default() -> Self {
-        Self(BTreeMap::new())
-    }
-}
-
-impl<T> Deref for MountMap<T> {
-    type Target = BTreeMap<MountPath, T>;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl<'de, T: Deserialize<'de>> Deserialize<'de> for MountMap<T> {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct MountMapVisitor<T>(PhantomData<T>);
-
-        impl<'de, T: Deserialize<'de>> Visitor<'de> for MountMapVisitor<T> {
-            type Value = MountMap<T>;
-
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a table mapping absolute mount paths to mount specs")
-            }
-
-            fn visit_map<M: MapAccess<'de>>(self, mut access: M) -> Result<Self::Value, M::Error> {
-                let mut map = BTreeMap::new();
-                while let Some((k, v)) = access.next_entry::<String, T>()? {
-                    let path = MountPath::parse(k).map_err(de::Error::custom)?;
-                    if map.insert(path.clone(), v).is_some() {
-                        return Err(de::Error::custom(format!("duplicate mount path '{path}'")));
-                    }
-                }
-                Ok(MountMap(map))
-            }
-        }
-
-        deserializer.deserialize_map(MountMapVisitor(PhantomData))
-    }
-}
-
-impl<T: JsonSchema> JsonSchema for MountMap<T> {
-    fn schema_name() -> String {
-        format!("MountMap_{}", T::schema_name())
-    }
-
-    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-        let mut pattern_props = schemars::Map::new();
-        pattern_props.insert("^/.+$".to_string(), generator.subschema_for::<T>());
-        Schema::Object(SchemaObject {
-            instance_type: Some(InstanceType::Object.into()),
-            metadata: Some(Box::new(Metadata {
-                description: Some(
-                    "Map of guest mount paths (e.g., '/media') to Nexus storage or tiered offload sources."
-                        .to_string(),
-                ),
-                ..Default::default()
-            })),
-            object: Some(Box::new(ObjectValidation {
-                additional_properties: Some(Box::new(Schema::Bool(false))),
-                pattern_properties: pattern_props,
-                ..Default::default()
-            })),
-            ..Default::default()
-        })
     }
 }

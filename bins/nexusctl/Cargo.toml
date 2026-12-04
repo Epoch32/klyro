@@ -11,4 +11,3 @@ description = "Command-line interface and declarative TOML validator for Nexus."
 anyhow.workspace = true
 clap.workspace = true
 nexus-core.workspace = true
-serde_json.workspace = true

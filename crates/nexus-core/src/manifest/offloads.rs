@@ -5,14 +5,11 @@ use crate::types::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Top-level `offloads.toml` manifest declaring transparent local gateways and routing policies.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OffloadsManifest {
     #[serde(default)]
     pub schema_version: SchemaVersion,
-
-    /// Map of named offload routes keyed by route ID (referenced as `offload.<id>`).
     pub offload: NamedMap<OffloadRoute>,
 }
 
@@ -71,7 +68,6 @@ pub enum WafProfile {
     Strict,
 }
 
-/// Local hot-cache and write-durability settings for storage and S3 gateways.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CachePolicy {
@@ -104,7 +100,6 @@ pub enum BudgetExceededAction {
     AlertOnly,
 }
 
-/// Telemetry-driven routing and hard cost/egress guardrail policy.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RoutingPolicy {
@@ -132,29 +127,19 @@ pub struct RoutingPolicy {
 }
 
 impl RoutingPolicy {
-    /// Returns every [`ProviderRef`] referenced by this routing policy.
-    pub fn referenced_backends(&self) -> Vec<&ProviderRef> {
-        let mut refs = Vec::new();
-        if let Some(p) = &self.primary {
-            refs.push(p);
-        }
-        if let Some(s) = &self.secondary {
-            refs.push(s);
-        }
-        if let Some(h) = &self.hot_backend {
-            refs.push(h);
-        }
-        if let Some(c) = &self.cold_backend {
-            refs.push(c);
-        }
-        if let Some(list) = &self.backends {
-            refs.extend(list.iter());
-        }
-        refs
+    pub fn referenced_backends(&self) -> impl Iterator<Item = &ProviderRef> {
+        [
+            self.primary.as_ref(),
+            self.secondary.as_ref(),
+            self.hot_backend.as_ref(),
+            self.cold_backend.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .chain(self.backends.iter().flatten())
     }
 }
 
-/// Discriminated union of Nexus built-in v1 offload engines.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "engine", rename_all = "snake_case")]
 pub enum OffloadRoute {
@@ -185,7 +170,6 @@ fn default_chunk_size() -> ByteSize {
     ByteSize::parse("4MiB").expect("valid default chunk size")
 }
 
-/// Engine 1: Local S3-compatible Object Storage Gateway with NVMe cache and cloud tiering.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct S3Offload {
@@ -200,7 +184,6 @@ pub struct S3Offload {
     pub policy: RoutingPolicy,
 }
 
-/// Engine 2A: Encrypted cloud-tiered virtual block device (`ublk` / NBD).
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StorageBlockOffload {
@@ -217,7 +200,6 @@ pub struct StorageBlockOffload {
     pub policy: RoutingPolicy,
 }
 
-/// Engine 2B: Encrypted cloud-tiered POSIX filesystem (FUSE / `virtio-fs`).
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StorageFileOffload {
@@ -231,7 +213,6 @@ pub struct StorageFileOffload {
     pub policy: RoutingPolicy,
 }
 
-/// Engine 3: Video streaming & transcoding gateway (RTMP/SRT/WHIP/HLS + drop-in `ffmpeg` shim).
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MediaOffload {
@@ -252,7 +233,6 @@ pub struct MediaOffload {
     pub policy: RoutingPolicy,
 }
 
-/// Upstream forwarding rule from remote edge nodes over outbound QUIC/WireGuard reverse tunnel.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EdgeUpstream {
@@ -268,7 +248,6 @@ fn default_root_path() -> String {
     "/".to_string()
 }
 
-/// Engine 4: HTTP Edge / Ingress offload gateway terminating public HTTPS at remote edge nodes.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HttpEdgeOffload {

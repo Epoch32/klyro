@@ -61,7 +61,6 @@ mod tests {
         };
         assert!(expr.eval(&busy_sessions));
 
-        // Reject invalid metrics and invalid % usage
         assert!(parse_policy_expr("local.unknown.metric > 5").is_err());
         assert!(parse_policy_expr("local.gpu.sessions > 50%").is_err());
     }
@@ -105,7 +104,7 @@ monthly_budget_usd = 5.0
         )
         .unwrap();
 
-        let bundle = ConfigBundle::load_paths(&[tmp.clone()]).unwrap();
+        let bundle = ConfigBundle::load_paths(std::slice::from_ref(&tmp)).unwrap();
         let report = bundle.validate();
         let _ = std::fs::remove_dir_all(&tmp);
 

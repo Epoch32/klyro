@@ -84,7 +84,6 @@
           "default": "rw"
         },
         "source": {
-          "description": "Storage source: `offload.<id>`, `zfs://...`, `lvm://...`, or `host:///...`.",
           "type": "string"
         }
       },
@@ -180,7 +179,6 @@
       "type": "string"
     },
     "SchemaVersion": {
-      "description": "Manifest schema version.",
       "enum": [
         "v1"
       ],
@@ -228,7 +226,6 @@
       "type": "string"
     },
     "Workload": {
-      "description": "Discriminated union of Nexus compute workloads.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -521,7 +518,6 @@
       ]
     }
   },
-  "description": "Top-level `workloads/*.toml` manifest declaring VMs, LXCs, OCI containers, and K8s clusters.",
   "properties": {
     "schema_version": {
       "allOf": [
@@ -532,12 +528,7 @@
       "default": "v1"
     },
     "workload": {
-      "allOf": [
-        {
-          "$ref": "#/definitions/NamedMap_Workload"
-        }
-      ],
-      "description": "Map of named workloads keyed by workload ID."
+      "$ref": "#/definitions/NamedMap_Workload"
     }
   },
   "required": [

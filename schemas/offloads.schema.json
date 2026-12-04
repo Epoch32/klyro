@@ -19,7 +19,6 @@
     },
     "CachePolicy": {
       "additionalProperties": false,
-      "description": "Local hot-cache and write-durability settings for storage and S3 gateways.",
       "properties": {
         "eviction": {
           "allOf": [
@@ -70,7 +69,6 @@
     },
     "EdgeUpstream": {
       "additionalProperties": false,
-      "description": "Upstream forwarding rule from remote edge nodes over outbound QUIC/WireGuard reverse tunnel.",
       "properties": {
         "domain": {
           "$ref": "#/definitions/Hostname"
@@ -137,11 +135,9 @@
       "type": "string"
     },
     "OffloadRoute": {
-      "description": "Discriminated union of Nexus built-in v1 offload engines.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Engine 1: Local S3-compatible Object Storage Gateway with NVMe cache and cloud tiering.",
           "properties": {
             "bucket": {
               "type": "string"
@@ -189,7 +185,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "Engine 2A: Encrypted cloud-tiered virtual block device (`ublk` / NBD).",
           "properties": {
             "cache": {
               "$ref": "#/definitions/CachePolicy"
@@ -247,7 +242,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "Engine 2B: Encrypted cloud-tiered POSIX filesystem (FUSE / `virtio-fs`).",
           "properties": {
             "cache": {
               "$ref": "#/definitions/CachePolicy"
@@ -291,7 +285,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "Engine 3: Video streaming & transcoding gateway (RTMP/SRT/WHIP/HLS + drop-in `ffmpeg` shim).",
           "properties": {
             "enable_ffmpeg_shim": {
               "default": true,
@@ -357,7 +350,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "Engine 4: HTTP Edge / Ingress offload gateway terminating public HTTPS at remote edge nodes.",
           "properties": {
             "cache_paths": {
               "default": [],
@@ -445,7 +437,6 @@
     },
     "RoutingPolicy": {
       "additionalProperties": false,
-      "description": "Telemetry-driven routing and hard cost/egress guardrail policy.",
       "properties": {
         "backends": {
           "items": {
@@ -544,7 +535,6 @@
       "type": "object"
     },
     "SchemaVersion": {
-      "description": "Manifest schema version.",
       "enum": [
         "v1"
       ],
@@ -574,15 +564,9 @@
       "type": "string"
     }
   },
-  "description": "Top-level `offloads.toml` manifest declaring transparent local gateways and routing policies.",
   "properties": {
     "offload": {
-      "allOf": [
-        {
-          "$ref": "#/definitions/NamedMap_OffloadRoute"
-        }
-      ],
-      "description": "Map of named offload routes keyed by route ID (referenced as `offload.<id>`)."
+      "$ref": "#/definitions/NamedMap_OffloadRoute"
     },
     "schema_version": {
       "allOf": [

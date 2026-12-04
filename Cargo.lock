@@ -175,7 +175,6 @@ dependencies = [
  "anyhow",
  "clap",
  "nexus-core",
- "serde_json",
 ]
 
 [[package]]

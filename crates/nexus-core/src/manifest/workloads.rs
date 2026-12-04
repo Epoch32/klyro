@@ -1,22 +1,17 @@
 use crate::types::{
-    ByteSize, Hostname, Identifier, MountMap, NetworkRef, OffloadRef, SchemaVersion,
+    ByteSize, Hostname, Identifier, MountMap, NamedMap, NetworkRef, OffloadRef, SchemaVersion,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Top-level `workloads/*.toml` manifest declaring VMs, LXCs, OCI containers, and K8s clusters.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkloadsManifest {
     #[serde(default)]
     pub schema_version: SchemaVersion,
-
-    /// Map of named workloads keyed by workload ID.
-    pub workload: NamedMapOrAlias,
+    pub workload: NamedMap<Workload>,
 }
-
-pub type NamedMapOrAlias = crate::types::NamedMap<Workload>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -76,7 +71,6 @@ pub struct Resources {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MountSpec {
-    /// Storage source: `offload.<id>`, `zfs://...`, `lvm://...`, or `host:///...`.
     pub source: String,
     #[serde(default)]
     pub mode: MountMode,
@@ -110,7 +104,6 @@ pub struct K8sNodeSpec {
     pub disk: ByteSize,
 }
 
-/// Discriminated union of Nexus compute workloads.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Workload {

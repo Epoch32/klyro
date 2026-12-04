@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 use thiserror::Error;
 
-/// Core errors returned while parsing, validating, or exporting Nexus manifests and schemas.
 #[derive(Debug, Error)]
 pub enum NexusError {
     #[error("I/O error reading {path}: {source}")]
@@ -24,6 +23,6 @@ pub enum NexusError {
     #[error("invalid policy expression: {0}")]
     PolicyExpr(String),
 
-    #[error("could not classify manifest file {path}: expected top-level [provider], [offload], or [workload] table")]
+    #[error("could not classify manifest {path}: expected top-level [provider], [offload], or [workload] table")]
     UnknownManifestKind { path: PathBuf },
 }

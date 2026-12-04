@@ -25,7 +25,7 @@
     },
     "PricingSpec": {
       "additionalProperties": false,
-      "description": "Unit pricing metadata used by the real-time spend ledger to enforce hard monthly budgets.",
+      "description": "Unit pricing metadata used by the spend ledger to enforce monthly budgets.",
       "properties": {
         "class_a_per_million_usd": {
           "format": "double",
@@ -87,27 +87,18 @@
       "type": "object"
     },
     "Provider": {
-      "description": "Discriminated union of supported offload provider types.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Zero-code S3-compatible object storage provider (Cloudflare R2, Backblaze B2, AWS S3, MinIO).",
           "properties": {
             "credentials": {
-              "allOf": [
-                {
-                  "$ref": "#/definitions/VaultUri"
-                }
-              ],
-              "description": "Encrypted Nexus Vault credential URI."
+              "$ref": "#/definitions/VaultUri"
             },
             "endpoint": {
-              "description": "HTTPS endpoint URL of the S3-compatible service.",
               "type": "string"
             },
             "force_path_style": {
               "default": false,
-              "description": "Use path-style bucket URLs instead of virtual-hosted-style URLs.",
               "type": "boolean"
             },
             "kind": {
@@ -128,7 +119,6 @@
             },
             "region": {
               "default": "auto",
-              "description": "Bucket region (use `\"auto\"` for Cloudflare R2).",
               "type": "string"
             }
           },
@@ -141,10 +131,8 @@
         },
         {
           "additionalProperties": false,
-          "description": "Pre-existing VPS, dedicated server, or GPU host running the standalone `nexus-worker` binary.",
           "properties": {
             "capabilities": {
-              "description": "Offload capabilities enabled on this remote worker.",
               "items": {
                 "$ref": "#/definitions/WorkerCapability"
               },
@@ -167,14 +155,12 @@
               ]
             },
             "region": {
-              "description": "Logical region tag used for latency/geo-aware routing.",
               "type": [
                 "string",
                 "null"
               ]
             },
             "tunnel_id": {
-              "description": "Unique mTLS tunnel identity registered by the remote `nexus-worker` agent.",
               "type": "string"
             }
           },
@@ -187,7 +173,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "Ephemeral scale-to-zero cloud VM/GPU pool managed via a WASM or gRPC provisioner driver.",
           "properties": {
             "allowed_domains": {
               "default": [],
@@ -199,7 +184,6 @@
             "config": {
               "additionalProperties": true,
               "default": {},
-              "description": "Driver-specific configuration table (validated against the plugin's exported schema).",
               "type": "object"
             },
             "credentials": {
@@ -270,7 +254,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "Serverless compute or managed API offload provider (AWS Lambda, Cloudflare Workers/Stream, Modal, RunPod).",
           "properties": {
             "allowed_domains": {
               "default": [],
@@ -288,7 +271,6 @@
             "config": {
               "additionalProperties": true,
               "default": {},
-              "description": "Adapter-specific configuration table (validated against the plugin's exported schema).",
               "type": "object"
             },
             "credentials": {
@@ -340,19 +322,17 @@
       ]
     },
     "SchemaVersion": {
-      "description": "Manifest schema version.",
       "enum": [
         "v1"
       ],
       "type": "string"
     },
     "VaultUri": {
-      "description": "Reference to a secret stored in the encrypted Nexus Vault (e.g., 'vault://providers/cloudflare_r2').",
+      "description": "Encrypted Nexus Vault secret URI (e.g., 'vault://providers/cloudflare_r2').",
       "pattern": "^vault://[a-zA-Z0-9._/-]+$",
       "type": "string"
     },
     "WorkerCapability": {
-      "description": "Offload role advertised by a remote `nexus-worker` node.",
       "enum": [
         "http_edge",
         "media_transcode_cpu",
@@ -363,15 +343,9 @@
       "type": "string"
     }
   },
-  "description": "Top-level `providers.toml` manifest declaring external storage, workers, provisioners, and serverless APIs.",
   "properties": {
     "provider": {
-      "allOf": [
-        {
-          "$ref": "#/definitions/NamedMap_Provider"
-        }
-      ],
-      "description": "Map of named offload providers keyed by provider ID (referenced as `provider.<id>`)."
+      "$ref": "#/definitions/NamedMap_Provider"
     },
     "schema_version": {
       "allOf": [

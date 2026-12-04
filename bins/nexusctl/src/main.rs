@@ -9,11 +9,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 #[derive(Debug, Parser)]
-#[command(
-    name = "nexusctl",
-    version,
-    about = "Nexus CLI — declarative TOML validator, schema generator, and cluster management tool"
-)]
+#[command(name = "nexusctl", version, about = "Nexus CLI — manifest validator, schema sync, and cluster tool")]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -21,18 +17,15 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
-    /// Validate one or more Nexus TOML manifest files or directories (syntax + cross-file semantics).
+    /// Validate Nexus TOML manifests (syntax + cross-file semantics).
     Validate {
-        /// Paths to TOML manifest files or directories containing manifests.
         #[arg(required = true)]
         paths: Vec<PathBuf>,
-
-        /// Fail with non-zero exit code if any warnings are emitted.
+        /// Treat warnings as errors.
         #[arg(long)]
         strict: bool,
     },
-
-    /// Export or synchronize JSON Schemas for VS Code / Taplo TOML autocomplete & validation.
+    /// Export or sync JSON Schemas for VS Code / Taplo.
     Schema {
         #[command(subcommand)]
         action: SchemaAction,
@@ -41,20 +34,15 @@ enum Commands {
 
 #[derive(Debug, Subcommand)]
 enum SchemaAction {
-    /// Export core Draft-07 JSON Schemas generated directly from nexus-core Rust types.
+    /// Export core Draft-07 JSON Schemas from nexus-core Rust types.
     Export {
-        /// Destination directory for generated *.schema.json files.
         #[arg(long, default_value = "schemas")]
         out_dir: PathBuf,
     },
-
-    /// Generate core schemas and merge any installed plugin config schemas for local IDE tooling.
+    /// Generate core schemas and merge installed plugin schemas for local IDE tooling.
     Sync {
-        /// Destination directory for merged *.schema.json files.
         #[arg(long, default_value = ".nexus/schemas")]
         out_dir: PathBuf,
-
-        /// Directory containing plugin-exported *.schema.json files.
         #[arg(long, default_value = ".nexus/plugins")]
         plugins_dir: PathBuf,
     },
@@ -63,63 +51,49 @@ enum SchemaAction {
 fn run(cli: Cli) -> Result<bool> {
     match cli.command {
         Commands::Validate { paths, strict } => {
-            let bundle = ConfigBundle::load_paths(&paths)
-                .context("failed to load one or more Nexus TOML manifests")?;
-            let report = bundle.validate();
-
-            let err_count = report.errors().count();
-            let warn_count = report.warnings().count();
+            let report = ConfigBundle::load_paths(&paths)
+                .context("failed to load Nexus TOML manifests")?
+                .validate();
 
             for diag in &report.diagnostics {
                 eprintln!("{diag}");
             }
 
+            let (errs, warns) = (report.errors().count(), report.warnings().count());
             println!(
-                "Checked {} file(s): {} provider(s), {} offload(s), {} workload(s) — {} error(s), {} warning(s)",
+                "Checked {} file(s): {} provider(s), {} offload(s), {} workload(s) — {errs} error(s), {warns} warning(s)",
                 report.files_checked.len(),
                 report.providers_count,
                 report.offloads_count,
                 report.workloads_count,
-                err_count,
-                warn_count
             );
-
-            if err_count > 0 || (strict && warn_count > 0) {
-                return Ok(false);
+            Ok(errs == 0 && (!strict || warns == 0))
+        }
+        Commands::Schema {
+            action: SchemaAction::Export { out_dir },
+        } => {
+            for path in write_schema_bundle(&generate_core_schemas()?, &out_dir)? {
+                println!("Exported {path}");
             }
             Ok(true)
         }
-        Commands::Schema { action } => match action {
-            SchemaAction::Export { out_dir } => {
-                let bundle = generate_core_schemas()?;
-                let written = write_schema_bundle(&bundle, &out_dir)?;
-                for path in written {
-                    println!("Exported {path}");
-                }
-                Ok(true)
+        Commands::Schema {
+            action: SchemaAction::Sync { out_dir, plugins_dir },
+        } => {
+            let mut bundle = generate_core_schemas()?;
+            let plugins = load_plugin_schemas_dir(&plugins_dir)?;
+            merge_plugin_config_schemas(&mut bundle.providers, &plugins);
+            for path in write_schema_bundle(&bundle, &out_dir)? {
+                println!("Synced {path}");
             }
-            SchemaAction::Sync {
-                out_dir,
-                plugins_dir,
-            } => {
-                let mut bundle = generate_core_schemas()?;
-                let plugins = load_plugin_schemas_dir(&plugins_dir)?;
-                let plugin_count = plugins.len();
-                merge_plugin_config_schemas(&mut bundle.providers, &plugins);
-                let written = write_schema_bundle(&bundle, &out_dir)?;
-                for path in written {
-                    println!("Synced {path}");
-                }
-                println!("Merged {plugin_count} plugin schema(s) from {}", plugins_dir.display());
-                Ok(true)
-            }
-        },
+            println!("Merged {} plugin schema(s) from {}", plugins.len(), plugins_dir.display());
+            Ok(true)
+        }
     }
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
-    match run(cli) {
+    match run(Cli::parse()) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(err) => {
