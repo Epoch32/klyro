@@ -1,4 +1,5 @@
 pub mod service;
+pub mod workloads;
 
 use anyhow::Result;
 use axum::extract::State;
@@ -21,6 +22,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tonic::transport::{Certificate, ClientTlsConfig, Identity, Server, ServerTlsConfig};
+use workloads::WorkloadSupervisor;
 
 #[derive(Debug, Clone)]
 pub struct DaemonConfig {
@@ -152,6 +154,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(DEFAULT_SOURCES_PATH));
     let updater = UpdateManager::new(sources_path, SnapshotBackend::detect_host());
+    let workloads = WorkloadSupervisor::new(&cfg.data_dir);
 
     let svc = ControlService {
         raft,
@@ -160,6 +163,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
         s3_state,
         dns_zone,
         updater,
+        workloads,
     };
     svc.sync_live_engines(&svc.raft.state())
         .map_err(anyhow::Error::msg)?;
@@ -427,6 +431,141 @@ mod tests {
         for r in rafts {
             r.shutdown().await;
         }
+        let _ = std::fs::remove_dir_all(&base_dir);
+    }
+
+    #[tokio::test]
+    async fn workload_lifecycle_list_inspect_and_dry_run_over_grpc() {
+        use nexus_proto::api::{
+            GetWorkloadLogsRequest, InspectWorkloadRequest, ListWorkloadsRequest,
+            StartWorkloadRequest,
+        };
+
+        let base_dir = std::env::temp_dir().join("nexus_workload_lifecycle_test");
+        let _ = std::fs::remove_dir_all(&base_dir);
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let cfg = DaemonConfig {
+            node_id: 1,
+            data_dir: base_dir.clone(),
+            grpc_listen: addr,
+            http_listen: None,
+            insecure: true,
+            bootstrap_self: true,
+        };
+        let (svc, _) = init_control_service(&cfg).await.unwrap();
+        let raft = svc.raft.clone();
+        let mut server = grpc_server_builder(None).unwrap();
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener);
+        tokio::spawn(async move {
+            let _ = server
+                .add_service(control_server(svc))
+                .serve_with_incoming_shutdown(incoming, async {
+                    let _ = rx.await;
+                })
+                .await;
+        });
+
+        let mut client = NexusControlClient::connect(format!("http://{addr}"))
+            .await
+            .unwrap();
+
+        let workloads_toml = r#"
+schema_version = "v1"
+
+[workload.app_vm]
+kind = "vm"
+vmm = "cloud_hypervisor"
+image = "debian-12-cloud"
+network = "sdn.default"
+dns_name = "app.vm.nexus"
+
+[workload.app_vm.resources]
+vcpus = 2
+memory = "4GiB"
+
+[workload.media_ct]
+kind = "lxc"
+template = "debian-12"
+unprivileged = true
+network = "sdn.default"
+dns_name = "media.ct.nexus"
+
+[workload.media_ct.resources]
+vcpus = 2
+memory = "2GiB"
+"#;
+
+        let applied = client
+            .apply_manifests(ApplyRequest {
+                files: vec![ManifestFile {
+                    path: "workloads.toml".into(),
+                    toml_content: workloads_toml.into(),
+                }],
+                dry_run: false,
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        assert!(applied.applied);
+        assert_eq!(applied.workloads_count, 2);
+
+        let all = client
+            .list_workloads(ListWorkloadsRequest {
+                kind_filter: String::new(),
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(all.workloads.len(), 2);
+
+        let vms = client
+            .list_workloads(ListWorkloadsRequest {
+                kind_filter: "vm".into(),
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(vms.workloads.len(), 1);
+        assert_eq!(vms.workloads[0].id, "app_vm");
+
+        let inspected = client
+            .inspect_workload(InspectWorkloadRequest {
+                id: "media_ct".into(),
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        assert!(inspected.config_preview.contains("lxc.uts.name = media_ct"));
+        assert!(inspected.config_preview.contains("lxc.idmap = u 0 100000 65536"));
+
+        let dry = client
+            .start_workload(StartWorkloadRequest {
+                id: "app_vm".into(),
+                dry_run: true,
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        let w = dry.workload.unwrap();
+        assert!(w.command_line.starts_with("cloud-hypervisor "));
+        assert!(w.ip.starts_with("10.88.0."));
+        assert!(w.message.contains("Dry run"));
+
+        let logs = client
+            .get_workload_logs(GetWorkloadLogsRequest {
+                id: "app_vm".into(),
+                tail_lines: 50,
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        assert!(logs.logs.is_empty());
+
+        let _ = tx.send(());
+        raft.shutdown().await;
         let _ = std::fs::remove_dir_all(&base_dir);
     }
 }

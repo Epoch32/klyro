@@ -16,6 +16,12 @@ service NexusControl {
   rpc ListSnapshots(ListSnapshotsRequest) returns (ListSnapshotsResponse);
   rpc RollbackUpdate(RollbackUpdateRequest) returns (RollbackUpdateResponse);
   rpc SetUpdateChannel(SetUpdateChannelRequest) returns (SetUpdateChannelResponse);
+  rpc ListWorkloads(ListWorkloadsRequest) returns (ListWorkloadsResponse);
+  rpc StartWorkload(StartWorkloadRequest) returns (WorkloadActionResponse);
+  rpc StopWorkload(StopWorkloadRequest) returns (WorkloadActionResponse);
+  rpc RestartWorkload(RestartWorkloadRequest) returns (WorkloadActionResponse);
+  rpc InspectWorkload(InspectWorkloadRequest) returns (InspectWorkloadResponse);
+  rpc GetWorkloadLogs(GetWorkloadLogsRequest) returns (GetWorkloadLogsResponse);
 }
 
 message StatusRequest {}
@@ -179,4 +185,63 @@ message SetUpdateChannelRequest {
 message SetUpdateChannelResponse {
   string channel = 1;
   string repo_url = 2;
+}
+
+message WorkloadInfo {
+  string id = 1;
+  string kind = 2;
+  string state = 3;
+  uint32 pid = 4;
+  string ip = 5;
+  string dns_name = 6;
+  uint32 vcpus = 7;
+  uint64 memory_bytes = 8;
+  string command_line = 9;
+  string log_path = 10;
+  string message = 11;
+}
+
+message ListWorkloadsRequest {
+  string kind_filter = 1;
+}
+
+message ListWorkloadsResponse {
+  repeated WorkloadInfo workloads = 1;
+}
+
+message StartWorkloadRequest {
+  string id = 1;
+  bool dry_run = 2;
+}
+
+message StopWorkloadRequest {
+  string id = 1;
+  bool force = 2;
+}
+
+message RestartWorkloadRequest {
+  string id = 1;
+}
+
+message WorkloadActionResponse {
+  WorkloadInfo workload = 1;
+}
+
+message InspectWorkloadRequest {
+  string id = 1;
+}
+
+message InspectWorkloadResponse {
+  WorkloadInfo workload = 1;
+  string config_preview = 2;
+}
+
+message GetWorkloadLogsRequest {
+  string id = 1;
+  uint32 tail_lines = 2;
+}
+
+message GetWorkloadLogsResponse {
+  string id = 1;
+  string logs = 2;
 }

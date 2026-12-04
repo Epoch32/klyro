@@ -1,3 +1,4 @@
+use crate::workloads::{WorkloadSummary, WorkloadSupervisor};
 use nexus_core::manifest::{OffloadRoute, Provider, WriteMode};
 use nexus_core::validate::{ConfigBundle, Severity};
 use nexus_engine_s3::{BucketConfig, HttpS3Backend, ObjectBackend, S3Credentials, S3GatewayState};
@@ -6,12 +7,14 @@ use nexus_proto::api::nexus_control_server::NexusControl;
 use nexus_proto::api::{
     ApplyRequest, ApplyResponse, ApplyUpdatesRequest, ApplyUpdatesResponse, CheckUpdatesRequest,
     CheckUpdatesResponse, ClusterNodeInfo, DeleteSecretRequest, DeleteSecretResponse,
-    DiagnosticMessage, JoinClusterRequest, JoinClusterResponse, ListClusterNodesRequest,
+    DiagnosticMessage, GetWorkloadLogsRequest, GetWorkloadLogsResponse, InspectWorkloadRequest,
+    InspectWorkloadResponse, JoinClusterRequest, JoinClusterResponse, ListClusterNodesRequest,
     ListClusterNodesResponse, ListResourcesRequest, ListResourcesResponse, ListSecretsRequest,
-    ListSecretsResponse, ListSnapshotsRequest, ListSnapshotsResponse, PendingPackageInfo,
-    PutSecretRequest, PutSecretResponse, RollbackUpdateRequest, RollbackUpdateResponse,
-    SetUpdateChannelRequest, SetUpdateChannelResponse, SnapshotRecord, StatusRequest,
-    StatusResponse,
+    ListSecretsResponse, ListSnapshotsRequest, ListSnapshotsResponse, ListWorkloadsRequest,
+    ListWorkloadsResponse, PendingPackageInfo, PutSecretRequest, PutSecretResponse,
+    RestartWorkloadRequest, RollbackUpdateRequest, RollbackUpdateResponse,
+    SetUpdateChannelRequest, SetUpdateChannelResponse, SnapshotRecord, StartWorkloadRequest,
+    StatusRequest, StatusResponse, StopWorkloadRequest, WorkloadActionResponse, WorkloadInfo,
 };
 use nexus_raft::{ClusterState, NexusRaft, StateCommand, StateResponse};
 use nexus_sdn::SplitDnsZone;
@@ -31,6 +34,7 @@ pub struct ControlService {
     pub s3_state: S3GatewayState,
     pub dns_zone: SplitDnsZone,
     pub updater: UpdateManager,
+    pub workloads: WorkloadSupervisor,
 }
 
 impl ControlService {
@@ -91,11 +95,12 @@ impl ControlService {
         }
         self.s3_state.reload(buckets, backends);
 
-        // Register workload DNS entries on the split-DNS zone (placeholder loopback until SDN IPAM binds).
-        for wk in state.workloads.values() {
-            if let Some(dns) = wk.dns_name() {
-                self.dns_zone
-                    .register(dns.as_str(), std::net::Ipv4Addr::LOCALHOST);
+        // Register workload DNS entries on the split-DNS zone using IPAM-allocated SDN IPs.
+        for (id, wk) in &state.workloads {
+            if let Ok(plan) = self.workloads.plan(id, wk)
+                && !plan.dns_name.is_empty()
+            {
+                self.dns_zone.register(&plan.dns_name, plan.ip);
             }
         }
         Ok(())
@@ -445,6 +450,143 @@ impl NexusControl for ControlService {
             channel: cfg.channel.as_str().into(),
             repo_url: cfg.repo_url,
         }))
+    }
+
+    async fn list_workloads(
+        &self,
+        request: Request<ListWorkloadsRequest>,
+    ) -> Result<Response<ListWorkloadsResponse>, Status> {
+        let filter = request.into_inner().kind_filter.trim().to_ascii_lowercase();
+        let st = self.raft.state();
+        let workloads = self
+            .workloads
+            .list(&st.workloads)
+            .into_iter()
+            .filter(|w| filter.is_empty() || w.kind.starts_with(&filter))
+            .map(to_proto_workload)
+            .collect();
+        Ok(Response::new(ListWorkloadsResponse { workloads }))
+    }
+
+    async fn start_workload(
+        &self,
+        request: Request<StartWorkloadRequest>,
+    ) -> Result<Response<WorkloadActionResponse>, Status> {
+        let req = request.into_inner();
+        let wk = self
+            .raft
+            .state()
+            .workloads
+            .get(&req.id)
+            .cloned()
+            .ok_or_else(|| Status::not_found(format!("workload '{}' not found", req.id)))?;
+        let summary = self
+            .workloads
+            .start(&req.id, &wk, &self.dns_zone, req.dry_run)
+            .await
+            .map_err(Status::failed_precondition)?;
+        Ok(Response::new(WorkloadActionResponse {
+            workload: Some(to_proto_workload(summary)),
+        }))
+    }
+
+    async fn stop_workload(
+        &self,
+        request: Request<StopWorkloadRequest>,
+    ) -> Result<Response<WorkloadActionResponse>, Status> {
+        let req = request.into_inner();
+        let wk = self
+            .raft
+            .state()
+            .workloads
+            .get(&req.id)
+            .cloned()
+            .ok_or_else(|| Status::not_found(format!("workload '{}' not found", req.id)))?;
+        let summary = self
+            .workloads
+            .stop(&req.id, &wk, req.force)
+            .await
+            .map_err(Status::failed_precondition)?;
+        Ok(Response::new(WorkloadActionResponse {
+            workload: Some(to_proto_workload(summary)),
+        }))
+    }
+
+    async fn restart_workload(
+        &self,
+        request: Request<RestartWorkloadRequest>,
+    ) -> Result<Response<WorkloadActionResponse>, Status> {
+        let req = request.into_inner();
+        let wk = self
+            .raft
+            .state()
+            .workloads
+            .get(&req.id)
+            .cloned()
+            .ok_or_else(|| Status::not_found(format!("workload '{}' not found", req.id)))?;
+        let _ = self.workloads.stop(&req.id, &wk, false).await;
+        let summary = self
+            .workloads
+            .start(&req.id, &wk, &self.dns_zone, false)
+            .await
+            .map_err(Status::failed_precondition)?;
+        Ok(Response::new(WorkloadActionResponse {
+            workload: Some(to_proto_workload(summary)),
+        }))
+    }
+
+    async fn inspect_workload(
+        &self,
+        request: Request<InspectWorkloadRequest>,
+    ) -> Result<Response<InspectWorkloadResponse>, Status> {
+        let req = request.into_inner();
+        let wk = self
+            .raft
+            .state()
+            .workloads
+            .get(&req.id)
+            .cloned()
+            .ok_or_else(|| Status::not_found(format!("workload '{}' not found", req.id)))?;
+        let summary = self
+            .workloads
+            .summary(&req.id, &wk)
+            .map_err(Status::failed_precondition)?;
+        let config_preview = summary.config_preview.clone();
+        Ok(Response::new(InspectWorkloadResponse {
+            workload: Some(to_proto_workload(summary)),
+            config_preview,
+        }))
+    }
+
+    async fn get_workload_logs(
+        &self,
+        request: Request<GetWorkloadLogsRequest>,
+    ) -> Result<Response<GetWorkloadLogsResponse>, Status> {
+        let req = request.into_inner();
+        if !self.raft.state().workloads.contains_key(&req.id) {
+            return Err(Status::not_found(format!("workload '{}' not found", req.id)));
+        }
+        let logs = self
+            .workloads
+            .tail_logs(&req.id, req.tail_lines as usize)
+            .map_err(Status::internal)?;
+        Ok(Response::new(GetWorkloadLogsResponse { id: req.id, logs }))
+    }
+}
+
+fn to_proto_workload(s: WorkloadSummary) -> WorkloadInfo {
+    WorkloadInfo {
+        id: s.id,
+        kind: s.kind,
+        state: s.state.as_str().into(),
+        pid: s.pid,
+        ip: s.ip,
+        dns_name: s.dns_name,
+        vcpus: s.vcpus,
+        memory_bytes: s.memory_bytes,
+        command_line: s.command_line,
+        log_path: s.log_path,
+        message: s.message,
     }
 }
 

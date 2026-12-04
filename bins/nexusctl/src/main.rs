@@ -8,8 +8,10 @@ use nexus_core::validate::ConfigBundle;
 use nexus_proto::api::nexus_control_client::NexusControlClient;
 use nexus_proto::api::{
     ApplyRequest, ApplyUpdatesRequest, CheckUpdatesRequest, DeleteSecretRequest,
-    JoinClusterRequest, ListClusterNodesRequest, ListSecretsRequest, ListSnapshotsRequest,
-    ManifestFile, PutSecretRequest, RollbackUpdateRequest, SetUpdateChannelRequest, StatusRequest,
+    GetWorkloadLogsRequest, InspectWorkloadRequest, JoinClusterRequest, ListClusterNodesRequest,
+    ListSecretsRequest, ListSnapshotsRequest, ListWorkloadsRequest, ManifestFile,
+    PutSecretRequest, RestartWorkloadRequest, RollbackUpdateRequest, SetUpdateChannelRequest,
+    StartWorkloadRequest, StatusRequest, StopWorkloadRequest,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -75,6 +77,12 @@ enum Commands {
         #[command(subcommand)]
         action: UpdateAction,
     },
+    /// Manage live VM, LXC, and OCI container workloads.
+    #[command(visible_aliases = ["wl", "vm", "lxc"])]
+    Workload {
+        #[command(subcommand)]
+        action: WorkloadAction,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -135,6 +143,40 @@ enum UpdateAction {
     Snapshots,
     /// Roll back root filesystem to a previous pre-upgrade snapshot.
     Rollback { snapshot_id: String },
+}
+
+#[derive(Debug, Subcommand)]
+enum WorkloadAction {
+    /// List declared VMs, LXCs, and OCI containers with live state and IPs.
+    List {
+        /// Optional kind filter: vm, lxc, or oci.
+        #[arg(long)]
+        kind: Option<String>,
+    },
+    /// Start a VM, LXC, or OCI container workload.
+    Start {
+        id: String,
+        /// Show the rendered launch command and assigned IP without spawning.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Stop a running workload.
+    Stop {
+        id: String,
+        /// Force-kill (SIGKILL / lxc-stop -k).
+        #[arg(long)]
+        force: bool,
+    },
+    /// Restart a workload cleanly.
+    Restart { id: String },
+    /// Show detailed status, launch command, and generated config (e.g. LXC config).
+    Inspect { id: String },
+    /// Print recent console/runtime logs for a workload.
+    Logs {
+        id: String,
+        #[arg(long, default_value_t = 100)]
+        tail: u32,
+    },
 }
 
 async fn connect(endpoint: &str, pki_dir: &Path) -> Result<NexusControlClient<Channel>> {
@@ -433,6 +475,101 @@ async fn run(cli: Cli) -> Result<bool> {
                         .await?
                         .into_inner();
                     println!("{}", resp.message);
+                }
+            }
+            Ok(true)
+        }
+        Commands::Workload { action } => {
+            let mut client = connect(&cli.endpoint, &cli.pki_dir).await?;
+            match action {
+                WorkloadAction::List { kind } => {
+                    let resp = client
+                        .list_workloads(ListWorkloadsRequest {
+                            kind_filter: kind.unwrap_or_default(),
+                        })
+                        .await?
+                        .into_inner();
+                    if resp.workloads.is_empty() {
+                        println!("No workloads declared. Apply a workloads TOML manifest first.");
+                    } else {
+                        println!(
+                            "{:<20} {:<22} {:<10} {:<16} {:<6} MEMORY",
+                            "ID", "KIND", "STATE", "IP", "VCPU"
+                        );
+                        for w in resp.workloads {
+                            let mem_mib = w.memory_bytes / (1024 * 1024);
+                            println!(
+                                "{:<20} {:<22} {:<10} {:<16} {:<6} {} MiB",
+                                w.id, w.kind, w.state, w.ip, w.vcpus, mem_mib
+                            );
+                        }
+                    }
+                }
+                WorkloadAction::Start { id, dry_run } => {
+                    let resp = client
+                        .start_workload(StartWorkloadRequest { id, dry_run })
+                        .await?
+                        .into_inner();
+                    if let Some(w) = resp.workload {
+                        println!("{} [{}] ip={} {}", w.id, w.state, w.ip, w.message);
+                    }
+                }
+                WorkloadAction::Stop { id, force } => {
+                    let resp = client
+                        .stop_workload(StopWorkloadRequest { id, force })
+                        .await?
+                        .into_inner();
+                    if let Some(w) = resp.workload {
+                        println!("{} [{}] {}", w.id, w.state, w.message);
+                    }
+                }
+                WorkloadAction::Restart { id } => {
+                    let resp = client
+                        .restart_workload(RestartWorkloadRequest { id })
+                        .await?
+                        .into_inner();
+                    if let Some(w) = resp.workload {
+                        println!("{} [{}] ip={} {}", w.id, w.state, w.ip, w.message);
+                    }
+                }
+                WorkloadAction::Inspect { id } => {
+                    let resp = client
+                        .inspect_workload(InspectWorkloadRequest { id })
+                        .await?
+                        .into_inner();
+                    if let Some(w) = resp.workload {
+                        println!("ID:       {}", w.id);
+                        println!("Kind:     {}", w.kind);
+                        println!("State:    {} (pid: {})", w.state, w.pid);
+                        println!("IP:       {}", w.ip);
+                        if !w.dns_name.is_empty() {
+                            println!("DNS:      {}", w.dns_name);
+                        }
+                        println!(
+                            "Compute:  {} vCPU / {} MiB",
+                            w.vcpus,
+                            w.memory_bytes / (1024 * 1024)
+                        );
+                        println!("Log:      {}", w.log_path);
+                        println!("Command:  {}", w.command_line);
+                        if !resp.config_preview.is_empty() {
+                            println!("\n--- Generated Config ---\n{}", resp.config_preview);
+                        }
+                    }
+                }
+                WorkloadAction::Logs { id, tail } => {
+                    let resp = client
+                        .get_workload_logs(GetWorkloadLogsRequest {
+                            id,
+                            tail_lines: tail,
+                        })
+                        .await?
+                        .into_inner();
+                    if resp.logs.is_empty() {
+                        println!("(no logs yet)");
+                    } else {
+                        println!("{}", resp.logs);
+                    }
                 }
             }
             Ok(true)

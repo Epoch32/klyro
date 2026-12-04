@@ -63,5 +63,7 @@ nexus-engine-edge = { path = "crates/nexus-engine-edge" }
 nexus-provisioner = { path = "crates/nexus-provisioner" }
 nexus-engine-media = { path = "crates/nexus-engine-media" }
 nexus-sdn = { path = "crates/nexus-sdn" }
+nexus-vmm = { path = "crates/nexus-vmm" }
+nexus-lxc = { path = "crates/nexus-lxc" }
 nexus-container = { path = "crates/nexus-container" }
 nexus-updater = { path = "crates/nexus-updater" }
