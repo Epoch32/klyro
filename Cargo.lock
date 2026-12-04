@@ -1672,6 +1672,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "nexus-engine-media"
+version = "0.1.0"
+dependencies = [
+ "axum 0.8.9",
+ "bytes",
+ "nexus-core",
+ "nexus-engine-s3",
+ "nexus-offload-router",
+ "nexus-provisioner",
+ "nexus-telemetry",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tower 0.5.3",
+]
+
+[[package]]
 name = "nexus-engine-s3"
 version = "0.1.0"
 dependencies = [
@@ -1688,6 +1706,28 @@ dependencies = [
  "tokio",
  "tower 0.5.3",
  "tracing",
+]
+
+[[package]]
+name = "nexus-engine-storage"
+version = "0.1.0"
+dependencies = [
+ "nexus-core",
+ "nexus-engine-s3",
+ "nexus-vault",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "zstd",
+]
+
+[[package]]
+name = "nexus-ffmpeg"
+version = "0.1.0"
+dependencies = [
+ "nexus-engine-media",
+ "serde_json",
 ]
 
 [[package]]
@@ -1715,6 +1755,19 @@ dependencies = [
  "protoc-bin-vendored",
  "tonic",
  "tonic-build",
+]
+
+[[package]]
+name = "nexus-provisioner"
+version = "0.1.0"
+dependencies = [
+ "nexus-core",
+ "nexus-telemetry",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

@@ -11,6 +11,9 @@ members = [
     "crates/nexus-tunnel",
     "crates/nexus-engine-s3",
     "crates/nexus-engine-edge",
+    "crates/nexus-engine-storage",
+    "crates/nexus-provisioner",
+    "crates/nexus-engine-media",
     "crates/nexus-sdn",
     "crates/nexus-vmm",
     "crates/nexus-lxc",
@@ -18,6 +21,7 @@ members = [
     "crates/nexus-daemon",
     "bins/nexusctl",
     "bins/nexus-worker",
+    "bins/nexus-ffmpeg",
 ]
 
 [workspace.package]
@@ -52,4 +56,7 @@ nexus-telemetry = { path = "crates/nexus-telemetry" }
 nexus-offload-router = { path = "crates/nexus-offload-router" }
 nexus-wasm-host = { path = "crates/nexus-wasm-host" }
 nexus-tunnel = { path = "crates/nexus-tunnel" }
+nexus-engine-s3 = { path = "crates/nexus-engine-s3" }
+nexus-provisioner = { path = "crates/nexus-provisioner" }
+nexus-engine-media = { path = "crates/nexus-engine-media" }
 nexus-container = { path = "crates/nexus-container" }
