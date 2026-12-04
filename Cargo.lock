@@ -1645,6 +1645,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "nexus-engine-edge"
+version = "0.1.0"
+dependencies = [
+ "axum 0.8.9",
+ "bytes",
+ "httparse",
+ "nexus-core",
+ "nexus-tunnel",
+ "nexus-vault",
+ "thiserror 2.0.21",
+ "tokio",
+ "tower 0.5.3",
+ "tracing",
+]
+
+[[package]]
+name = "nexus-engine-s3"
+version = "0.1.0"
+dependencies = [
+ "axum 0.8.9",
+ "bytes",
+ "nexus-core",
+ "nexus-offload-router",
+ "nexus-telemetry",
+ "nexus-vault",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "tokio",
+ "tower 0.5.3",
+ "tracing",
+]
+
+[[package]]
 name = "nexus-offload-router"
 version = "0.1.0"
 dependencies = [

@@ -9,6 +9,8 @@ members = [
     "crates/nexus-offload-router",
     "crates/nexus-wasm-host",
     "crates/nexus-tunnel",
+    "crates/nexus-engine-s3",
+    "crates/nexus-engine-edge",
     "crates/nexus-daemon",
     "bins/nexusctl",
     "bins/nexus-worker",

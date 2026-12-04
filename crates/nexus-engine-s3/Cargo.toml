@@ -1,0 +1,25 @@
+[package]
+name = "nexus-engine-s3"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "S3-compatible Object Storage Gateway with local NVMe LRU cache, client-side encryption, and cloud tiering."
+
+[dependencies]
+axum.workspace = true
+bytes = "1"
+nexus-core.workspace = true
+nexus-offload-router.workspace = true
+nexus-telemetry.workspace = true
+nexus-vault.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
