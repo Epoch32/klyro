@@ -2,8 +2,9 @@
 /target
 **/*.rs.bk
 
-# Nexus local runtime & generated plugin schema cache
+# Nexus local runtime, generated plugin schema cache, and packaged artifacts
 /.nexus
+/dist
 
 # OS & editor junk
 .DS_Store

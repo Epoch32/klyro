@@ -4,15 +4,19 @@ use anyhow::Result;
 use axum::extract::State;
 use axum::routing::get;
 use axum::{Json, Router};
+use nexus_engine_media::{MediaOriginState, TranscodeDispatcher, build_media_router};
+use nexus_engine_s3::{DiskLruCache, S3GatewayState, build_s3_router};
 use nexus_offload_router::{HealthTracker, OffloadRouter};
 use nexus_proto::api::nexus_control_server::NexusControlServer;
 use nexus_raft::NexusRaft;
+use nexus_sdn::SplitDnsZone;
 use nexus_telemetry::{SpendLedger, TelemetryHandle};
 use nexus_vault::{ClusterCa, MasterKey, Vault};
 use nexus_wasm_host::{PluginLimits, WasmPluginHost};
 use serde::Serialize;
 use service::ControlService;
-use std::net::SocketAddr;
+use std::collections::BTreeMap;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tonic::transport::{Certificate, Identity, Server, ServerTlsConfig};
@@ -120,10 +124,40 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
     let wasm_host = Arc::new(WasmPluginHost::new(PluginLimits::default())?);
     let router = OffloadRouter::new(telemetry, SpendLedger::new(), HealthTracker::default())
         .with_plugin_host(wasm_host);
-    let initial = raft.state();
-    router.reload(initial.providers, initial.offloads)?;
+    let cache = DiskLruCache::new(cfg.data_dir.join("s3-cache"), 256 * 1024 * 1024)?;
+    let s3_state = S3GatewayState::new(
+        router.clone(),
+        vault.clone(),
+        cache,
+        BTreeMap::new(),
+        BTreeMap::new(),
+    );
+    let dns_zone = SplitDnsZone::new(Ipv4Addr::LOCALHOST);
 
-    Ok((ControlService { raft, vault, router }, pki))
+    let svc = ControlService {
+        raft,
+        vault,
+        router,
+        s3_state,
+        dns_zone,
+    };
+    svc.sync_live_engines(&svc.raft.state())
+        .map_err(anyhow::Error::msg)?;
+
+    Ok((svc, pki))
+}
+
+pub fn build_live_s3_router(svc: &ControlService) -> Router {
+    build_s3_router(svc.s3_state.clone())
+}
+
+pub fn build_live_media_router(svc: &ControlService) -> Router {
+    let dispatcher = Arc::new(TranscodeDispatcher::new(
+        svc.router.clone(),
+        None,
+        "/usr/bin/ffmpeg",
+    ));
+    build_media_router(MediaOriginState::new(dispatcher, None))
 }
 
 pub fn grpc_server_builder(pki: Option<&PkiFiles>) -> Result<Server> {

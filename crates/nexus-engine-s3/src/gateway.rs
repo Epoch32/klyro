@@ -13,7 +13,7 @@ use nexus_vault::{SealedSecret, Vault};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use tracing::warn;
 
 #[derive(Clone)]
@@ -28,8 +28,43 @@ pub struct S3GatewayState {
     pub router: OffloadRouter,
     pub vault: Arc<Vault>,
     pub cache: DiskLruCache,
-    pub buckets: Arc<BTreeMap<String, BucketConfig>>,
-    pub backends: Arc<BTreeMap<String, Arc<dyn ObjectBackend>>>,
+    pub buckets: Arc<RwLock<BTreeMap<String, BucketConfig>>>,
+    pub backends: Arc<RwLock<BTreeMap<String, Arc<dyn ObjectBackend>>>>,
+}
+
+impl S3GatewayState {
+    pub fn new(
+        router: OffloadRouter,
+        vault: Arc<Vault>,
+        cache: DiskLruCache,
+        buckets: BTreeMap<String, BucketConfig>,
+        backends: BTreeMap<String, Arc<dyn ObjectBackend>>,
+    ) -> Self {
+        Self {
+            router,
+            vault,
+            cache,
+            buckets: Arc::new(RwLock::new(buckets)),
+            backends: Arc::new(RwLock::new(backends)),
+        }
+    }
+
+    pub fn reload(
+        &self,
+        buckets: BTreeMap<String, BucketConfig>,
+        backends: BTreeMap<String, Arc<dyn ObjectBackend>>,
+    ) {
+        *self.buckets.write().expect("s3 buckets lock") = buckets;
+        *self.backends.write().expect("s3 backends lock") = backends;
+    }
+
+    fn bucket(&self, name: &str) -> Option<BucketConfig> {
+        self.buckets.read().expect("s3 buckets lock").get(name).cloned()
+    }
+
+    fn backend(&self, id: &str) -> Option<Arc<dyn ObjectBackend>> {
+        self.backends.read().expect("s3 backends lock").get(id).cloned()
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -83,7 +118,7 @@ async fn put_object(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let Some(bcfg) = state.buckets.get(&bucket) else {
+    let Some(bcfg) = state.bucket(&bucket) else {
         return s3_error_xml(StatusCode::NOT_FOUND, "NoSuchBucket", "bucket not configured");
     };
     let content_type = headers
@@ -119,7 +154,7 @@ async fn put_object(
             return s3_error_xml(StatusCode::SERVICE_UNAVAILABLE, "ServiceUnavailable", &decision.reason);
         }
         RouteAction::RouteBackend(target_id) => {
-            if let Some(backend) = state.backends.get(&target_id).cloned() {
+            if let Some(backend) = state.backend(&target_id) {
                 let aad = format!("s3/{bucket}/{key}");
                 let payload = match encode_for_upstream(&state.vault, bcfg.client_encryption, &aad, &body) {
                     Ok(p) => p,
@@ -190,7 +225,7 @@ async fn get_object(
     State(state): State<S3GatewayState>,
     Path((bucket, key)): Path<(String, String)>,
 ) -> Response {
-    let Some(bcfg) = state.buckets.get(&bucket) else {
+    let Some(bcfg) = state.bucket(&bucket) else {
         return s3_error_xml(StatusCode::NOT_FOUND, "NoSuchBucket", "bucket not configured");
     };
     let cache_key = format!("{bucket}/{key}");
@@ -218,7 +253,7 @@ async fn get_object(
             s3_error_xml(StatusCode::SERVICE_UNAVAILABLE, "ServiceUnavailable", &decision.reason)
         }
         RouteAction::RouteBackend(target_id) => {
-            let Some(backend) = state.backends.get(&target_id) else {
+            let Some(backend) = state.backend(&target_id) else {
                 return s3_error_xml(StatusCode::BAD_GATEWAY, "NoSuchBackend", "upstream backend unavailable");
             };
             let t0 = std::time::Instant::now();
@@ -290,14 +325,14 @@ async fn delete_object(
     State(state): State<S3GatewayState>,
     Path((bucket, key)): Path<(String, String)>,
 ) -> Response {
-    let Some(bcfg) = state.buckets.get(&bucket) else {
+    let Some(bcfg) = state.bucket(&bucket) else {
         return s3_error_xml(StatusCode::NOT_FOUND, "NoSuchBucket", "bucket not configured");
     };
     state.cache.delete(&format!("{bucket}/{key}"));
     let req = RouteRequest::simple(&bcfg.route_id, "s3", "delete_object");
     if let Ok(decision) = state.router.route(&req) {
         if let RouteAction::RouteBackend(target_id) = decision.action {
-            if let Some(backend) = state.backends.get(&target_id) {
+            if let Some(backend) = state.backend(&target_id) {
                 let _ = backend.delete(&bucket, &key).await;
             }
         }
@@ -310,7 +345,7 @@ async fn list_objects(
     Path(bucket): Path<String>,
     Query(query): Query<ListQuery>,
 ) -> Response {
-    let Some(bcfg) = state.buckets.get(&bucket) else {
+    let Some(bcfg) = state.bucket(&bucket) else {
         return s3_error_xml(StatusCode::NOT_FOUND, "NoSuchBucket", "bucket not configured");
     };
 
@@ -325,7 +360,7 @@ async fn list_objects(
     let req = RouteRequest::simple(&bcfg.route_id, "s3", "list_objects");
     if let Ok(decision) = state.router.route(&req) {
         if let RouteAction::RouteBackend(target_id) = decision.action {
-            if let Some(backend) = state.backends.get(&target_id) {
+            if let Some(backend) = state.backend(&target_id) {
                 if let Ok(remote) = backend.list(&bucket, &query.prefix).await {
                     for obj in remote {
                         items.entry(obj.key).or_insert((obj.size, obj.etag));

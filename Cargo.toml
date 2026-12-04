@@ -57,6 +57,8 @@ nexus-offload-router = { path = "crates/nexus-offload-router" }
 nexus-wasm-host = { path = "crates/nexus-wasm-host" }
 nexus-tunnel = { path = "crates/nexus-tunnel" }
 nexus-engine-s3 = { path = "crates/nexus-engine-s3" }
+nexus-engine-edge = { path = "crates/nexus-engine-edge" }
 nexus-provisioner = { path = "crates/nexus-provisioner" }
 nexus-engine-media = { path = "crates/nexus-engine-media" }
+nexus-sdn = { path = "crates/nexus-sdn" }
 nexus-container = { path = "crates/nexus-container" }

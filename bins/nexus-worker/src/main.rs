@@ -1,5 +1,7 @@
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
+use nexus_core::manifest::WafProfile;
+use nexus_engine_edge::{EdgeConfig, EdgeProxyState, EdgeUpstreamRule, build_edge_router};
 use nexus_telemetry::TelemetryHandle;
 use nexus_tunnel::{TunnelClient, TunnelServer, build_client_config, build_server_config};
 use std::net::SocketAddr;
@@ -21,10 +23,17 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Mode {
-    /// Run as an Edge QUIC tunnel endpoint accepting outbound reverse tunnels from home `nexusd` nodes.
+    /// Run as an Edge QUIC tunnel endpoint + HTTP Edge reverse proxy for home `nexusd` nodes.
     Edge {
         #[arg(long, default_value = "0.0.0.0:7443")]
         listen: SocketAddr,
+        #[arg(long, default_value = "0.0.0.0:8088")]
+        http_listen: SocketAddr,
+        /// Upstream rule(s) in `domain=tunnel_id@host:port` format (e.g. `app.example.com=home-node-1@127.0.0.1:8096`).
+        #[arg(long = "upstream")]
+        upstreams: Vec<String>,
+        #[arg(long = "cache-path", default_values_t = vec!["/hls/*".to_string(), "/static/*".to_string()])]
+        cache_paths: Vec<String>,
     },
     /// Run as a remote compute/media worker connecting to `nexusd` with heartbeats and dead-man's switch.
     Agent {
@@ -65,12 +74,49 @@ async fn main() -> Result<()> {
     let ca_pem = read_pem(&cli.pki_dir, "ca.crt")?;
 
     match cli.mode {
-        Mode::Edge { listen } => {
+        Mode::Edge {
+            listen,
+            http_listen,
+            upstreams,
+            cache_paths,
+        } => {
             let cert_pem = read_pem(&cli.pki_dir, "server.crt")?;
             let key_pem = read_pem(&cli.pki_dir, "server.key")?;
             let cfg = build_server_config(&ca_pem, &cert_pem, &key_pem)?;
             let server = Arc::new(TunnelServer::bind(listen, cfg)?);
-            info!("nexus-worker edge listening on quic://{listen} (mTLS)");
+            let registry = server.registry();
+            info!("nexus-worker edge QUIC tunnel listening on quic://{listen} (mTLS)");
+
+            let mut rules = Vec::new();
+            for spec in upstreams {
+                if let Some((domain, rhs)) = spec.split_once('=') {
+                    if let Some((tunnel_id, target_addr)) = rhs.split_once('@') {
+                        rules.push(EdgeUpstreamRule {
+                            domain: domain.to_string(),
+                            path_prefix: "/".into(),
+                            tunnel_id: tunnel_id.to_string(),
+                            target_addr: target_addr.to_string(),
+                            preserve_host: true,
+                        });
+                    }
+                }
+            }
+
+            let edge_router = build_edge_router(EdgeProxyState::new(
+                EdgeConfig {
+                    waf: WafProfile::Basic,
+                    cache_paths,
+                    cache_ttl: Duration::from_secs(60),
+                    upstreams: rules,
+                },
+                registry,
+            ));
+            tokio::spawn(async move {
+                if let Ok(listener) = tokio::net::TcpListener::bind(http_listen).await {
+                    info!("nexus-worker HTTP Edge proxy listening on http://{http_listen}");
+                    let _ = axum::serve(listener, edge_router).await;
+                }
+            });
 
             let runner = server.clone();
             tokio::select! {

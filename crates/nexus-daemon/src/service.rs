@@ -1,4 +1,6 @@
+use nexus_core::manifest::{OffloadRoute, Provider, WriteMode};
 use nexus_core::validate::{ConfigBundle, Severity};
+use nexus_engine_s3::{BucketConfig, HttpS3Backend, ObjectBackend, S3Credentials, S3GatewayState};
 use nexus_offload_router::OffloadRouter;
 use nexus_proto::api::nexus_control_server::NexusControl;
 use nexus_proto::api::{
@@ -6,18 +8,91 @@ use nexus_proto::api::{
     ListResourcesRequest, ListResourcesResponse, ListSecretsRequest, ListSecretsResponse,
     PutSecretRequest, PutSecretResponse, StatusRequest, StatusResponse,
 };
-use nexus_raft::{NexusRaft, StateCommand, StateResponse};
+use nexus_raft::{ClusterState, NexusRaft, StateCommand, StateResponse};
+use nexus_sdn::SplitDnsZone;
 use nexus_vault::Vault;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tonic::{Request, Response, Status};
+use tracing::warn;
 
 #[derive(Clone)]
 pub struct ControlService {
     pub raft: NexusRaft,
     pub vault: Arc<Vault>,
     pub router: OffloadRouter,
+    pub s3_state: S3GatewayState,
+    pub dns_zone: SplitDnsZone,
+}
+
+impl ControlService {
+    /// Hot-reloads router tables, S3 buckets/SigV4 upstreams, and split-DNS from committed Raft state.
+    pub fn sync_live_engines(&self, state: &ClusterState) -> Result<(), String> {
+        self.router
+            .reload(state.providers.clone(), state.offloads.clone())
+            .map_err(|e| e.to_string())?;
+
+        let mut buckets = BTreeMap::new();
+        for (route_id, route) in &state.offloads {
+            if let OffloadRoute::S3(s3) = route {
+                buckets.insert(
+                    s3.bucket.clone(),
+                    BucketConfig {
+                        route_id: route_id.clone(),
+                        client_encryption: s3.client_encryption,
+                        write_mode: s3
+                            .cache
+                            .as_ref()
+                            .map(|c| c.write_mode)
+                            .unwrap_or(WriteMode::WriteBack),
+                    },
+                );
+            }
+        }
+
+        let mut backends: BTreeMap<String, Arc<dyn ObjectBackend>> = BTreeMap::new();
+        for (prov_id, prov) in &state.providers {
+            if let Provider::S3(s3) = prov {
+                let secret_path = s3
+                    .credentials
+                    .as_str()
+                    .strip_prefix("vault://")
+                    .unwrap_or(s3.credentials.as_str());
+                if let Some(sealed) = state.secrets.get(secret_path) {
+                    match self
+                        .vault
+                        .unseal(secret_path, sealed)
+                        .map_err(|e| e.to_string())
+                        .and_then(|raw| S3Credentials::parse_vault_bytes(&raw).map_err(|e| e.to_string()))
+                        .and_then(|creds| {
+                            HttpS3Backend::new(
+                                &s3.endpoint,
+                                &s3.region,
+                                creds,
+                                s3.force_path_style,
+                            )
+                            .map_err(|e| e.to_string())
+                        }) {
+                        Ok(client) => {
+                            backends.insert(format!("provider.{prov_id}"), Arc::new(client));
+                        }
+                        Err(e) => warn!("skipping S3 backend provider.{prov_id}: {e}"),
+                    }
+                }
+            }
+        }
+        self.s3_state.reload(buckets, backends);
+
+        // Register workload DNS entries on the split-DNS zone (placeholder loopback until SDN IPAM binds).
+        for wk in state.workloads.values() {
+            if let Some(dns) = wk.dns_name() {
+                self.dns_zone
+                    .register(dns.as_str(), std::net::Ipv4Addr::LOCALHOST);
+            }
+        }
+        Ok(())
+    }
 }
 
 fn is_valid_secret_path(path: &str) -> bool {
@@ -113,16 +188,15 @@ impl NexusControl for ControlService {
         let (raft_index, _) = self
             .raft
             .commit(StateCommand::ApplyBundle {
-                providers: providers.clone(),
-                offloads: offloads.clone(),
+                providers,
+                offloads,
                 workloads,
             })
             .await
             .map_err(|e| Status::internal(e.to_string()))?;
 
-        self.router
-            .reload(providers, offloads)
-            .map_err(|e| Status::internal(e.to_string()))?;
+        self.sync_live_engines(&self.raft.state())
+            .map_err(Status::internal)?;
 
         Ok(Response::new(ApplyResponse {
             applied: true,
@@ -170,6 +244,8 @@ impl NexusControl for ControlService {
             })
             .await
             .map_err(|e| Status::internal(e.to_string()))?;
+
+        let _ = self.sync_live_engines(&self.raft.state());
 
         Ok(Response::new(PutSecretResponse {
             vault_uri: format!("vault://{}", req.path),

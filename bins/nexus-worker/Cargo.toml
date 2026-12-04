@@ -9,7 +9,10 @@ description = "Standalone static remote worker agent (VPS / Edge / ephemeral GPU
 
 [dependencies]
 anyhow.workspace = true
+axum.workspace = true
 clap.workspace = true
+nexus-core.workspace = true
+nexus-engine-edge.workspace = true
 nexus-telemetry.workspace = true
 nexus-tunnel.workspace = true
 tokio.workspace = true

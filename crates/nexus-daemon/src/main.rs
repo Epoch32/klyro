@@ -1,14 +1,16 @@
 use anyhow::Result;
 use clap::Parser;
 use nexus_daemon::{
-    DaemonConfig, build_http_router, control_server, grpc_server_builder, init_control_service,
+    DaemonConfig, build_http_router, build_live_media_router, build_live_s3_router,
+    control_server, grpc_server_builder, init_control_service,
 };
+use nexus_sdn::SplitDnsServer;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use tracing::info;
+use tracing::{info, warn};
 
 #[derive(Debug, Parser)]
-#[command(name = "nexusd", version, about = "Nexus control-plane daemon")]
+#[command(name = "nexusd", version, about = "Nexus control-plane and offload daemon")]
 struct Args {
     #[arg(long, default_value_t = 1)]
     node_id: u64,
@@ -21,6 +23,15 @@ struct Args {
 
     #[arg(long, default_value = "127.0.0.1:8080")]
     http_listen: SocketAddr,
+
+    #[arg(long, default_value = "127.0.0.1:9000")]
+    s3_listen: SocketAddr,
+
+    #[arg(long, default_value = "127.0.0.1:8081")]
+    media_listen: SocketAddr,
+
+    #[arg(long, default_value = "127.0.0.1:5353")]
+    dns_listen: SocketAddr,
 
     /// Disable mTLS on the gRPC listener (development only).
     #[arg(long)]
@@ -46,17 +57,55 @@ async fn main() -> Result<()> {
     };
 
     let (svc, pki) = init_control_service(&cfg).await?;
+
+    // 1. REST status/health API
     let http_router = build_http_router(svc.clone());
     let http_addr = args.http_listen;
     tokio::spawn(async move {
         if let Ok(listener) = tokio::net::TcpListener::bind(http_addr).await {
-            info!("HTTP API listening on http://{http_addr}");
+            info!("HTTP status API listening on http://{http_addr}");
             let _ = axum::serve(listener, http_router).await;
         }
     });
 
+    // 2. Live S3 Object Storage Gateway
+    let s3_router = build_live_s3_router(&svc);
+    let s3_addr = args.s3_listen;
+    tokio::spawn(async move {
+        if let Ok(listener) = tokio::net::TcpListener::bind(s3_addr).await {
+            info!("S3 offload gateway listening on http://{s3_addr}");
+            let _ = axum::serve(listener, s3_router).await;
+        }
+    });
+
+    // 3. Live Media HLS Origin & Transcode Plan Server
+    let media_router = build_live_media_router(&svc);
+    let media_addr = args.media_listen;
+    tokio::spawn(async move {
+        if let Ok(listener) = tokio::net::TcpListener::bind(media_addr).await {
+            info!("Media offload origin listening on http://{media_addr}");
+            let _ = axum::serve(listener, media_router).await;
+        }
+    });
+
+    // 4. Embedded Split-DNS Responder (*.offload.nexus + workloads)
+    let dns_zone = svc.dns_zone.clone();
+    let dns_addr = args.dns_listen;
+    tokio::spawn(async move {
+        match SplitDnsServer::bind(dns_addr, dns_zone).await {
+            Ok(server) => {
+                info!("Split-DNS listening on udp://{dns_addr}");
+                server.run().await;
+            }
+            Err(e) => warn!("failed to bind split-DNS on {dns_addr}: {e}"),
+        }
+    });
+
     let scheme = if cfg.insecure { "http" } else { "https (mTLS)" };
-    info!("nexusd node {} serving gRPC on {scheme}://{}", cfg.node_id, cfg.grpc_listen);
+    info!(
+        "nexusd node {} serving gRPC on {scheme}://{}",
+        cfg.node_id, cfg.grpc_listen
+    );
 
     grpc_server_builder(pki.as_ref())?
         .add_service(control_server(svc))

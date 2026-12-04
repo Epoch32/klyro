@@ -1,9 +1,11 @@
 pub mod cache;
 pub mod gateway;
+pub mod sigv4;
 pub mod upstream;
 
 pub use cache::{CacheStats, CachedObject, DiskLruCache};
 pub use gateway::{BucketConfig, S3GatewayState, build_s3_router};
+pub use sigv4::{HttpS3Backend, S3Credentials, SigV4Request, hmac_sha256, sign_s3_request};
 pub use upstream::{MemoryObjectBackend, ObjectBackend, ObjectSummary, StoredObject};
 
 use thiserror::Error;
@@ -109,13 +111,13 @@ mod tests {
             },
         );
 
-        let app = build_s3_router(S3GatewayState {
+        let app = build_s3_router(S3GatewayState::new(
             router,
             vault,
-            cache: cache.clone(),
-            buckets: Arc::new(buckets),
-            backends: Arc::new(backends),
-        });
+            cache.clone(),
+            buckets,
+            backends,
+        ));
 
         // 1. PUT object -> stored in local cache + encrypted in cloud upstream
         let resp = app
@@ -213,5 +215,98 @@ mod tests {
         assert!(xml.contains("<Key>docs/local-only.txt</Key>"));
 
         let _ = std::fs::remove_dir_all(&cache_dir);
+    }
+
+    #[tokio::test]
+    async fn sigv4_http_s3_backend_signs_and_roundtrips_over_http() {
+        // Verify deterministic AWS SigV4 signature calculation
+        let creds = S3Credentials {
+            access_key_id: "AKIAIOSFODNN7EXAMPLE".into(),
+            secret_access_key: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY".into(),
+        };
+        let sig = sign_s3_request(
+            &SigV4Request {
+                method: "GET",
+                host: "examplebucket.s3.amazonaws.com",
+                canonical_uri: "/test.txt",
+                canonical_query: "",
+                payload: b"",
+                region: "us-east-1",
+                amz_date: "20130524T000000Z",
+            },
+            &creds,
+        );
+        assert!(sig.authorization.starts_with(
+            "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request"
+        ));
+        assert_eq!(
+            sig.content_sha256,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+
+        // Live HTTP roundtrip against a mock S3 server verifying SigV4 headers
+        let store = Arc::new(MemoryObjectBackend::default());
+        let app = {
+            let s = store.clone();
+            axum::Router::new()
+                .route(
+                    "/{bucket}/{*key}",
+                    axum::routing::put({
+                        let s = s.clone();
+                        move |axum::extract::Path((b, k)): axum::extract::Path<(String, String)>,
+                              headers: axum::http::HeaderMap,
+                              body: axum::body::Bytes| async move {
+                            let auth = headers
+                                .get("authorization")
+                                .and_then(|v| v.to_str().ok())
+                                .unwrap_or("");
+                            assert!(auth.starts_with("AWS4-HMAC-SHA256 "));
+                            s.put(
+                                &b,
+                                &k,
+                                StoredObject {
+                                    bytes: body.to_vec(),
+                                    content_type: "text/plain".into(),
+                                    etag: "\"ok\"".into(),
+                                },
+                            )
+                            .await
+                            .unwrap();
+                            StatusCode::OK
+                        }
+                    })
+                    .get({
+                        let s = s.clone();
+                        move |axum::extract::Path((b, k)): axum::extract::Path<(String, String)>| async move {
+                            match s.get(&b, &k).await.unwrap() {
+                                Some(obj) => (StatusCode::OK, obj.bytes),
+                                None => (StatusCode::NOT_FOUND, Vec::new()),
+                            }
+                        }
+                    }),
+                )
+        };
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = HttpS3Backend::new(format!("http://{addr}"), "auto", creds, true).unwrap();
+        client
+            .put(
+                "media",
+                "clip.txt",
+                StoredObject {
+                    bytes: b"hello-r2".to_vec(),
+                    content_type: "text/plain".into(),
+                    etag: "\"1\"".into(),
+                },
+            )
+            .await
+            .unwrap();
+        let fetched = client.get("media", "clip.txt").await.unwrap().unwrap();
+        assert_eq!(fetched.bytes, b"hello-r2");
     }
 }
