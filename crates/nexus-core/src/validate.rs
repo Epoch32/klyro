@@ -130,31 +130,39 @@ impl ConfigBundle {
 
         let mut bundle = Self::default();
         for file in toml_files {
-            bundle.load_file(&file)?;
+            let raw = fs::read_to_string(&file).map_err(|source| NexusError::Io {
+                path: file.clone(),
+                source,
+            })?;
+            bundle.load_str(&file, &raw)?;
         }
         Ok(bundle)
     }
 
-    fn load_file(&mut self, path: &Path) -> Result<(), NexusError> {
-        let raw = fs::read_to_string(path).map_err(|source| NexusError::Io {
-            path: path.to_path_buf(),
-            source,
-        })?;
+    pub fn load_in_memory(files: &[(PathBuf, String)]) -> Result<Self, NexusError> {
+        let mut bundle = Self::default();
+        for (path, raw) in files {
+            bundle.load_str(path, raw)?;
+        }
+        Ok(bundle)
+    }
+
+    fn load_str(&mut self, path: &Path, raw: &str) -> Result<(), NexusError> {
         let parse_err = |source| NexusError::TomlParse {
             path: path.to_path_buf(),
             source,
         };
-        let table: toml::Table = toml::from_str(&raw).map_err(parse_err)?;
+        let table: toml::Table = toml::from_str(raw).map_err(parse_err)?;
         self.files.push(path.to_path_buf());
 
         if table.contains_key("provider") {
-            let parsed: ProvidersManifest = toml::from_str(&raw).map_err(parse_err)?;
+            let parsed: ProvidersManifest = toml::from_str(raw).map_err(parse_err)?;
             insert_entries(&mut self.providers, &mut self.duplicate_diagnostics, "provider", path, &parsed.provider);
         } else if table.contains_key("offload") {
-            let parsed: OffloadsManifest = toml::from_str(&raw).map_err(parse_err)?;
+            let parsed: OffloadsManifest = toml::from_str(raw).map_err(parse_err)?;
             insert_entries(&mut self.offloads, &mut self.duplicate_diagnostics, "offload", path, &parsed.offload);
         } else if table.contains_key("workload") {
-            let parsed: WorkloadsManifest = toml::from_str(&raw).map_err(parse_err)?;
+            let parsed: WorkloadsManifest = toml::from_str(raw).map_err(parse_err)?;
             insert_entries(&mut self.workloads, &mut self.duplicate_diagnostics, "workload", path, &parsed.workload);
         } else {
             return Err(NexusError::UnknownManifestKind { path: path.to_path_buf() });

@@ -1,0 +1,85 @@
+syntax = "proto3";
+
+package nexus.api.v1;
+
+service NexusControl {
+  rpc GetStatus(StatusRequest) returns (StatusResponse);
+  rpc ApplyManifests(ApplyRequest) returns (ApplyResponse);
+  rpc ListResources(ListResourcesRequest) returns (ListResourcesResponse);
+  rpc PutSecret(PutSecretRequest) returns (PutSecretResponse);
+  rpc ListSecrets(ListSecretsRequest) returns (ListSecretsResponse);
+  rpc DeleteSecret(DeleteSecretRequest) returns (DeleteSecretResponse);
+}
+
+message StatusRequest {}
+
+message StatusResponse {
+  uint64 node_id = 1;
+  string raft_role = 2;
+  uint64 raft_term = 3;
+  uint64 last_applied_index = 4;
+  bool vault_unsealed = 5;
+  uint32 providers_count = 6;
+  uint32 offloads_count = 7;
+  uint32 workloads_count = 8;
+  uint32 secrets_count = 9;
+}
+
+message ManifestFile {
+  string path = 1;
+  string toml_content = 2;
+}
+
+message ApplyRequest {
+  repeated ManifestFile files = 1;
+  bool dry_run = 2;
+}
+
+message DiagnosticMessage {
+  string severity = 1;
+  string file = 2;
+  string subject = 3;
+  string message = 4;
+}
+
+message ApplyResponse {
+  bool applied = 1;
+  uint64 raft_index = 2;
+  uint32 providers_count = 3;
+  uint32 offloads_count = 4;
+  uint32 workloads_count = 5;
+  repeated DiagnosticMessage diagnostics = 6;
+}
+
+message ListResourcesRequest {}
+
+message ListResourcesResponse {
+  repeated string providers = 1;
+  repeated string offloads = 2;
+  repeated string workloads = 3;
+}
+
+message PutSecretRequest {
+  string path = 1;
+  bytes plaintext = 2;
+}
+
+message PutSecretResponse {
+  string vault_uri = 1;
+  uint64 raft_index = 2;
+}
+
+message ListSecretsRequest {}
+
+message ListSecretsResponse {
+  repeated string paths = 1;
+}
+
+message DeleteSecretRequest {
+  string path = 1;
+}
+
+message DeleteSecretResponse {
+  bool deleted = 1;
+  uint64 raft_index = 2;
+}

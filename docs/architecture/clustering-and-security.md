@@ -41,12 +41,10 @@ TPM2 Hardware Seal / Shamir Recovery Shares
 - **Auto-Unseal:** Supports **TPM2** hardware auto-unseal on trusted boot so unattended homelab/server reboots resume cleanly, paired with offline Shamir recovery shares for disaster recovery.
 - **Client-Side Storage Encryption:** Every chunk written by `nexus-engine-storage` (`ublk` / FUSE) is compressed (`zstd`) and encrypted locally with **`AES-256-GCM`** or **`XChaCha20-Poly1305`** (with chunk-index/volume AAD to prevent block-reordering attacks) *before* transmission. Cloud storage providers never see plaintext data or directory names.
 
-### 2.2 Mutual TLS Identity (Embedded PKI)
-- `nexusd` maintains an embedded Root/Intermediate CA in Raft.
-- Issues short-lived **mTLS X.509 certificates** (auto-rotated every 24h) for:
-  - Cluster node-to-node Raft and mesh traffic
-  - Remote `nexus-worker` outbound QUIC/WireGuard tunnels
-  - `nexusctl` CLI and GitOps automation clients
+### 2.2 Post-Quantum Readiness & Crypto-Agility
+- **Data at Rest (Quantum & Lattice-Independent):** All Vault secrets and cloud-tiered storage chunks use 256-bit symmetric AEAD (`AES-256-GCM` / `XChaCha20-Poly1305`) tagged with an explicit `cipher` identifier for zero-downtime rotation.
+- **Transport Confidentiality:** `nexusd`, `nexusctl`, and `nexus-worker` mTLS channels use `rustls` with hybrid post-quantum key exchange (**X25519 + ML-KEM-768**), and WireGuard cluster/worker tunnels layer a **256-bit Pre-Shared Key (PSK)** for pure symmetric confidentiality.
+- **Non-Lattice Root & Plugin Trust:** Embedded PKI issues short-lived mTLS X.509 certificates (auto-rotated every 24h), while offline root trust anchors, cluster bootstrap bundles, and WASM offload plugins adopt **SLH-DSA (SPHINCS+, NIST FIPS 205)** hash-based signatures—relying solely on standard hash functions with zero algebraic or lattice assumptions.
 
 ### 2.3 Authentication & Fine-Grained RBAC
 - **Identity Providers:** Local Argon2id user accounts, scoped API tokens, and native **OIDC/SSO** (Authentik, Authelia, Keycloak, GitHub, Google).

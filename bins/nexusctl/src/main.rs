@@ -5,23 +5,37 @@ use nexus_core::schema::{
     write_schema_bundle,
 };
 use nexus_core::validate::ConfigBundle;
-use std::path::PathBuf;
+use nexus_proto::api::nexus_control_client::NexusControlClient;
+use nexus_proto::api::{
+    ApplyRequest, DeleteSecretRequest, ListSecretsRequest, ManifestFile, PutSecretRequest,
+    StatusRequest,
+};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use tonic::transport::{Certificate, Channel, ClientTlsConfig, Identity};
+use walkdir::WalkDir;
 
 #[derive(Debug, Parser)]
-#[command(name = "nexusctl", version, about = "Nexus CLI — manifest validator, schema sync, and cluster tool")]
+#[command(name = "nexusctl", version, about = "Nexus CLI — manifest validator, schema sync, and cluster client")]
 struct Cli {
+    /// Control-plane gRPC endpoint (use http://... only when nexusd runs with --insecure).
+    #[arg(long, global = true, default_value = "https://127.0.0.1:50051")]
+    endpoint: String,
+
+    /// Directory containing ca.crt, client.crt, and client.key for mTLS authentication.
+    #[arg(long, global = true, default_value = ".nexus/data/pki")]
+    pki_dir: PathBuf,
+
     #[command(subcommand)]
     command: Commands,
 }
 
 #[derive(Debug, Subcommand)]
 enum Commands {
-    /// Validate Nexus TOML manifests (syntax + cross-file semantics).
+    /// Validate Nexus TOML manifests locally (syntax + cross-file semantics).
     Validate {
         #[arg(required = true)]
         paths: Vec<PathBuf>,
-        /// Treat warnings as errors.
         #[arg(long)]
         strict: bool,
     },
@@ -30,16 +44,28 @@ enum Commands {
         #[command(subcommand)]
         action: SchemaAction,
     },
+    /// Query cluster, Raft, vault, and resource status from nexusd.
+    Status,
+    /// Validate and atomically apply TOML manifests to nexusd via Raft.
+    Apply {
+        #[arg(required = true)]
+        paths: Vec<PathBuf>,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Manage encrypted secrets stored in Nexus Vault.
+    Secret {
+        #[command(subcommand)]
+        action: SecretAction,
+    },
 }
 
 #[derive(Debug, Subcommand)]
 enum SchemaAction {
-    /// Export core Draft-07 JSON Schemas from nexus-core Rust types.
     Export {
         #[arg(long, default_value = "schemas")]
         out_dir: PathBuf,
     },
-    /// Generate core schemas and merge installed plugin schemas for local IDE tooling.
     Sync {
         #[arg(long, default_value = ".nexus/schemas")]
         out_dir: PathBuf,
@@ -48,17 +74,75 @@ enum SchemaAction {
     },
 }
 
-fn run(cli: Cli) -> Result<bool> {
+#[derive(Debug, Subcommand)]
+enum SecretAction {
+    Set { path: String, value: String },
+    List,
+    Delete { path: String },
+}
+
+async fn connect(endpoint: &str, pki_dir: &Path) -> Result<NexusControlClient<Channel>> {
+    let mut ep = Channel::from_shared(endpoint.to_string())?;
+    if endpoint.starts_with("https://") {
+        let ca = std::fs::read_to_string(pki_dir.join("ca.crt"))
+            .with_context(|| format!("missing CA cert in {}", pki_dir.display()))?;
+        let cert = std::fs::read_to_string(pki_dir.join("client.crt"))?;
+        let key = std::fs::read_to_string(pki_dir.join("client.key"))?;
+        let tls = ClientTlsConfig::new()
+            .domain_name("localhost")
+            .ca_certificate(Certificate::from_pem(ca))
+            .identity(Identity::from_pem(cert, key));
+        ep = ep.tls_config(tls)?;
+    }
+    let channel = ep
+        .connect()
+        .await
+        .with_context(|| format!("failed to connect to nexusd at {endpoint}"))?;
+    Ok(NexusControlClient::new(channel))
+}
+
+fn collect_manifest_files(paths: &[PathBuf]) -> Result<Vec<ManifestFile>> {
+    let mut files = Vec::new();
+    for p in paths {
+        if p.is_dir() {
+            for entry in WalkDir::new(p).into_iter().filter_map(Result::ok) {
+                let path = entry.path();
+                let name = path.file_name().and_then(|n| n.to_str());
+                if path.is_file()
+                    && path.extension().and_then(|e| e.to_str()) == Some("toml")
+                    && !matches!(name, Some("Cargo.toml" | "taplo.toml"))
+                {
+                    files.push(path.to_path_buf());
+                }
+            }
+        } else {
+            files.push(p.clone());
+        }
+    }
+    files.sort();
+    files.dedup();
+    files
+        .into_iter()
+        .map(|path| {
+            let toml_content = std::fs::read_to_string(&path)
+                .with_context(|| format!("failed to read {}", path.display()))?;
+            Ok(ManifestFile {
+                path: path.display().to_string(),
+                toml_content,
+            })
+        })
+        .collect()
+}
+
+async fn run(cli: Cli) -> Result<bool> {
     match cli.command {
         Commands::Validate { paths, strict } => {
             let report = ConfigBundle::load_paths(&paths)
                 .context("failed to load Nexus TOML manifests")?
                 .validate();
-
             for diag in &report.diagnostics {
                 eprintln!("{diag}");
             }
-
             let (errs, warns) = (report.errors().count(), report.warnings().count());
             println!(
                 "Checked {} file(s): {} provider(s), {} offload(s), {} workload(s) — {errs} error(s), {warns} warning(s)",
@@ -89,11 +173,88 @@ fn run(cli: Cli) -> Result<bool> {
             println!("Merged {} plugin schema(s) from {}", plugins.len(), plugins_dir.display());
             Ok(true)
         }
+        Commands::Status => {
+            let mut client = connect(&cli.endpoint, &cli.pki_dir).await?;
+            let st = client.get_status(StatusRequest {}).await?.into_inner();
+            println!(
+                "Node {} ({}) | term={} applied={} | vault={} | providers={} offloads={} workloads={} secrets={}",
+                st.node_id,
+                st.raft_role,
+                st.raft_term,
+                st.last_applied_index,
+                if st.vault_unsealed { "unsealed" } else { "sealed" },
+                st.providers_count,
+                st.offloads_count,
+                st.workloads_count,
+                st.secrets_count,
+            );
+            Ok(true)
+        }
+        Commands::Apply { paths, dry_run } => {
+            let files = collect_manifest_files(&paths)?;
+            let mut client = connect(&cli.endpoint, &cli.pki_dir).await?;
+            let resp = client
+                .apply_manifests(ApplyRequest { files, dry_run })
+                .await?
+                .into_inner();
+            for d in &resp.diagnostics {
+                eprintln!("[{}] {} ({}): {}", d.severity.to_uppercase(), d.file, d.subject, d.message);
+            }
+            if resp.applied {
+                println!(
+                    "Applied at Raft index {}: {} provider(s), {} offload(s), {} workload(s)",
+                    resp.raft_index, resp.providers_count, resp.offloads_count, resp.workloads_count
+                );
+                Ok(true)
+            } else if dry_run && resp.diagnostics.iter().all(|d| d.severity != "error") {
+                println!(
+                    "Dry-run OK: {} provider(s), {} offload(s), {} workload(s)",
+                    resp.providers_count, resp.offloads_count, resp.workloads_count
+                );
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        }
+        Commands::Secret { action } => {
+            let mut client = connect(&cli.endpoint, &cli.pki_dir).await?;
+            match action {
+                SecretAction::Set { path, value } => {
+                    let resp = client
+                        .put_secret(PutSecretRequest {
+                            path,
+                            plaintext: value.into_bytes(),
+                        })
+                        .await?
+                        .into_inner();
+                    println!("Stored {} (Raft index {})", resp.vault_uri, resp.raft_index);
+                }
+                SecretAction::List => {
+                    let resp = client.list_secrets(ListSecretsRequest {}).await?.into_inner();
+                    for path in resp.paths {
+                        println!("vault://{path}");
+                    }
+                }
+                SecretAction::Delete { path } => {
+                    let resp = client
+                        .delete_secret(DeleteSecretRequest { path: path.clone() })
+                        .await?
+                        .into_inner();
+                    if resp.deleted {
+                        println!("Deleted vault://{path} (Raft index {})", resp.raft_index);
+                    } else {
+                        println!("Secret vault://{path} not found");
+                    }
+                }
+            }
+            Ok(true)
+        }
     }
 }
 
-fn main() -> ExitCode {
-    match run(Cli::parse()) {
+#[tokio::main]
+async fn main() -> ExitCode {
+    match run(Cli::parse()).await {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(err) => {

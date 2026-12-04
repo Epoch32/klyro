@@ -1,0 +1,267 @@
+pub mod service;
+
+use anyhow::Result;
+use axum::extract::State;
+use axum::routing::get;
+use axum::{Json, Router};
+use nexus_proto::api::nexus_control_server::NexusControlServer;
+use nexus_raft::NexusRaft;
+use nexus_vault::{ClusterCa, MasterKey, Vault};
+use serde::Serialize;
+use service::ControlService;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tonic::transport::{Certificate, Identity, Server, ServerTlsConfig};
+
+#[derive(Debug, Clone)]
+pub struct DaemonConfig {
+    pub node_id: u64,
+    pub data_dir: PathBuf,
+    pub grpc_listen: SocketAddr,
+    pub http_listen: Option<SocketAddr>,
+    pub insecure: bool,
+}
+
+pub struct PkiFiles {
+    pub ca_cert_pem: String,
+    pub server_cert_pem: String,
+    pub server_key_pem: String,
+}
+
+/// Ensures Cluster Root CA, server mTLS cert, and default `nexusctl` client cert exist on disk.
+pub fn ensure_pki(pki_dir: &Path, node_id: u64) -> Result<PkiFiles> {
+    let ca = ClusterCa::load_or_create(pki_dir, "nexus")?;
+    let srv_cert = pki_dir.join("server.crt");
+    let srv_key = pki_dir.join("server.key");
+    if !srv_cert.exists() || !srv_key.exists() {
+        ca.issue_server_cert(
+            &format!("nexusd-node-{node_id}"),
+            vec!["localhost".into(), "127.0.0.1".into()],
+        )?
+        .write_to(&srv_cert, &srv_key)?;
+    }
+
+    let cli_cert = pki_dir.join("client.crt");
+    let cli_key = pki_dir.join("client.key");
+    if !cli_cert.exists() || !cli_key.exists() {
+        ca.issue_client_cert("nexusctl-admin")?
+            .write_to(&cli_cert, &cli_key)?;
+    }
+
+    Ok(PkiFiles {
+        ca_cert_pem: ca.cert_pem(),
+        server_cert_pem: std::fs::read_to_string(&srv_cert)?,
+        server_key_pem: std::fs::read_to_string(&srv_key)?,
+    })
+}
+
+#[derive(Serialize)]
+struct HttpStatus {
+    node_id: u64,
+    raft_role: String,
+    raft_term: u64,
+    last_applied_index: u64,
+    providers: usize,
+    offloads: usize,
+    workloads: usize,
+    secrets: usize,
+}
+
+async fn http_health() -> &'static str {
+    "ok\n"
+}
+
+async fn http_status(State(svc): State<ControlService>) -> Json<HttpStatus> {
+    let rs = svc.raft.status();
+    let st = svc.raft.state();
+    Json(HttpStatus {
+        node_id: rs.node_id,
+        raft_role: rs.role,
+        raft_term: rs.current_term,
+        last_applied_index: rs.last_applied_index,
+        providers: st.providers.len(),
+        offloads: st.offloads.len(),
+        workloads: st.workloads.len(),
+        secrets: st.secrets.len(),
+    })
+}
+
+pub fn build_http_router(svc: ControlService) -> Router {
+    Router::new()
+        .route("/healthz", get(http_health))
+        .route("/v1/status", get(http_status))
+        .with_state(svc)
+}
+
+pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService, Option<PkiFiles>)> {
+    std::fs::create_dir_all(&cfg.data_dir)?;
+    let master_key = MasterKey::load_or_create(&cfg.data_dir.join("master.key"))?;
+    let vault = Arc::new(Vault::new(master_key));
+
+    let pki = if cfg.insecure {
+        None
+    } else {
+        Some(ensure_pki(&cfg.data_dir.join("pki"), cfg.node_id)?)
+    };
+
+    let raft = NexusRaft::open(
+        cfg.node_id,
+        cfg.grpc_listen.to_string(),
+        &cfg.data_dir.join("state.redb"),
+    )
+    .await?;
+
+    Ok((ControlService { raft, vault }, pki))
+}
+
+pub fn grpc_server_builder(pki: Option<&PkiFiles>) -> Result<Server> {
+    let mut builder = Server::builder();
+    if let Some(p) = pki {
+        let tls = ServerTlsConfig::new()
+            .identity(Identity::from_pem(&p.server_cert_pem, &p.server_key_pem))
+            .client_ca_root(Certificate::from_pem(&p.ca_cert_pem));
+        builder = builder.tls_config(tls)?;
+    }
+    Ok(builder)
+}
+
+pub fn control_server(svc: ControlService) -> NexusControlServer<ControlService> {
+    NexusControlServer::new(svc)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nexus_proto::api::nexus_control_client::NexusControlClient;
+    use nexus_proto::api::{
+        ApplyRequest, DeleteSecretRequest, ListResourcesRequest, ListSecretsRequest, ManifestFile,
+        PutSecretRequest, StatusRequest,
+    };
+    use tokio::net::TcpListener;
+    use tonic::transport::{Channel, ClientTlsConfig};
+
+    #[tokio::test]
+    async fn mtls_grpc_end_to_end_apply_and_vault() {
+        let dir = std::env::temp_dir().join("nexus_daemon_e2e_test");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let cfg = DaemonConfig {
+            node_id: 1,
+            data_dir: dir.clone(),
+            grpc_listen: addr,
+            http_listen: None,
+            insecure: false,
+        };
+        let (svc, pki) = init_control_service(&cfg).await.unwrap();
+        let raft_handle = svc.raft.clone();
+        let mut server = grpc_server_builder(pki.as_ref()).unwrap();
+
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener);
+        let srv_task = tokio::spawn(async move {
+            let _ = server
+                .add_service(control_server(svc))
+                .serve_with_incoming_shutdown(incoming, async {
+                    let _ = rx.await;
+                })
+                .await;
+        });
+
+        let pki_dir = dir.join("pki");
+        let tls = ClientTlsConfig::new()
+            .domain_name("localhost")
+            .ca_certificate(Certificate::from_pem(
+                std::fs::read_to_string(pki_dir.join("ca.crt")).unwrap(),
+            ))
+            .identity(Identity::from_pem(
+                std::fs::read_to_string(pki_dir.join("client.crt")).unwrap(),
+                std::fs::read_to_string(pki_dir.join("client.key")).unwrap(),
+            ));
+
+        let channel = Channel::from_shared(format!("https://{addr}"))
+            .unwrap()
+            .tls_config(tls)
+            .unwrap()
+            .connect()
+            .await
+            .unwrap();
+        let mut client = NexusControlClient::new(channel);
+
+        // 1. Status check
+        let st = client.get_status(StatusRequest {}).await.unwrap().into_inner();
+        assert_eq!(st.node_id, 1);
+        assert!(st.vault_unsealed);
+
+        // 2. Put + list + delete encrypted secret
+        let put = client
+            .put_secret(PutSecretRequest {
+                path: "providers/cloudflare_r2".into(),
+                plaintext: b"r2-api-token".to_vec(),
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(put.vault_uri, "vault://providers/cloudflare_r2");
+        assert!(put.raft_index >= 1);
+
+        let secrets = client
+            .list_secrets(ListSecretsRequest {})
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(secrets.paths, vec!["providers/cloudflare_r2"]);
+
+        // 3. Apply example TOML manifests into Raft
+        let examples_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        let manifest_files = [
+            "providers.toml",
+            "offloads.toml",
+            "workloads/media-stack.toml",
+        ]
+        .into_iter()
+        .map(|rel| ManifestFile {
+            path: rel.into(),
+            toml_content: std::fs::read_to_string(examples_root.join(rel)).unwrap(),
+        })
+        .collect();
+
+        let applied = client
+            .apply_manifests(ApplyRequest {
+                files: manifest_files,
+                dry_run: false,
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        assert!(applied.applied);
+        assert_eq!(applied.providers_count, 4);
+        assert_eq!(applied.offloads_count, 5);
+        assert_eq!(applied.workloads_count, 4);
+
+        let listed = client
+            .list_resources(ListResourcesRequest {})
+            .await
+            .unwrap()
+            .into_inner();
+        assert!(listed.providers.contains(&"cloudflare_r2".to_string()));
+        assert!(listed.workloads.contains(&"prod_k8s".to_string()));
+
+        let del = client
+            .delete_secret(DeleteSecretRequest {
+                path: "providers/cloudflare_r2".into(),
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        assert!(del.deleted);
+
+        let _ = tx.send(());
+        let _ = srv_task.await;
+        raft_handle.shutdown().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
