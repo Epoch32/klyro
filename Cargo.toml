@@ -18,6 +18,7 @@ members = [
     "crates/nexus-vmm",
     "crates/nexus-lxc",
     "crates/nexus-container",
+    "crates/nexus-updater",
     "crates/nexus-daemon",
     "bins/nexusctl",
     "bins/nexus-worker",
@@ -63,3 +64,4 @@ nexus-provisioner = { path = "crates/nexus-provisioner" }
 nexus-engine-media = { path = "crates/nexus-engine-media" }
 nexus-sdn = { path = "crates/nexus-sdn" }
 nexus-container = { path = "crates/nexus-container" }
+nexus-updater = { path = "crates/nexus-updater" }

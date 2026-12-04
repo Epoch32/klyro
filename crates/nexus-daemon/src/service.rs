@@ -4,13 +4,18 @@ use nexus_engine_s3::{BucketConfig, HttpS3Backend, ObjectBackend, S3Credentials,
 use nexus_offload_router::OffloadRouter;
 use nexus_proto::api::nexus_control_server::NexusControl;
 use nexus_proto::api::{
-    ApplyRequest, ApplyResponse, ClusterNodeInfo, DeleteSecretRequest, DeleteSecretResponse,
+    ApplyRequest, ApplyResponse, ApplyUpdatesRequest, ApplyUpdatesResponse, CheckUpdatesRequest,
+    CheckUpdatesResponse, ClusterNodeInfo, DeleteSecretRequest, DeleteSecretResponse,
     DiagnosticMessage, JoinClusterRequest, JoinClusterResponse, ListClusterNodesRequest,
     ListClusterNodesResponse, ListResourcesRequest, ListResourcesResponse, ListSecretsRequest,
-    ListSecretsResponse, PutSecretRequest, PutSecretResponse, StatusRequest, StatusResponse,
+    ListSecretsResponse, ListSnapshotsRequest, ListSnapshotsResponse, PendingPackageInfo,
+    PutSecretRequest, PutSecretResponse, RollbackUpdateRequest, RollbackUpdateResponse,
+    SetUpdateChannelRequest, SetUpdateChannelResponse, SnapshotRecord, StatusRequest,
+    StatusResponse,
 };
 use nexus_raft::{ClusterState, NexusRaft, StateCommand, StateResponse};
 use nexus_sdn::SplitDnsZone;
+use nexus_updater::{ApplyOptions, QuorumContext, UpdateChannel, UpdateManager, UpdaterError};
 use nexus_vault::Vault;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -25,6 +30,7 @@ pub struct ControlService {
     pub router: OffloadRouter,
     pub s3_state: S3GatewayState,
     pub dns_zone: SplitDnsZone,
+    pub updater: UpdateManager,
 }
 
 impl ControlService {
@@ -320,5 +326,138 @@ impl NexusControl for ControlService {
             leader_id: leader.unwrap_or(0),
             nodes,
         }))
+    }
+
+    async fn check_updates(
+        &self,
+        _request: Request<CheckUpdatesRequest>,
+    ) -> Result<Response<CheckUpdatesResponse>, Status> {
+        let res = self
+            .updater
+            .check_updates()
+            .await
+            .map_err(map_updater_err)?;
+        Ok(Response::new(CheckUpdatesResponse {
+            channel: res.channel.as_str().into(),
+            repo_url: res.repo_url,
+            snapshot_backend: res.snapshot_backend,
+            reboot_required: res.reboot_required,
+            pending: res
+                .pending
+                .into_iter()
+                .map(|p| PendingPackageInfo {
+                    name: p.name,
+                    current_version: p.current_version,
+                    candidate_version: p.candidate_version,
+                    is_nexus_package: p.is_nexus_package,
+                    requires_reboot: p.requires_reboot,
+                })
+                .collect(),
+        }))
+    }
+
+    async fn apply_updates(
+        &self,
+        request: Request<ApplyUpdatesRequest>,
+    ) -> Result<Response<ApplyUpdatesResponse>, Status> {
+        let req = request.into_inner();
+        let (leader_id, members) = self.raft.members();
+        let total_voters = members.iter().filter(|m| m.is_voter).count().max(1);
+        let is_leader = leader_id == Some(self.raft.status().node_id);
+
+        let res = self
+            .updater
+            .apply_updates(
+                ApplyOptions {
+                    nexus_only: req.nexus_only,
+                    dry_run: req.dry_run,
+                    skip_snapshot: req.skip_snapshot,
+                    force: req.force,
+                },
+                QuorumContext {
+                    total_voters,
+                    is_leader,
+                },
+            )
+            .await
+            .map_err(map_updater_err)?;
+
+        Ok(Response::new(ApplyUpdatesResponse {
+            applied: res.applied,
+            dry_run: res.dry_run,
+            snapshot_id: res.snapshot_id.unwrap_or_default(),
+            upgraded_packages: res.upgraded_packages,
+            reboot_required: res.reboot_required,
+            message: res.message,
+        }))
+    }
+
+    async fn list_snapshots(
+        &self,
+        _request: Request<ListSnapshotsRequest>,
+    ) -> Result<Response<ListSnapshotsResponse>, Status> {
+        let snaps = self
+            .updater
+            .list_snapshots()
+            .await
+            .map_err(map_updater_err)?;
+        Ok(Response::new(ListSnapshotsResponse {
+            snapshots: snaps
+                .into_iter()
+                .map(|s| SnapshotRecord {
+                    id: s.id,
+                    backend: s.backend,
+                    created: s.created,
+                })
+                .collect(),
+        }))
+    }
+
+    async fn rollback_update(
+        &self,
+        request: Request<RollbackUpdateRequest>,
+    ) -> Result<Response<RollbackUpdateResponse>, Status> {
+        let req = request.into_inner();
+        let res = self
+            .updater
+            .rollback_snapshot(&req.snapshot_id)
+            .await
+            .map_err(map_updater_err)?;
+        Ok(Response::new(RollbackUpdateResponse {
+            snapshot_id: res.snapshot_id,
+            reboot_required: res.reboot_required,
+            message: res.message,
+        }))
+    }
+
+    async fn set_update_channel(
+        &self,
+        request: Request<SetUpdateChannelRequest>,
+    ) -> Result<Response<SetUpdateChannelResponse>, Status> {
+        let req = request.into_inner();
+        let channel: UpdateChannel = req.channel.parse().map_err(map_updater_err)?;
+        let repo_url = (!req.repo_url.trim().is_empty()).then_some(req.repo_url);
+        let cfg = self
+            .updater
+            .set_channel(channel, repo_url)
+            .map_err(map_updater_err)?;
+        Ok(Response::new(SetUpdateChannelResponse {
+            channel: cfg.channel.as_str().into(),
+            repo_url: cfg.repo_url,
+        }))
+    }
+}
+
+fn map_updater_err(err: UpdaterError) -> Status {
+    match err {
+        UpdaterError::InvalidChannel(_)
+        | UpdaterError::InvalidRepoUrl(_)
+        | UpdaterError::InvalidSnapshotName(_) => Status::invalid_argument(err.to_string()),
+        UpdaterError::QuorumBlocked(_)
+        | UpdaterError::AptUnavailable(_)
+        | UpdaterError::SnapshotUnavailable => Status::failed_precondition(err.to_string()),
+        UpdaterError::CommandFailed { .. } | UpdaterError::Io(_) => {
+            Status::internal(err.to_string())
+        }
     }
 }

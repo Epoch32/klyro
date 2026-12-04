@@ -11,6 +11,11 @@ service NexusControl {
   rpc DeleteSecret(DeleteSecretRequest) returns (DeleteSecretResponse);
   rpc JoinCluster(JoinClusterRequest) returns (JoinClusterResponse);
   rpc ListClusterNodes(ListClusterNodesRequest) returns (ListClusterNodesResponse);
+  rpc CheckUpdates(CheckUpdatesRequest) returns (CheckUpdatesResponse);
+  rpc ApplyUpdates(ApplyUpdatesRequest) returns (ApplyUpdatesResponse);
+  rpc ListSnapshots(ListSnapshotsRequest) returns (ListSnapshotsResponse);
+  rpc RollbackUpdate(RollbackUpdateRequest) returns (RollbackUpdateResponse);
+  rpc SetUpdateChannel(SetUpdateChannelRequest) returns (SetUpdateChannelResponse);
 }
 
 message StatusRequest {}
@@ -108,4 +113,70 @@ message ClusterNodeInfo {
 message ListClusterNodesResponse {
   uint64 leader_id = 1;
   repeated ClusterNodeInfo nodes = 2;
+}
+
+message CheckUpdatesRequest {}
+
+message PendingPackageInfo {
+  string name = 1;
+  string current_version = 2;
+  string candidate_version = 3;
+  bool is_nexus_package = 4;
+  bool requires_reboot = 5;
+}
+
+message CheckUpdatesResponse {
+  string channel = 1;
+  string repo_url = 2;
+  string snapshot_backend = 3;
+  bool reboot_required = 4;
+  repeated PendingPackageInfo pending = 5;
+}
+
+message ApplyUpdatesRequest {
+  bool nexus_only = 1;
+  bool dry_run = 2;
+  bool skip_snapshot = 3;
+  bool force = 4;
+}
+
+message ApplyUpdatesResponse {
+  bool applied = 1;
+  bool dry_run = 2;
+  string snapshot_id = 3;
+  repeated string upgraded_packages = 4;
+  bool reboot_required = 5;
+  string message = 6;
+}
+
+message ListSnapshotsRequest {}
+
+message SnapshotRecord {
+  string id = 1;
+  string backend = 2;
+  string created = 3;
+}
+
+message ListSnapshotsResponse {
+  repeated SnapshotRecord snapshots = 1;
+}
+
+message RollbackUpdateRequest {
+  string snapshot_id = 1;
+}
+
+message RollbackUpdateResponse {
+  string snapshot_id = 1;
+  bool reboot_required = 2;
+  string message = 3;
+}
+
+message SetUpdateChannelRequest {
+  string channel = 1;
+  string repo_url = 2;
+}
+
+message SetUpdateChannelResponse {
+  string channel = 1;
+  string repo_url = 2;
 }

@@ -46,6 +46,26 @@ install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/nexusd.service" "${PKG}/lib
 install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/nexus-firstboot.service" "${PKG}/lib/systemd/system/nexus-firstboot.service"
 install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/nexus-issue-banner.service" "${PKG}/lib/systemd/system/nexus-issue-banner.service"
 install -Dm644 "${ROOT_DIR}/packaging/debian/sysctl/99-nexus.conf" "${PKG}/etc/sysctl.d/99-nexus.conf"
+install -Dm644 "${ROOT_DIR}/packaging/debian/apt/nexus.sources" "${PKG}/etc/apt/sources.list.d/nexus.sources"
+if [[ -f "${ROOT_DIR}/dist/apt-repo/nexus-archive-keyring.gpg" ]]; then
+  install -Dm644 "${ROOT_DIR}/dist/apt-repo/nexus-archive-keyring.gpg" "${PKG}/usr/share/keyrings/nexus-archive-keyring.gpg"
+fi
+cat > "${PKG}/DEBIAN/conffiles" <<EOF
+/etc/apt/sources.list.d/nexus.sources
+/etc/sysctl.d/99-nexus.conf
+EOF
+cat > "${PKG}/DEBIAN/postinst" <<'EOF'
+#!/bin/sh
+set -e
+if [ -d /run/systemd/system ]; then
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  # Restart nexusd cleanly on package upgrade (KillMode=process keeps running VMs/LXCs untouched).
+  if [ "$1" = "configure" ] && [ -n "$2" ]; then
+    systemctl try-restart nexusd.service >/dev/null 2>&1 || true
+  fi
+fi
+EOF
+chmod 0755 "${PKG}/DEBIAN/postinst"
 dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/nexus-daemon_${VERSION}_${ARCH}.deb"
 
 # 2. nexus-cli

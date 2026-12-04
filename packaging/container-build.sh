@@ -8,6 +8,10 @@ case "${MODE}" in
   deb)
     ./packaging/debian/build-deb.sh "${VERSION}"
     ;;
+  repo)
+    ./packaging/debian/build-deb.sh "${VERSION}"
+    ./packaging/repo/build-apt-repo.sh "${3:-stable}"
+    ;;
   iso)
     ./packaging/debian/build-deb.sh "${VERSION}"
     ./packaging/iso/build-iso.sh
@@ -16,7 +20,7 @@ case "${MODE}" in
     exec /bin/bash
     ;;
   *)
-    echo "usage: nexus-build [deb|iso|shell] [version]" >&2
+    echo "usage: nexus-build [deb|repo|iso|shell] [version] [channel]" >&2
     exit 1
     ;;
 esac

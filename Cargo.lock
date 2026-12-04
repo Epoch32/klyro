@@ -1789,6 +1789,7 @@ dependencies = [
  "nexus-raft",
  "nexus-sdn",
  "nexus-telemetry",
+ "nexus-updater",
  "nexus-vault",
  "nexus-wasm-host",
  "rustls",
@@ -1979,6 +1980,16 @@ dependencies = [
  "rustls-pemfile",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "nexus-updater"
+version = "0.1.0"
+dependencies = [
+ "serde",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

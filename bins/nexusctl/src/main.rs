@@ -7,8 +7,9 @@ use nexus_core::schema::{
 use nexus_core::validate::ConfigBundle;
 use nexus_proto::api::nexus_control_client::NexusControlClient;
 use nexus_proto::api::{
-    ApplyRequest, DeleteSecretRequest, JoinClusterRequest, ListClusterNodesRequest,
-    ListSecretsRequest, ManifestFile, PutSecretRequest, StatusRequest,
+    ApplyRequest, ApplyUpdatesRequest, CheckUpdatesRequest, DeleteSecretRequest,
+    JoinClusterRequest, ListClusterNodesRequest, ListSecretsRequest, ListSnapshotsRequest,
+    ManifestFile, PutSecretRequest, RollbackUpdateRequest, SetUpdateChannelRequest, StatusRequest,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -69,6 +70,11 @@ enum Commands {
         #[arg(long, default_value = "sdn.default")]
         network: String,
     },
+    /// Check, apply, or roll back live OS and Nexus appliance updates.
+    Update {
+        #[command(subcommand)]
+        action: UpdateAction,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -98,6 +104,37 @@ enum ClusterAction {
     List,
     /// Add a peer node (`--join`) to this leader's Raft quorum.
     Join { node_id: u64, addr: String },
+}
+
+#[derive(Debug, Subcommand)]
+enum UpdateAction {
+    /// Check for pending Nexus and Debian security updates.
+    Check,
+    /// Snapshot root (when ZFS/LVM-thin is present) and apply pending updates.
+    Apply {
+        /// Upgrade only Nexus packages (never requires a host reboot).
+        #[arg(long)]
+        nexus_only: bool,
+        /// Show what would be upgraded without modifying the system.
+        #[arg(long)]
+        dry_run: bool,
+        /// Skip taking a pre-upgrade ZFS/LVM snapshot.
+        #[arg(long)]
+        skip_snapshot: bool,
+        /// Override Raft quorum safety check on rebooting updates.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Switch release channel (stable, testing, nightly) or custom mirror URL.
+    Channel {
+        channel: String,
+        #[arg(long)]
+        repo_url: Option<String>,
+    },
+    /// List pre-upgrade root snapshots created by Nexus.
+    Snapshots,
+    /// Roll back root filesystem to a previous pre-upgrade snapshot.
+    Rollback { snapshot_id: String },
 }
 
 async fn connect(endpoint: &str, pki_dir: &Path) -> Result<NexusControlClient<Channel>> {
@@ -308,6 +345,96 @@ async fn run(cli: Cli) -> Result<bool> {
             let manifest = nexus_container::import_docker_compose_yaml(&yaml, &network)?;
             println!("#:schema ../schemas/workloads.schema.json\n");
             print!("{}", toml::to_string_pretty(&manifest)?);
+            Ok(true)
+        }
+        Commands::Update { action } => {
+            let mut client = connect(&cli.endpoint, &cli.pki_dir).await?;
+            match action {
+                UpdateAction::Check => {
+                    let resp = client
+                        .check_updates(CheckUpdatesRequest {})
+                        .await?
+                        .into_inner();
+                    println!(
+                        "Channel: {} ({})\nSnapshot backend: {}\nReboot required: {}",
+                        resp.channel, resp.repo_url, resp.snapshot_backend, resp.reboot_required
+                    );
+                    if resp.pending.is_empty() {
+                        println!("System is up to date.");
+                    } else {
+                        println!("Pending updates ({}):", resp.pending.len());
+                        for p in resp.pending {
+                            let tag = if p.is_nexus_package {
+                                "[nexus]"
+                            } else if p.requires_reboot {
+                                "[reboot]"
+                            } else {
+                                "[os]"
+                            };
+                            println!(
+                                "  {tag:<8} {} {} -> {}",
+                                p.name, p.current_version, p.candidate_version
+                            );
+                        }
+                    }
+                }
+                UpdateAction::Apply {
+                    nexus_only,
+                    dry_run,
+                    skip_snapshot,
+                    force,
+                } => {
+                    let resp = client
+                        .apply_updates(ApplyUpdatesRequest {
+                            nexus_only,
+                            dry_run,
+                            skip_snapshot,
+                            force,
+                        })
+                        .await?
+                        .into_inner();
+                    if !resp.snapshot_id.is_empty() {
+                        println!("Pre-upgrade snapshot: {}", resp.snapshot_id);
+                    }
+                    if !resp.upgraded_packages.is_empty() {
+                        println!("Packages: {}", resp.upgraded_packages.join(", "));
+                    }
+                    println!("{}", resp.message);
+                    if resp.reboot_required {
+                        println!("Note: reboot required to activate updated kernel/system packages.");
+                    }
+                }
+                UpdateAction::Channel { channel, repo_url } => {
+                    let resp = client
+                        .set_update_channel(SetUpdateChannelRequest {
+                            channel,
+                            repo_url: repo_url.unwrap_or_default(),
+                        })
+                        .await?
+                        .into_inner();
+                    println!("Update channel set to '{}' ({})", resp.channel, resp.repo_url);
+                }
+                UpdateAction::Snapshots => {
+                    let resp = client
+                        .list_snapshots(ListSnapshotsRequest {})
+                        .await?
+                        .into_inner();
+                    if resp.snapshots.is_empty() {
+                        println!("No pre-upgrade snapshots found.");
+                    } else {
+                        for s in resp.snapshots {
+                            println!("  {} ({}) — {}", s.id, s.backend, s.created);
+                        }
+                    }
+                }
+                UpdateAction::Rollback { snapshot_id } => {
+                    let resp = client
+                        .rollback_update(RollbackUpdateRequest { snapshot_id })
+                        .await?
+                        .into_inner();
+                    println!("{}", resp.message);
+                }
+            }
             Ok(true)
         }
     }

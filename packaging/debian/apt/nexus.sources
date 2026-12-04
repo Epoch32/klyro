@@ -1,0 +1,6 @@
+Types: deb
+URIs: https://thehazell.github.io/Nexus/apt
+Suites: bookworm
+Components: stable
+Architectures: amd64
+Signed-By: /usr/share/keyrings/nexus-archive-keyring.gpg

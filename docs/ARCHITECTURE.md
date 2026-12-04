@@ -18,6 +18,7 @@ Local workloads interact with standard local endpoints, mounts, or binaries (`s3
 | [Extensibility & Schemas](architecture/extensibility-and-schemas.md) | Tiered extensibility (TOML, WASM/WIT, gRPC/OCI drivers), Rust-first JSON Schema strategy, `nexusctl schema sync`, and VS Code/Taplo setup |
 | [Compute & Networking](architecture/compute-and-networking.md) | Dual-VMM (Cloud Hypervisor + QEMU/KVM), Native LXC, `containerd`+`youki` OCI/Compose, One-click Managed K8s, Linux SDN + Split-DNS, and QUIC/WireGuard Tunnels |
 | [Clustering & Security](architecture/clustering-and-security.md) | Embedded `openraft` + SQLite/Redb control plane, Zero-Trust key hierarchy, client-side storage encryption, mTLS CA, RBAC + OIDC/SSO, and risk mitigations |
+| [Live Updates & Lifecycle](architecture/updates-and-lifecycle.md) | Signed static APT repo (GitHub Pages / R2), `KillMode=process` zero-disruption daemon upgrades, ZFS/LVM pre-upgrade snapshots, and Raft quorum guardrails |
 | [Workspace & Roadmap](architecture/workspace-and-roadmap.md) | Rust multi-crate Cargo layout, core crate choices, Debian appliance packaging & ISO strategy, and phased implementation roadmap (Phases 0–5) |
 
 ### Canonical Contracts & Schemas

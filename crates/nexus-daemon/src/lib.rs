@@ -11,6 +11,7 @@ use nexus_proto::api::nexus_control_server::NexusControlServer;
 use nexus_raft::NexusRaft;
 use nexus_sdn::SplitDnsZone;
 use nexus_telemetry::{SpendLedger, TelemetryHandle};
+use nexus_updater::{DEFAULT_SOURCES_PATH, SnapshotBackend, UpdateManager};
 use nexus_vault::{ClusterCa, MasterKey, Vault};
 use nexus_wasm_host::{PluginLimits, WasmPluginHost};
 use serde::Serialize;
@@ -147,6 +148,10 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
         BTreeMap::new(),
     );
     let dns_zone = SplitDnsZone::new(Ipv4Addr::LOCALHOST);
+    let sources_path = std::env::var_os("NEXUS_APT_SOURCES")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_SOURCES_PATH));
+    let updater = UpdateManager::new(sources_path, SnapshotBackend::detect_host());
 
     let svc = ControlService {
         raft,
@@ -154,6 +159,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
         router,
         s3_state,
         dns_zone,
+        updater,
     };
     svc.sync_live_engines(&svc.raft.state())
         .map_err(anyhow::Error::msg)?;

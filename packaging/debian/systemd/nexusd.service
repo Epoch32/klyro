@@ -16,6 +16,8 @@ ExecStart=/usr/bin/nexusd \
   --dns-listen 127.0.0.1:5353
 Restart=on-failure
 RestartSec=3s
+# Keep detached VM (Cloud Hypervisor/QEMU), LXC, and container workloads alive across nexusd upgrades.
+KillMode=process
 LimitNOFILE=1048576
 LimitNPROC=infinity
 TasksMax=infinity

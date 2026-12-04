@@ -23,6 +23,7 @@ nexus-proto.workspace = true
 nexus-raft.workspace = true
 nexus-sdn.workspace = true
 nexus-telemetry.workspace = true
+nexus-updater.workspace = true
 nexus-vault.workspace = true
 nexus-wasm-host.workspace = true
 rustls.workspace = true
