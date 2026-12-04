@@ -1,0 +1,14 @@
+[package]
+name = "nexusctl"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Command-line interface and declarative TOML validator for Nexus."
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+nexus-core.workspace = true
+serde_json.workspace = true

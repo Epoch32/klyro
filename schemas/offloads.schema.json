@@ -1,334 +1,601 @@
 {
-  "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://schemas.nexus.dev/v1/offloads.schema.json",
-  "title": "Nexus Offloads Manifest (offloads.toml)",
-  "description": "Declares transparent local offload gateways (S3, block/file storage tiering, video streaming/transcoding, HTTP Edge) and their telemetry + cost-capped routing policies.",
-  "type": "object",
+  "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
-  "required": ["offload"],
-  "properties": {
-    "schema_version": {
-      "type": "string",
-      "enum": ["v1"],
-      "default": "v1",
-      "description": "Manifest schema version."
+  "definitions": {
+    "BudgetExceededAction": {
+      "enum": [
+        "fallback_local",
+        "throttle",
+        "reject",
+        "alert_only"
+      ],
+      "type": "string"
     },
-    "offload": {
-      "type": "object",
-      "description": "Map of named offload routes keyed by route ID (referenced as 'offload.<id>' in workloads).",
-      "minProperties": 1,
+    "ByteSize": {
+      "description": "Human-readable byte size (e.g., '4MiB', '250GiB', '2TiB').",
+      "pattern": "^[1-9][0-9]*(\\.[0-9]+)?(B|KiB|MiB|GiB|TiB|PiB|KB|MB|GB|TB|PB)$",
+      "type": "string"
+    },
+    "CachePolicy": {
       "additionalProperties": false,
+      "description": "Local hot-cache and write-durability settings for storage and S3 gateways.",
+      "properties": {
+        "eviction": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/EvictionPolicy"
+            }
+          ],
+          "default": "lru"
+        },
+        "local_pool": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "max_size": {
+          "$ref": "#/definitions/ByteSize"
+        },
+        "write_mode": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/WriteMode"
+            }
+          ],
+          "default": "write_back"
+        }
+      },
+      "required": [
+        "local_pool",
+        "max_size"
+      ],
+      "type": "object"
+    },
+    "Compression": {
+      "enum": [
+        "zstd",
+        "lz4",
+        "none"
+      ],
+      "type": "string"
+    },
+    "DriverUri": {
+      "description": "Extension driver URI ('wasm://...', 'grpc://...', or 'oci://...').",
+      "pattern": "^(wasm|grpc|oci)://[a-zA-Z0-9._:@/-]+$",
+      "type": "string"
+    },
+    "Duration": {
+      "description": "Human-readable duration (e.g., '500ms', '30s', '5m', '6h', '7d').",
+      "pattern": "^[1-9][0-9]*(ms|s|m|h|d)$",
+      "type": "string"
+    },
+    "EdgeUpstream": {
+      "additionalProperties": false,
+      "description": "Upstream forwarding rule from remote edge nodes over outbound QUIC/WireGuard reverse tunnel.",
+      "properties": {
+        "domain": {
+          "$ref": "#/definitions/Hostname"
+        },
+        "path_prefix": {
+          "default": "/",
+          "type": "string"
+        },
+        "preserve_host": {
+          "default": true,
+          "type": "boolean"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "domain",
+        "target"
+      ],
+      "type": "object"
+    },
+    "EvictionPolicy": {
+      "enum": [
+        "lru",
+        "lfu",
+        "fifo"
+      ],
+      "type": "string"
+    },
+    "Hostname": {
+      "description": "Valid DNS hostname or wildcard domain (e.g., 'stream.example.com', 's3.offload.nexus').",
+      "pattern": "^(\\*\\.)?[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$",
+      "type": "string"
+    },
+    "HwAccel": {
+      "enum": [
+        "auto",
+        "nvenc",
+        "vaapi",
+        "qsv",
+        "cpu"
+      ],
+      "type": "string"
+    },
+    "Identifier": {
+      "description": "Lowercase identifier starting with a letter (letters, digits, hyphens, underscores).",
+      "pattern": "^[a-z][a-z0-9_-]{0,62}$",
+      "type": "string"
+    },
+    "NamedMap_OffloadRoute": {
+      "additionalProperties": false,
+      "minProperties": 1,
       "patternProperties": {
         "^[a-z][a-z0-9_-]{0,62}$": {
           "$ref": "#/definitions/OffloadRoute"
         }
-      }
-    }
-  },
-  "definitions": {
-    "ByteSize": {
-      "type": "string",
-      "pattern": "^[1-9][0-9]*(\\.[0-9]+)?(B|KiB|MiB|GiB|TiB|PiB|KB|MB|GB|TB|PB)$",
-      "description": "Human-readable byte size (e.g., '4MiB', '250GiB', '2TiB')."
+      },
+      "type": "object"
     },
-    "Duration": {
-      "type": "string",
-      "pattern": "^[1-9][0-9]*(ms|s|m|h|d)$",
-      "description": "Human-readable duration (e.g., '15m', '6h', '7d')."
-    },
-    "Hostname": {
-      "type": "string",
-      "pattern": "^(\\*\\.)?[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$",
-      "description": "DNS hostname or wildcard domain."
-    },
-    "ProviderRef": {
-      "type": "string",
-      "pattern": "^(local(\\.[a-z0-9_-]+)?|provider\\.[a-z][a-z0-9_-]*)$",
-      "description": "Target backend ('local', 'local.<device>', or 'provider.<id>')."
-    },
-    "CachePolicy": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["local_pool", "max_size"],
-      "properties": {
-        "local_pool": {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-          "description": "Local ZFS/LVM/NVMe storage pool backing the hot cache."
-        },
-        "max_size": { "$ref": "#/definitions/ByteSize" },
-        "eviction": {
-          "type": "string",
-          "enum": ["lru", "lfu", "fifo"],
-          "default": "lru"
-        },
-        "write_mode": {
-          "type": "string",
-          "enum": ["write_back", "write_through"],
-          "default": "write_back",
-          "description": "'write_back' commits to local NVMe WAL first (offline-resilient); 'write_through' awaits cloud durability."
-        }
-      }
-    },
-    "RoutingPolicy": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["mode"],
-      "properties": {
-        "mode": {
-          "type": "string",
-          "enum": ["pin", "failover", "spillover", "tier", "lowest_latency", "lowest_cost"],
-          "description": "Routing policy strategy."
-        },
-        "primary": { "$ref": "#/definitions/ProviderRef" },
-        "secondary": { "$ref": "#/definitions/ProviderRef" },
-        "backends": {
-          "type": "array",
-          "minItems": 1,
-          "items": { "$ref": "#/definitions/ProviderRef" }
-        },
-        "hot_backend": { "$ref": "#/definitions/ProviderRef" },
-        "cold_backend": { "$ref": "#/definitions/ProviderRef" },
-        "spillover_when": {
-          "type": "string",
-          "minLength": 3,
-          "description": "Telemetry expression triggering spillover (e.g., 'local.gpu.util > 80% || local.gpu.sessions >= 3')."
-        },
-        "policy_plugin": {
-          "type": "string",
-          "pattern": "^(wasm|grpc|oci)://[a-zA-Z0-9._:@/-]+$",
-          "description": "Optional custom WASM/gRPC policy-plugin overriding built-in evaluation."
-        },
-        "monthly_budget_usd": {
-          "type": "number",
-          "minimum": 0,
-          "description": "Hard rolling monthly spend cap in USD."
-        },
-        "max_egress_gb_month": {
-          "type": "number",
-          "minimum": 0,
-          "description": "Hard rolling monthly cloud egress cap in GB."
-        },
-        "on_budget_exceeded": {
-          "type": "string",
-          "enum": ["fallback_local", "throttle", "reject", "alert_only"],
-          "default": "fallback_local",
-          "description": "Action enforced automatically when budget or egress caps are reached."
-        }
-      }
+    "OffloadRef": {
+      "description": "Reference to an offload route declared in offloads.toml (e.g., 'offload.video_transcode').",
+      "pattern": "^offload\\.[a-z][a-z0-9_-]*$",
+      "type": "string"
     },
     "OffloadRoute": {
+      "description": "Discriminated union of Nexus built-in v1 offload engines.",
       "oneOf": [
-        { "$ref": "#/definitions/S3Offload" },
-        { "$ref": "#/definitions/StorageBlockOffload" },
-        { "$ref": "#/definitions/StorageFileOffload" },
-        { "$ref": "#/definitions/MediaOffload" },
-        { "$ref": "#/definitions/HttpEdgeOffload" }
+        {
+          "additionalProperties": false,
+          "description": "Engine 1: Local S3-compatible Object Storage Gateway with NVMe cache and cloud tiering.",
+          "properties": {
+            "bucket": {
+              "type": "string"
+            },
+            "cache": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/CachePolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "client_encryption": {
+              "default": true,
+              "type": "boolean"
+            },
+            "engine": {
+              "enum": [
+                "s3"
+              ],
+              "type": "string"
+            },
+            "key_prefix": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "listen_host": {
+              "$ref": "#/definitions/Hostname"
+            },
+            "policy": {
+              "$ref": "#/definitions/RoutingPolicy"
+            }
+          },
+          "required": [
+            "bucket",
+            "engine",
+            "listen_host",
+            "policy"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Engine 2A: Encrypted cloud-tiered virtual block device (`ublk` / NBD).",
+          "properties": {
+            "cache": {
+              "$ref": "#/definitions/CachePolicy"
+            },
+            "chunk_size": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ByteSize"
+                }
+              ],
+              "default": "4MiB"
+            },
+            "client_encryption": {
+              "default": true,
+              "type": "boolean"
+            },
+            "compression": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Compression"
+                }
+              ],
+              "default": "zstd"
+            },
+            "engine": {
+              "enum": [
+                "storage_block"
+              ],
+              "type": "string"
+            },
+            "logical_size": {
+              "$ref": "#/definitions/ByteSize"
+            },
+            "policy": {
+              "$ref": "#/definitions/RoutingPolicy"
+            },
+            "snapshot_interval": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/Duration"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "cache",
+            "engine",
+            "logical_size",
+            "policy"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Engine 2B: Encrypted cloud-tiered POSIX filesystem (FUSE / `virtio-fs`).",
+          "properties": {
+            "cache": {
+              "$ref": "#/definitions/CachePolicy"
+            },
+            "chunk_size": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ByteSize"
+                }
+              ],
+              "default": "4MiB"
+            },
+            "client_encryption": {
+              "default": true,
+              "type": "boolean"
+            },
+            "compression": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Compression"
+                }
+              ],
+              "default": "zstd"
+            },
+            "engine": {
+              "enum": [
+                "storage_file"
+              ],
+              "type": "string"
+            },
+            "policy": {
+              "$ref": "#/definitions/RoutingPolicy"
+            }
+          },
+          "required": [
+            "cache",
+            "engine",
+            "policy"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Engine 3: Video streaming & transcoding gateway (RTMP/SRT/WHIP/HLS + drop-in `ffmpeg` shim).",
+          "properties": {
+            "enable_ffmpeg_shim": {
+              "default": true,
+              "type": "boolean"
+            },
+            "engine": {
+              "enum": [
+                "media"
+              ],
+              "type": "string"
+            },
+            "hw_accel": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/HwAccel"
+                }
+              ],
+              "default": "auto"
+            },
+            "listen_http": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "listen_rtmp": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "listen_srt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "listen_whip": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "policy": {
+              "$ref": "#/definitions/RoutingPolicy"
+            },
+            "segment_storage": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/OffloadRef"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "engine",
+            "policy"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Engine 4: HTTP Edge / Ingress offload gateway terminating public HTTPS at remote edge nodes.",
+          "properties": {
+            "cache_paths": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "domains": {
+              "items": {
+                "$ref": "#/definitions/Hostname"
+              },
+              "type": "array"
+            },
+            "edge_providers": {
+              "items": {
+                "$ref": "#/definitions/ProviderRef"
+              },
+              "type": "array"
+            },
+            "engine": {
+              "enum": [
+                "http_edge"
+              ],
+              "type": "string"
+            },
+            "policy": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/RoutingPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "tls": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TlsMode"
+                }
+              ],
+              "default": "acme_auto"
+            },
+            "upstreams": {
+              "items": {
+                "$ref": "#/definitions/EdgeUpstream"
+              },
+              "type": "array"
+            },
+            "waf": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/WafProfile"
+                }
+              ],
+              "default": "basic"
+            }
+          },
+          "required": [
+            "domains",
+            "edge_providers",
+            "engine",
+            "upstreams"
+          ],
+          "type": "object"
+        }
       ]
     },
-    "S3Offload": {
-      "title": "Object Storage Gateway (S3)",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["engine", "listen_host", "bucket", "policy"],
-      "properties": {
-        "engine": { "const": "s3" },
-        "listen_host": {
-          "$ref": "#/definitions/Hostname",
-          "description": "Internal DNS hostname exposed to local workloads (e.g., 's3.offload.nexus')."
-        },
-        "bucket": {
-          "type": "string",
-          "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$",
-          "description": "S3 bucket name exposed locally and mapped to upstream backends."
-        },
-        "key_prefix": {
-          "type": "string",
-          "description": "Optional key prefix filter for multi-route prefix routing (e.g., 'backups/')."
-        },
-        "client_encryption": {
-          "type": "boolean",
-          "default": true,
-          "description": "Encrypt objects client-side with envelope encryption before cloud upload (set false for public CDN buckets)."
-        },
-        "cache": { "$ref": "#/definitions/CachePolicy" },
-        "policy": { "$ref": "#/definitions/RoutingPolicy" }
-      }
+    "ProviderRef": {
+      "description": "Target backend ('local', 'local.<device>', or 'provider.<id>').",
+      "pattern": "^(local(\\.[a-z0-9_-]+)?|provider\\.[a-z][a-z0-9_-]*)$",
+      "type": "string"
     },
-    "StorageBlockOffload": {
-      "title": "Block Storage Tiering (ublk / NBD)",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["engine", "logical_size", "cache", "policy"],
-      "properties": {
-        "engine": { "const": "storage_block" },
-        "logical_size": {
-          "$ref": "#/definitions/ByteSize",
-          "description": "Virtual block device capacity presented to VMs or K8s PVCs (may exceed local NVMe cache size)."
-        },
-        "chunk_size": {
-          "$ref": "#/definitions/ByteSize",
-          "default": "4MiB",
-          "description": "Chunk granularity for deduplication, compression, encryption, and cold paging."
-        },
-        "compression": {
-          "type": "string",
-          "enum": ["zstd", "lz4", "none"],
-          "default": "zstd"
-        },
-        "client_encryption": {
-          "type": "boolean",
-          "default": true,
-          "description": "Client-side chunk encryption (AEAD) prior to cloud tiering."
-        },
-        "snapshot_interval": {
-          "$ref": "#/definitions/Duration",
-          "description": "Interval for automatic incremental cloud snapshots."
-        },
-        "cache": { "$ref": "#/definitions/CachePolicy" },
-        "policy": { "$ref": "#/definitions/RoutingPolicy" }
-      }
+    "RoutingMode": {
+      "enum": [
+        "pin",
+        "failover",
+        "spillover",
+        "tier",
+        "lowest_latency",
+        "lowest_cost"
+      ],
+      "type": "string"
     },
-    "StorageFileOffload": {
-      "title": "File Storage Tiering (FUSE / virtio-fs)",
-      "type": "object",
+    "RoutingPolicy": {
       "additionalProperties": false,
-      "required": ["engine", "cache", "policy"],
+      "description": "Telemetry-driven routing and hard cost/egress guardrail policy.",
       "properties": {
-        "engine": { "const": "storage_file" },
-        "chunk_size": {
-          "$ref": "#/definitions/ByteSize",
-          "default": "4MiB"
-        },
-        "compression": {
-          "type": "string",
-          "enum": ["zstd", "lz4", "none"],
-          "default": "zstd"
-        },
-        "client_encryption": {
-          "type": "boolean",
-          "default": true,
-          "description": "Encrypt file contents and filenames client-side before cloud tiering."
-        },
-        "cache": { "$ref": "#/definitions/CachePolicy" },
-        "policy": { "$ref": "#/definitions/RoutingPolicy" }
-      }
-    },
-    "MediaOffload": {
-      "title": "Video Streaming & Transcoding Engine",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["engine", "policy"],
-      "properties": {
-        "engine": { "const": "media" },
-        "listen_rtmp": {
-          "type": "string",
-          "pattern": "^rtmps?://.+",
-          "description": "Local RTMP ingest URL exposed to streaming apps (e.g., 'rtmp://stream.offload.nexus/live')."
-        },
-        "listen_srt": {
-          "type": "string",
-          "pattern": "^srt://.+",
-          "description": "Optional local SRT ingest URL."
-        },
-        "listen_whip": {
-          "type": "string",
-          "pattern": "^https?://.+",
-          "description": "Optional local WebRTC WHIP ingest URL."
-        },
-        "listen_http": {
-          "type": "string",
-          "pattern": "^https?://.+",
-          "description": "Local HLS/DASH/VOD origin HTTP endpoint."
-        },
-        "enable_ffmpeg_shim": {
-          "type": "boolean",
-          "default": true,
-          "description": "Allow workloads to mount the drop-in nexus-ffmpeg CLI shim routed through this policy."
-        },
-        "hw_accel": {
-          "type": "string",
-          "enum": ["auto", "nvenc", "vaapi", "qsv", "cpu"],
-          "default": "auto",
-          "description": "Preferred local hardware encoder before triggering cloud GPU spillover."
-        },
-        "segment_storage": {
-          "type": "string",
-          "pattern": "^offload\\.[a-z][a-z0-9_-]*$",
-          "description": "Optional S3 offload route storing encoded HLS/DASH segments."
-        },
-        "policy": { "$ref": "#/definitions/RoutingPolicy" }
-      }
-    },
-    "EdgeUpstream": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["domain", "target"],
-      "properties": {
-        "domain": { "$ref": "#/definitions/Hostname" },
-        "path_prefix": {
-          "type": "string",
-          "pattern": "^/.*",
-          "default": "/"
-        },
-        "target": {
-          "type": "string",
-          "pattern": "^https?://.+",
-          "description": "Local SDN target URL reached over the outbound reverse tunnel."
-        },
-        "preserve_host": {
-          "type": "boolean",
-          "default": true
-        }
-      }
-    },
-    "HttpEdgeOffload": {
-      "title": "HTTP Edge / Ingress Offload Engine",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["engine", "edge_providers", "domains", "upstreams"],
-      "properties": {
-        "engine": { "const": "http_edge" },
-        "edge_providers": {
-          "type": "array",
-          "minItems": 1,
+        "backends": {
           "items": {
-            "type": "string",
-            "pattern": "^provider\\.[a-z][a-z0-9_-]*$"
+            "$ref": "#/definitions/ProviderRef"
           },
-          "description": "Remote nexus-worker edge VPSes or serverless edge providers terminating public traffic."
+          "type": [
+            "array",
+            "null"
+          ]
         },
-        "domains": {
-          "type": "array",
-          "minItems": 1,
-          "items": { "$ref": "#/definitions/Hostname" },
-          "description": "Public domains served through the edge offload nodes."
+        "cold_backend": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProviderRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
-        "tls": {
-          "type": "string",
-          "enum": ["acme_auto", "manual", "disabled"],
-          "default": "acme_auto",
-          "description": "TLS certificate management mode at the edge."
+        "hot_backend": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProviderRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
-        "waf": {
-          "type": "string",
-          "enum": ["off", "basic", "strict"],
-          "default": "basic",
-          "description": "Edge rate-limiting and WAF rule profile."
+        "max_egress_gb_month": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
-        "cache_paths": {
-          "type": "array",
-          "items": { "type": "string", "pattern": "^/.*" },
-          "description": "URL path globs cached directly at edge nodes (e.g., '/hls/*', '/static/*')."
+        "mode": {
+          "$ref": "#/definitions/RoutingMode"
         },
-        "upstreams": {
-          "type": "array",
-          "minItems": 1,
-          "items": { "$ref": "#/definitions/EdgeUpstream" },
-          "description": "Origin forwarding rules from edge nodes back over the encrypted QUIC/WireGuard reverse tunnel."
+        "monthly_budget_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
-        "policy": { "$ref": "#/definitions/RoutingPolicy" }
-      }
+        "on_budget_exceeded": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/BudgetExceededAction"
+            }
+          ],
+          "default": "fallback_local"
+        },
+        "policy_plugin": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/DriverUri"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "primary": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProviderRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "secondary": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProviderRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "spillover_when": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "type": "object"
+    },
+    "SchemaVersion": {
+      "description": "Manifest schema version.",
+      "enum": [
+        "v1"
+      ],
+      "type": "string"
+    },
+    "TlsMode": {
+      "enum": [
+        "acme_auto",
+        "manual",
+        "disabled"
+      ],
+      "type": "string"
+    },
+    "WafProfile": {
+      "enum": [
+        "off",
+        "basic",
+        "strict"
+      ],
+      "type": "string"
+    },
+    "WriteMode": {
+      "enum": [
+        "write_back",
+        "write_through"
+      ],
+      "type": "string"
     }
-  }
+  },
+  "description": "Top-level `offloads.toml` manifest declaring transparent local gateways and routing policies.",
+  "properties": {
+    "offload": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/NamedMap_OffloadRoute"
+        }
+      ],
+      "description": "Map of named offload routes keyed by route ID (referenced as `offload.<id>`)."
+    },
+    "schema_version": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/SchemaVersion"
+        }
+      ],
+      "default": "v1"
+    }
+  },
+  "required": [
+    "offload"
+  ],
+  "title": "Nexus Offloads Manifest (offloads.toml)",
+  "type": "object"
 }

@@ -1,63 +1,358 @@
 {
-  "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://schemas.nexus.dev/v1/providers.schema.json",
-  "title": "Nexus Providers Manifest (providers.toml)",
-  "description": "Declares external cloud storage, BYO nexus-worker servers, ephemeral auto-provisioned cloud pools, and serverless offload providers.",
-  "type": "object",
+  "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
-  "required": ["provider"],
-  "properties": {
-    "schema_version": {
-      "type": "string",
-      "enum": ["v1"],
-      "default": "v1",
-      "description": "Manifest schema version."
+  "definitions": {
+    "DriverUri": {
+      "description": "Extension driver URI ('wasm://...', 'grpc://...', or 'oci://...').",
+      "pattern": "^(wasm|grpc|oci)://[a-zA-Z0-9._:@/-]+$",
+      "type": "string"
     },
-    "provider": {
-      "type": "object",
-      "description": "Map of named offload providers keyed by provider ID (referenced as 'provider.<id>' in offloads.toml).",
-      "minProperties": 1,
+    "Duration": {
+      "description": "Human-readable duration (e.g., '500ms', '30s', '5m', '6h', '7d').",
+      "pattern": "^[1-9][0-9]*(ms|s|m|h|d)$",
+      "type": "string"
+    },
+    "NamedMap_Provider": {
       "additionalProperties": false,
+      "minProperties": 1,
       "patternProperties": {
         "^[a-z][a-z0-9_-]{0,62}$": {
           "$ref": "#/definitions/Provider"
         }
-      }
-    }
-  },
-  "definitions": {
-    "VaultUri": {
-      "type": "string",
-      "pattern": "^vault://[a-zA-Z0-9._/-]+$",
-      "description": "Reference to a secret stored in the encrypted Nexus Vault (e.g., 'vault://providers/cloudflare_r2')."
-    },
-    "DriverUri": {
-      "type": "string",
-      "pattern": "^(wasm|grpc|oci)://[a-zA-Z0-9._:@/-]+$",
-      "description": "Extension driver URI ('wasm://...', 'grpc://...', or 'oci://...')."
-    },
-    "Duration": {
-      "type": "string",
-      "pattern": "^[1-9][0-9]*(ms|s|m|h|d)$",
-      "description": "Human-readable duration (e.g., '30s', '5m')."
+      },
+      "type": "object"
     },
     "PricingSpec": {
-      "type": "object",
-      "description": "Unit pricing metadata used by the spend ledger to enforce monthly budgets.",
       "additionalProperties": false,
+      "description": "Unit pricing metadata used by the real-time spend ledger to enforce hard monthly budgets.",
       "properties": {
-        "fixed_monthly_usd": { "type": "number", "minimum": 0 },
-        "compute_per_hour_usd": { "type": "number", "minimum": 0 },
-        "compute_per_second_usd": { "type": "number", "minimum": 0 },
-        "storage_per_gb_month_usd": { "type": "number", "minimum": 0 },
-        "egress_per_gb_usd": { "type": "number", "minimum": 0 },
-        "egress_included_tb": { "type": "number", "minimum": 0 },
-        "class_a_per_million_usd": { "type": "number", "minimum": 0 },
-        "class_b_per_million_usd": { "type": "number", "minimum": 0 }
-      }
+        "class_a_per_million_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "class_b_per_million_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "compute_per_hour_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "compute_per_second_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "egress_included_tb": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "egress_per_gb_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fixed_monthly_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "storage_per_gb_month_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Provider": {
+      "description": "Discriminated union of supported offload provider types.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Zero-code S3-compatible object storage provider (Cloudflare R2, Backblaze B2, AWS S3, MinIO).",
+          "properties": {
+            "credentials": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/VaultUri"
+                }
+              ],
+              "description": "Encrypted Nexus Vault credential URI."
+            },
+            "endpoint": {
+              "description": "HTTPS endpoint URL of the S3-compatible service.",
+              "type": "string"
+            },
+            "force_path_style": {
+              "default": false,
+              "description": "Use path-style bucket URLs instead of virtual-hosted-style URLs.",
+              "type": "boolean"
+            },
+            "kind": {
+              "enum": [
+                "s3"
+              ],
+              "type": "string"
+            },
+            "pricing": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/PricingSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "region": {
+              "default": "auto",
+              "description": "Bucket region (use `\"auto\"` for Cloudflare R2).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "credentials",
+            "endpoint",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Pre-existing VPS, dedicated server, or GPU host running the standalone `nexus-worker` binary.",
+          "properties": {
+            "capabilities": {
+              "description": "Offload capabilities enabled on this remote worker.",
+              "items": {
+                "$ref": "#/definitions/WorkerCapability"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "nexus_worker"
+              ],
+              "type": "string"
+            },
+            "pricing": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/PricingSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "region": {
+              "description": "Logical region tag used for latency/geo-aware routing.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "tunnel_id": {
+              "description": "Unique mTLS tunnel identity registered by the remote `nexus-worker` agent.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "capabilities",
+            "kind",
+            "tunnel_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Ephemeral scale-to-zero cloud VM/GPU pool managed via a WASM or gRPC provisioner driver.",
+          "properties": {
+            "allowed_domains": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "config": {
+              "additionalProperties": true,
+              "default": {},
+              "description": "Driver-specific configuration table (validated against the plugin's exported schema).",
+              "type": "object"
+            },
+            "credentials": {
+              "$ref": "#/definitions/VaultUri"
+            },
+            "deadman_timeout_seconds": {
+              "default": 600,
+              "format": "uint32",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "driver": {
+              "$ref": "#/definitions/DriverUri"
+            },
+            "idle_shutdown_seconds": {
+              "format": "uint32",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "kind": {
+              "enum": [
+                "provisioner"
+              ],
+              "type": "string"
+            },
+            "max_nodes": {
+              "format": "uint32",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "min_nodes": {
+              "default": 0,
+              "format": "uint32",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "pricing": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/PricingSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "region": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "worker_bootstrap": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "credentials",
+            "driver",
+            "idle_shutdown_seconds",
+            "kind",
+            "max_nodes"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Serverless compute or managed API offload provider (AWS Lambda, Cloudflare Workers/Stream, Modal, RunPod).",
+          "properties": {
+            "allowed_domains": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "cold_start_ms": {
+              "default": 500,
+              "format": "uint32",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "config": {
+              "additionalProperties": true,
+              "default": {},
+              "description": "Adapter-specific configuration table (validated against the plugin's exported schema).",
+              "type": "object"
+            },
+            "credentials": {
+              "$ref": "#/definitions/VaultUri"
+            },
+            "driver": {
+              "$ref": "#/definitions/DriverUri"
+            },
+            "endpoint": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "enum": [
+                "serverless"
+              ],
+              "type": "string"
+            },
+            "pricing": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/PricingSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timeout": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/Duration"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "credentials",
+            "driver",
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SchemaVersion": {
+      "description": "Manifest schema version.",
+      "enum": [
+        "v1"
+      ],
+      "type": "string"
+    },
+    "VaultUri": {
+      "description": "Reference to a secret stored in the encrypted Nexus Vault (e.g., 'vault://providers/cloudflare_r2').",
+      "pattern": "^vault://[a-zA-Z0-9._/-]+$",
+      "type": "string"
     },
     "WorkerCapability": {
-      "type": "string",
+      "description": "Offload role advertised by a remote `nexus-worker` node.",
       "enum": [
         "http_edge",
         "media_transcode_cpu",
@@ -65,185 +360,31 @@
         "compute_burst",
         "storage_relay"
       ],
-      "description": "Offload role advertised by a remote nexus-worker node."
-    },
-    "Provider": {
-      "oneOf": [
-        { "$ref": "#/definitions/S3Provider" },
-        { "$ref": "#/definitions/NexusWorkerProvider" },
-        { "$ref": "#/definitions/ProvisionerProvider" },
-        { "$ref": "#/definitions/ServerlessProvider" }
-      ]
-    },
-    "S3Provider": {
-      "title": "S3-Compatible Object Storage Provider",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["kind", "endpoint", "credentials"],
-      "properties": {
-        "kind": {
-          "const": "s3",
-          "description": "Zero-code S3-compatible object storage backend (Cloudflare R2, Backblaze B2, AWS S3, MinIO)."
-        },
-        "endpoint": {
-          "type": "string",
-          "format": "uri",
-          "description": "HTTPS endpoint URL of the S3-compatible service."
-        },
-        "region": {
-          "type": "string",
-          "default": "auto",
-          "description": "Bucket region (use 'auto' for Cloudflare R2)."
-        },
-        "credentials": {
-          "$ref": "#/definitions/VaultUri"
-        },
-        "force_path_style": {
-          "type": "boolean",
-          "default": false,
-          "description": "Use path-style bucket URLs instead of virtual-hosted-style URLs."
-        },
-        "pricing": {
-          "$ref": "#/definitions/PricingSpec"
-        }
-      }
-    },
-    "NexusWorkerProvider": {
-      "title": "BYO Static Remote Server (nexus-worker)",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["kind", "tunnel_id", "capabilities"],
-      "properties": {
-        "kind": {
-          "const": "nexus_worker",
-          "description": "Pre-existing VPS, dedicated server, or remote GPU box running the standalone nexus-worker binary."
-        },
-        "tunnel_id": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9._-]{3,64}$",
-          "description": "Unique mTLS tunnel identity registered by the remote nexus-worker agent."
-        },
-        "capabilities": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": { "$ref": "#/definitions/WorkerCapability" },
-          "description": "Offload capabilities enabled on this remote worker."
-        },
-        "region": {
-          "type": "string",
-          "description": "Logical region tag used for latency/geo-aware routing (e.g., 'eu-central', 'us-east')."
-        },
-        "pricing": {
-          "$ref": "#/definitions/PricingSpec"
-        }
-      }
-    },
-    "ProvisionerProvider": {
-      "title": "Ephemeral Scale-to-Zero Cloud Provisioner",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["kind", "driver", "credentials", "max_nodes", "idle_shutdown_seconds"],
-      "properties": {
-        "kind": {
-          "const": "provisioner",
-          "description": "Dynamically boots ephemeral cloud VMs/GPUs running nexus-worker on demand and terminates them when idle."
-        },
-        "driver": {
-          "$ref": "#/definitions/DriverUri"
-        },
-        "credentials": {
-          "$ref": "#/definitions/VaultUri"
-        },
-        "region": {
-          "type": "string",
-          "description": "Target cloud region or datacenter."
-        },
-        "min_nodes": {
-          "type": "integer",
-          "minimum": 0,
-          "default": 0,
-          "description": "Minimum warm worker instances (0 enables true scale-to-zero)."
-        },
-        "max_nodes": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "Hard upper bound on concurrently provisioned cloud instances."
-        },
-        "idle_shutdown_seconds": {
-          "type": "integer",
-          "minimum": 30,
-          "description": "Idle duration in seconds before nexus-provisioner terminates an ephemeral worker."
-        },
-        "deadman_timeout_seconds": {
-          "type": "integer",
-          "minimum": 60,
-          "default": 600,
-          "description": "Watchdog grace period: worker self-terminates if it loses heartbeat to nexusd for this long."
-        },
-        "worker_bootstrap": {
-          "type": "string",
-          "description": "Command or role arguments passed to nexus-worker on cloud-init bootstrap."
-        },
-        "allowed_domains": {
-          "type": "array",
-          "items": { "type": "string" },
-          "description": "Explicit outbound API hostname allowlist enforced on the WASM provisioner sandbox."
-        },
-        "pricing": {
-          "$ref": "#/definitions/PricingSpec"
-        },
-        "config": {
-          "type": "object",
-          "additionalProperties": true,
-          "description": "Driver-specific configuration table (validated against the plugin's exported JSON Schema via `nexusctl schema sync`)."
-        }
-      }
-    },
-    "ServerlessProvider": {
-      "title": "Serverless Function / Managed API Provider",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["kind", "driver", "credentials"],
-      "properties": {
-        "kind": {
-          "const": "serverless",
-          "description": "Serverless compute or managed media/edge API (AWS Lambda, Cloudflare Workers/Stream, Modal, RunPod Serverless)."
-        },
-        "driver": {
-          "$ref": "#/definitions/DriverUri"
-        },
-        "endpoint": {
-          "type": "string",
-          "format": "uri",
-          "description": "Optional base invocation URL if not hardcoded by the adapter driver."
-        },
-        "credentials": {
-          "$ref": "#/definitions/VaultUri"
-        },
-        "timeout": {
-          "$ref": "#/definitions/Duration"
-        },
-        "cold_start_ms": {
-          "type": "integer",
-          "minimum": 0,
-          "default": 500,
-          "description": "Estimated cold-start latency in milliseconds factored into lowest_latency routing."
-        },
-        "allowed_domains": {
-          "type": "array",
-          "items": { "type": "string" },
-          "description": "Explicit outbound API hostname allowlist enforced on the WASM adapter sandbox."
-        },
-        "pricing": {
-          "$ref": "#/definitions/PricingSpec"
-        },
-        "config": {
-          "type": "object",
-          "additionalProperties": true,
-          "description": "Adapter-specific configuration table (validated via `nexusctl schema sync`)."
-        }
-      }
+      "type": "string"
     }
-  }
+  },
+  "description": "Top-level `providers.toml` manifest declaring external storage, workers, provisioners, and serverless APIs.",
+  "properties": {
+    "provider": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/NamedMap_Provider"
+        }
+      ],
+      "description": "Map of named offload providers keyed by provider ID (referenced as `provider.<id>`)."
+    },
+    "schema_version": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/SchemaVersion"
+        }
+      ],
+      "default": "v1"
+    }
+  },
+  "required": [
+    "provider"
+  ],
+  "title": "Nexus Providers Manifest (providers.toml)",
+  "type": "object"
 }

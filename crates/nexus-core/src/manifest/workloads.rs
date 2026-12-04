@@ -1,0 +1,217 @@
+use crate::types::{
+    ByteSize, Hostname, Identifier, MountMap, NetworkRef, OffloadRef, SchemaVersion,
+};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Top-level `workloads/*.toml` manifest declaring VMs, LXCs, OCI containers, and K8s clusters.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkloadsManifest {
+    #[serde(default)]
+    pub schema_version: SchemaVersion,
+
+    /// Map of named workloads keyed by workload ID.
+    pub workload: NamedMapOrAlias,
+}
+
+pub type NamedMapOrAlias = crate::types::NamedMap<Workload>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VmmKind {
+    #[default]
+    CloudHypervisor,
+    Qemu,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MountMode {
+    #[default]
+    Rw,
+    Ro,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DiskBus {
+    #[default]
+    VirtioBlk,
+    Scsi,
+    Nvme,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RestartPolicy {
+    Always,
+    #[default]
+    UnlessStopped,
+    OnFailure,
+    No,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub enum K8sStorageCsi {
+    #[default]
+    #[serde(rename = "nexus-csi")]
+    NexusCsi,
+    #[serde(rename = "none")]
+    None,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Resources {
+    pub vcpus: u32,
+    pub memory: ByteSize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu: Option<String>,
+    #[serde(default)]
+    pub pci_passthrough: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MountSpec {
+    /// Storage source: `offload.<id>`, `zfs://...`, `lvm://...`, or `host:///...`.
+    pub source: String,
+    #[serde(default)]
+    pub mode: MountMode,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OffloadHooks {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ffmpeg_shim: Option<OffloadRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub s3_env_inject: Option<OffloadRef>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmDisk {
+    pub name: Identifier,
+    pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<ByteSize>,
+    #[serde(default)]
+    pub bus: DiskBus,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct K8sNodeSpec {
+    pub vcpus: u32,
+    pub memory: ByteSize,
+    pub disk: ByteSize,
+}
+
+/// Discriminated union of Nexus compute workloads.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Workload {
+    Vm(VmWorkload),
+    Lxc(LxcWorkload),
+    Oci(OciWorkload),
+    Kubernetes(KubernetesWorkload),
+}
+
+impl Workload {
+    pub fn dns_name(&self) -> Option<&Hostname> {
+        match self {
+            Self::Vm(v) => v.dns_name.as_ref(),
+            Self::Lxc(v) => v.dns_name.as_ref(),
+            Self::Oci(v) => v.dns_name.as_ref(),
+            Self::Kubernetes(_) => None,
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_one() -> u32 {
+    1
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VmWorkload {
+    #[serde(default)]
+    pub vmm: VmmKind,
+    pub image: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloud_init: Option<BTreeMap<String, serde_json::Value>>,
+    pub network: NetworkRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dns_name: Option<Hostname>,
+    pub resources: Resources,
+    #[serde(default)]
+    pub disks: Vec<VmDisk>,
+    #[serde(default)]
+    pub mounts: MountMap<MountSpec>,
+    #[serde(default)]
+    pub offload_hooks: OffloadHooks,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LxcWorkload {
+    pub template: String,
+    #[serde(default = "default_true")]
+    pub unprivileged: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rootfs_size: Option<ByteSize>,
+    pub network: NetworkRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dns_name: Option<Hostname>,
+    pub resources: Resources,
+    #[serde(default)]
+    pub mounts: MountMap<MountSpec>,
+    #[serde(default)]
+    pub offload_hooks: OffloadHooks,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OciWorkload {
+    pub image: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<Vec<String>>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    #[serde(default)]
+    pub restart: RestartPolicy,
+    pub network: NetworkRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dns_name: Option<Hostname>,
+    pub resources: Resources,
+    #[serde(default)]
+    pub mounts: MountMap<MountSpec>,
+    #[serde(default)]
+    pub offload_hooks: OffloadHooks,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct KubernetesWorkload {
+    pub k8s_version: String,
+    #[serde(default)]
+    pub vmm: VmmKind,
+    #[serde(default = "default_one")]
+    pub control_plane_nodes: u32,
+    pub worker_nodes: u32,
+    pub node_spec: K8sNodeSpec,
+    pub network: NetworkRef,
+    #[serde(default)]
+    pub storage_csi: K8sStorageCsi,
+    #[serde(default = "default_true")]
+    pub inject_offload_dns: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge_offload: Option<OffloadRef>,
+}
