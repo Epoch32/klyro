@@ -172,6 +172,7 @@ mod tests {
                 ffmpeg_shim: Some(OffloadRef::parse("offload.video_transcode").unwrap()),
                 s3_env_inject: None,
             },
+            start_on_boot: false,
         };
 
         let net = LxcNetConfig {

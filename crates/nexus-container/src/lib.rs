@@ -155,6 +155,7 @@ mod tests {
                 ffmpeg_shim: Some(OffloadRef::parse("offload.video_transcode").unwrap()),
                 s3_env_inject: Some(OffloadRef::parse("offload.media_objects").unwrap()),
             },
+            start_on_boot: false,
         };
 
         let plan = plan_oci_launch("jellyfin", &spec, &OciHostConfig::default()).unwrap();

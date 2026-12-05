@@ -1,3 +1,4 @@
+use super::workload_edit::HttpWorkloadMount;
 use super::{ApiErr, api_err};
 use crate::service::ControlService;
 use axum::extract::{Path, State};
@@ -32,6 +33,13 @@ pub(crate) struct HttpWorkload {
 pub(crate) struct HttpInspectWorkload {
     workload: HttpWorkload,
     config_preview: String,
+    start_on_boot: bool,
+    mounts: Vec<HttpWorkloadMount>,
+    env: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    restart: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    disk_size_bytes: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     cloud_init: Option<CloudInitConfig>,
 }
@@ -80,6 +88,8 @@ pub(crate) struct CreateWorkloadBody {
     dns_name: String,
     #[serde(default)]
     cloud_init: Option<CloudInitConfig>,
+    #[serde(default)]
+    start_on_boot: bool,
 }
 
 #[derive(Deserialize)]
@@ -166,6 +176,7 @@ pub(crate) async fn http_create_workload(
                 disks: Vec::new(),
                 mounts: MountMap::default(),
                 offload_hooks: OffloadHooks::default(),
+                start_on_boot: body.start_on_boot,
             })
         }
         "lxc" => {
@@ -183,6 +194,7 @@ pub(crate) async fn http_create_workload(
                 resources,
                 mounts: MountMap::default(),
                 offload_hooks: OffloadHooks::default(),
+                start_on_boot: body.start_on_boot,
             })
         }
         "oci" => {
@@ -200,6 +212,7 @@ pub(crate) async fn http_create_workload(
                 mounts: MountMap::default(),
                 offload_hooks: OffloadHooks::default(),
                 restart: Default::default(),
+                start_on_boot: body.start_on_boot,
             })
         }
         other => {
@@ -349,9 +362,53 @@ pub(crate) async fn http_inspect_workload(
         ),
         _ => None,
     };
+    let start_on_boot = wk.start_on_boot();
+    let raw_mounts = match &wk {
+        Workload::Vm(v) => Some(&v.mounts),
+        Workload::Lxc(v) => Some(&v.mounts),
+        Workload::Oci(v) => Some(&v.mounts),
+        Workload::Kubernetes(_) => None,
+    };
+    let mounts: Vec<HttpWorkloadMount> = raw_mounts
+        .map(|m| {
+            m.iter()
+                .map(|(p, spec)| HttpWorkloadMount {
+                    guest_path: p.as_str().to_string(),
+                    source: spec.source.clone(),
+                    mode: match spec.mode {
+                        nexus_core::manifest::MountMode::Ro => "ro".into(),
+                        nexus_core::manifest::MountMode::Rw => "rw".into(),
+                    },
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let (env, restart) = match &wk {
+        Workload::Oci(o) => (
+            o.env.clone(),
+            Some(match o.restart {
+                nexus_core::manifest::RestartPolicy::Always => "always".into(),
+                nexus_core::manifest::RestartPolicy::OnFailure => "on_failure".into(),
+                nexus_core::manifest::RestartPolicy::No => "no".into(),
+                nexus_core::manifest::RestartPolicy::UnlessStopped => "unless_stopped".into(),
+            }),
+        ),
+        _ => (BTreeMap::new(), None),
+    };
+    let disk_size_bytes = match &wk {
+        Workload::Vm(_) => std::fs::metadata(svc.data_dir.join("disks").join(format!("{id}.raw")))
+            .ok()
+            .map(|m| m.len()),
+        _ => None,
+    };
     Ok(Json(HttpInspectWorkload {
         workload: to_http_workload(summary),
         config_preview,
+        start_on_boot,
+        mounts,
+        env,
+        restart,
+        disk_size_bytes,
         cloud_init,
     }))
 }

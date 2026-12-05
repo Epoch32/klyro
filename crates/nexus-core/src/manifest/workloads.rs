@@ -122,6 +122,15 @@ impl Workload {
             Self::Kubernetes(_) => None,
         }
     }
+
+    pub fn start_on_boot(&self) -> bool {
+        match self {
+            Self::Vm(v) => v.start_on_boot,
+            Self::Lxc(v) => v.start_on_boot,
+            Self::Oci(v) => v.start_on_boot,
+            Self::Kubernetes(_) => false,
+        }
+    }
 }
 
 fn default_true() -> bool {
@@ -150,6 +159,8 @@ pub struct VmWorkload {
     pub mounts: MountMap<MountSpec>,
     #[serde(default)]
     pub offload_hooks: OffloadHooks,
+    #[serde(default)]
+    pub start_on_boot: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -168,6 +179,8 @@ pub struct LxcWorkload {
     pub mounts: MountMap<MountSpec>,
     #[serde(default)]
     pub offload_hooks: OffloadHooks,
+    #[serde(default)]
+    pub start_on_boot: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -188,6 +201,8 @@ pub struct OciWorkload {
     pub mounts: MountMap<MountSpec>,
     #[serde(default)]
     pub offload_hooks: OffloadHooks,
+    #[serde(default)]
+    pub start_on_boot: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

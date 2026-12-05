@@ -33,10 +33,11 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
             | "dnsmasq"
             | "nftables"
             | "disk-tools"
+            | "rclone"
     );
     if !valid {
         return Err(format!(
-            "unknown component '{component}' (expected all, cloud-hypervisor, authelia, caddy, avahi-daemon, qemu, lxc, containerd, dnsmasq, nftables, or disk-tools)"
+            "unknown component '{component}' (expected all, cloud-hypervisor, authelia, caddy, avahi-daemon, qemu, lxc, containerd, dnsmasq, nftables, disk-tools, or rclone)"
         ));
     }
 
@@ -93,6 +94,7 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
                     enable_units.push("nftables");
                 }
                 "disk-tools" => apt_pkgs.extend(["nvme-cli".into(), "smartmontools".into()]),
+                "rclone" => apt_pkgs.extend(["rclone".into(), "fuse3".into()]),
                 "containerd" => {
                     apt_pkgs.push("containerd".into());
                     enable_units.push("containerd");

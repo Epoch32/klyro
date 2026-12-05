@@ -1,4 +1,5 @@
 mod backups;
+mod cloud_mounts;
 mod cluster;
 mod console;
 mod firewall;
@@ -6,12 +7,14 @@ mod host;
 mod host_manage;
 mod networking;
 mod offload;
-mod offload_ops;
+pub(crate) mod offload_ops;
 mod routes;
 mod workload_actions;
+mod workload_edit;
 mod workloads;
 
 use self::backups::*;
+use self::cloud_mounts::*;
 use self::cluster::*;
 use self::console::*;
 use self::firewall::*;
@@ -22,6 +25,7 @@ use self::offload::*;
 use self::offload_ops::*;
 use self::routes::*;
 use self::workload_actions::*;
+use self::workload_edit::*;
 use self::workloads::*;
 
 use crate::service::ControlService;
@@ -199,13 +203,29 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/backups/{id}/restore", post(http_restore_backup))
         .route("/v1/backups/schedules", post(http_create_backup_schedule))
         .route("/v1/backups/schedules/{id}", delete(http_delete_backup_schedule))
+        .route("/v1/cloud-mounts", get(http_list_cloud_mounts).post(http_create_cloud_mount))
+        .route("/v1/cloud-mounts/{route_id}", delete(http_delete_cloud_mount))
+        .route("/v1/cloud-mounts/{route_id}/mount", post(http_mount_cloud_route))
+        .route("/v1/cloud-mounts/{route_id}/unmount", post(http_unmount_cloud_route))
         .route("/v1/cluster/nodes", get(http_cluster_nodes))
         .route("/v1/cluster/join", post(http_join_cluster))
         .route("/v1/cluster/join-token", post(http_join_token))
         .route("/v1/workloads", get(http_list_workloads).post(http_create_workload))
         .route("/v1/workloads/import-compose", post(http_import_compose))
-        .route("/v1/workloads/{id}", delete(http_delete_workload))
+        .route("/v1/workloads/{id}", put(http_update_workload).delete(http_delete_workload))
         .route("/v1/workloads/{id}/inspect", get(http_inspect_workload))
+        .route(
+            "/v1/workloads/{id}/snapshots",
+            get(http_list_workload_snapshots).post(http_create_workload_snapshot),
+        )
+        .route(
+            "/v1/workloads/{id}/snapshots/{snap_id}",
+            delete(http_delete_workload_snapshot),
+        )
+        .route(
+            "/v1/workloads/{id}/snapshots/{snap_id}/rollback",
+            post(http_rollback_workload_snapshot),
+        )
         .route("/v1/workloads/{id}/cloud-init", put(http_update_cloud_init))
         .route("/v1/workloads/{id}/logs", get(http_workload_logs))
         .route("/v1/workloads/{id}/logs/stream", get(http_workload_logs_stream))

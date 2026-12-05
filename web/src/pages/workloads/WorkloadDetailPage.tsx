@@ -34,6 +34,8 @@ import {
 import { createUrlTab } from "../../utils/urlTab";
 import { BackupsPanel } from "../offload/BackupsPanel";
 import { stateBadge, stateDot } from "./stateHelpers";
+import { WorkloadEditTab } from "./WorkloadEditTab";
+import { WorkloadSnapshotsTab } from "./WorkloadSnapshotsTab";
 
 export function WorkloadDetailPage(props: { params: { id: string } }) {
   const navigate = useNavigate();
@@ -43,9 +45,11 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
   const liveLogs = signal<boolean>(true);
   const { tab: activeTab, setTab: setActiveTab } = createUrlTab("summary", [
     "summary",
+    "edit",
+    "snapshots",
+    "backups",
     "console",
     "logs",
-    "backups",
     "cloud-init",
     "config"
   ]);
@@ -321,6 +325,18 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
                     <span class="kv-key">PID</span>
                     <span class="kv-val mono">{() => inspected()?.workload.pid || "—"}</span>
                   </div>
+                  <div class="kv-item">
+                    <span class="kv-key">Boot Policy</span>
+                    <span class="kv-val mono">
+                      {() => (inspected()?.start_on_boot ? "Auto-start" : "Manual")}
+                    </span>
+                  </div>
+                  <div class="kv-item">
+                    <span class="kv-key">Attached Mounts</span>
+                    <span class="kv-val mono">
+                      {() => String(inspected()?.mounts?.length ?? 0)}
+                    </span>
+                  </div>
                 </div>
                 <div class="kv-item">
                   <span class="kv-key">Supervisor Launch Plan</span>
@@ -403,6 +419,23 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
             )
           },
           {
+            value: "edit",
+            label: "Resources & Mounts",
+            content: () => (
+              <WorkloadEditTab workloadId={id} inspected={inspected} onSaved={loadDetail} />
+            )
+          },
+          {
+            value: "snapshots",
+            label: "Snapshots",
+            content: () => <WorkloadSnapshotsTab workloadId={id} onMutated={loadDetail} />
+          },
+          {
+            value: "backups",
+            label: "Backups",
+            content: () => <BackupsPanel workloadId={id} />
+          },
+          {
             value: "console",
             label: "Console",
             content: () => (
@@ -449,11 +482,6 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
                 </pre>
               </section>
             )
-          },
-          {
-            value: "backups",
-            label: "Backups",
-            content: () => <BackupsPanel workloadId={id} />
           },
           {
             value: "cloud-init",

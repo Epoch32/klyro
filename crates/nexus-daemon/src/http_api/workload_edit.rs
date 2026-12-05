@@ -1,0 +1,329 @@
+use super::{ApiErr, api_err};
+use crate::service::ControlService;
+use crate::system::snapshots::{
+    create_local_snapshot, delete_local_snapshot, rollback_local_snapshot,
+};
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use nexus_auth::Role;
+use nexus_core::manifest::{MountMode, MountSpec, RestartPolicy, Workload};
+use nexus_core::types::{ByteSize, Hostname, MountMap, MountPath};
+use nexus_raft::StateCommand;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use tokio::process::Command;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct HttpWorkloadMount {
+    pub guest_path: String,
+    pub source: String,
+    #[serde(default = "default_rw")]
+    pub mode: String,
+}
+
+fn default_rw() -> String {
+    "rw".into()
+}
+
+#[derive(Deserialize)]
+pub(crate) struct UpdateWorkloadBody {
+    vcpus: Option<u32>,
+    memory: Option<String>,
+    start_on_boot: Option<bool>,
+    dns_name: Option<String>,
+    restart: Option<String>,
+    env: Option<BTreeMap<String, String>>,
+    mounts: Option<Vec<HttpWorkloadMount>>,
+    disk_grow_gib: Option<u64>,
+    #[serde(default)]
+    restart_now: bool,
+}
+
+#[derive(Deserialize, Default)]
+pub(crate) struct CreateSnapshotBody {
+    #[serde(default)]
+    note: String,
+}
+
+#[derive(Deserialize, Default)]
+pub(crate) struct RollbackSnapshotBody {
+    #[serde(default = "default_true")]
+    restart: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn parse_mounts(items: Vec<HttpWorkloadMount>) -> Result<MountMap<MountSpec>, String> {
+    let mut map = MountMap::default();
+    for item in items {
+        let gp = item.guest_path.trim();
+        let src = item.source.trim();
+        if gp.is_empty() || src.is_empty() {
+            continue;
+        }
+        let path = MountPath::parse(gp).map_err(|e| format!("invalid guest_path '{gp}': {e}"))?;
+        let mode = if item.mode.trim().eq_ignore_ascii_case("ro") {
+            MountMode::Ro
+        } else {
+            MountMode::Rw
+        };
+        map.insert(
+            path,
+            MountSpec {
+                source: src.to_string(),
+                mode,
+            },
+        );
+    }
+    Ok(map)
+}
+
+fn parse_restart(raw: &str) -> RestartPolicy {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "always" => RestartPolicy::Always,
+        "on_failure" | "on-failure" => RestartPolicy::OnFailure,
+        "no" | "never" => RestartPolicy::No,
+        _ => RestartPolicy::UnlessStopped,
+    }
+}
+
+pub(crate) async fn http_update_workload(
+    State(svc): State<ControlService>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<UpdateWorkloadBody>,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    svc.auth.authorize(&headers, Role::Operator)?;
+    let mut st = svc.raft.state();
+    let Some(wk) = st.workloads.get_mut(&id) else {
+        return Err(api_err(
+            StatusCode::NOT_FOUND,
+            format!("workload '{id}' not found"),
+        ));
+    };
+
+    let parsed_mem = match body.memory.as_deref() {
+        Some(m) if !m.trim().is_empty() => Some(
+            ByteSize::parse(m.trim())
+                .map_err(|e| api_err(StatusCode::BAD_REQUEST, format!("invalid memory: {e}")))?,
+        ),
+        _ => None,
+    };
+    let parsed_dns = match body.dns_name.as_deref() {
+        Some(d) if d.trim().is_empty() => Some(None),
+        Some(d) => Some(Some(
+            Hostname::parse(d.trim())
+                .map_err(|e| api_err(StatusCode::BAD_REQUEST, format!("invalid DNS name: {e}")))?,
+        )),
+        None => None,
+    };
+    let parsed_mounts = match body.mounts {
+        Some(list) => Some(
+            parse_mounts(list).map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?,
+        ),
+        None => None,
+    };
+
+    match wk {
+        Workload::Vm(vm) => {
+            if let Some(v) = body.vcpus {
+                vm.resources.vcpus = v.max(1);
+            }
+            if let Some(m) = parsed_mem {
+                vm.resources.memory = m;
+            }
+            if let Some(b) = body.start_on_boot {
+                vm.start_on_boot = b;
+            }
+            if let Some(d) = parsed_dns {
+                vm.dns_name = d;
+            }
+            if let Some(m) = parsed_mounts {
+                vm.mounts = m;
+            }
+        }
+        Workload::Lxc(lxc) => {
+            if let Some(v) = body.vcpus {
+                lxc.resources.vcpus = v.max(1);
+            }
+            if let Some(m) = parsed_mem {
+                lxc.resources.memory = m;
+            }
+            if let Some(b) = body.start_on_boot {
+                lxc.start_on_boot = b;
+            }
+            if let Some(d) = parsed_dns {
+                lxc.dns_name = d;
+            }
+            if let Some(m) = parsed_mounts {
+                lxc.mounts = m;
+            }
+        }
+        Workload::Oci(oci) => {
+            if let Some(v) = body.vcpus {
+                oci.resources.vcpus = v.max(1);
+            }
+            if let Some(m) = parsed_mem {
+                oci.resources.memory = m;
+            }
+            if let Some(b) = body.start_on_boot {
+                oci.start_on_boot = b;
+            }
+            if let Some(d) = parsed_dns {
+                oci.dns_name = d;
+            }
+            if let Some(r) = body.restart.as_deref() {
+                oci.restart = parse_restart(r);
+            }
+            if let Some(e) = body.env {
+                oci.env = e;
+            }
+            if let Some(m) = parsed_mounts {
+                oci.mounts = m;
+            }
+        }
+        Workload::Kubernetes(_) => {
+            return Err(api_err(
+                StatusCode::BAD_REQUEST,
+                "editing Kubernetes workloads in-place is not supported",
+            ));
+        }
+    }
+
+    let updated = wk.clone();
+    svc.raft
+        .commit(StateCommand::ApplyBundle {
+            providers: st.providers,
+            offloads: st.offloads,
+            workloads: st.workloads,
+        })
+        .await
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    // Optional VM root disk expansion (only grows, never shrinks)
+    let mut disk_note = String::new();
+    if let Some(target_gib) = body.disk_grow_gib.filter(|&g| g > 0)
+        && matches!(updated, Workload::Vm(_))
+    {
+        let disk_path = svc.data_dir.join("disks").join(format!("{id}.raw"));
+        if disk_path.exists() {
+            let cur_bytes = std::fs::metadata(&disk_path).map(|m| m.len()).unwrap_or(0);
+            let target_bytes = target_gib.saturating_mul(1024 * 1024 * 1024);
+            if target_bytes > cur_bytes {
+                let _ = svc.workloads.stop(&id, &updated, false).await;
+                let st_res = Command::new("truncate")
+                    .args(["-s", &format!("{target_gib}G")])
+                    .arg(&disk_path)
+                    .status()
+                    .await
+                    .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+                if !st_res.success() {
+                    return Err(api_err(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        format!("truncate exited with {st_res}"),
+                    ));
+                }
+                disk_note = format!(" and grew disk to {target_gib} GiB");
+            }
+        }
+    }
+
+    let _ = svc.sync_live_engines(&svc.raft.state());
+    let _ = svc.sync_dnsmasq().await;
+
+    if body.restart_now {
+        let _ = svc.workloads.stop(&id, &updated, false).await;
+        svc.workloads
+            .start(&id, &updated, &svc.dns_zone, false)
+            .await
+            .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
+    }
+
+    let msg = if body.restart_now {
+        format!("Updated '{id}'{disk_note} and restarted workload")
+    } else {
+        format!("Saved configuration for '{id}'{disk_note}")
+    };
+    svc.tasks.record_instant(
+        "workload.update",
+        format!("Update workload '{id}'"),
+        &id,
+        true,
+        &msg,
+    );
+    svc.tasks.notify_state_changed("workloads");
+    Ok(Json(serde_json::json!({ "ok": true, "message": msg })))
+}
+
+pub(crate) async fn http_list_workload_snapshots(
+    State(svc): State<ControlService>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    svc.auth.authorize(&headers, Role::Viewer)?;
+    let snapshots = svc.snapshots.list_for_workload(&id);
+    Ok(Json(serde_json::json!({ "workload_id": id, "snapshots": snapshots })))
+}
+
+pub(crate) async fn http_create_workload_snapshot(
+    State(svc): State<ControlService>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: Option<Json<CreateSnapshotBody>>,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    svc.auth.authorize(&headers, Role::Operator)?;
+    let note = body.map(|b| b.note.clone()).unwrap_or_default();
+    let rec = create_local_snapshot(&svc, &id, note)
+        .await
+        .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
+    svc.tasks.record_instant(
+        "workload.snapshot",
+        format!("Snapshot workload '{id}'"),
+        &id,
+        true,
+        format!("Created local snapshot '{}'", rec.id),
+    );
+    svc.tasks.notify_state_changed("workloads");
+    Ok(Json(serde_json::to_value(rec).unwrap_or_default()))
+}
+
+pub(crate) async fn http_rollback_workload_snapshot(
+    State(svc): State<ControlService>,
+    Path((id, snap_id)): Path<(String, String)>,
+    headers: HeaderMap,
+    body: Option<Json<RollbackSnapshotBody>>,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    svc.auth.authorize(&headers, Role::Admin)?;
+    let restart = body.map(|b| b.restart).unwrap_or(true);
+    rollback_local_snapshot(&svc, &id, &snap_id, restart)
+        .await
+        .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
+    svc.tasks.record_instant(
+        "workload.rollback",
+        format!("Rollback '{id}' to '{snap_id}'"),
+        &id,
+        true,
+        format!("Rolled back '{id}' to snapshot '{snap_id}'"),
+    );
+    svc.tasks.notify_state_changed("workloads");
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "workload_id": id,
+        "snapshot_id": snap_id,
+    })))
+}
+
+pub(crate) async fn http_delete_workload_snapshot(
+    State(svc): State<ControlService>,
+    Path((id, snap_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    svc.auth.authorize(&headers, Role::Admin)?;
+    delete_local_snapshot(&svc, &id, &snap_id)
+        .map_err(|e| api_err(StatusCode::NOT_FOUND, e))?;
+    svc.tasks.notify_state_changed("workloads");
+    Ok(Json(serde_json::json!({ "deleted": true, "id": snap_id })))
+}

@@ -1,6 +1,6 @@
 use crate::storage::resolve_disk_source;
 use crate::{LaunchPlan, VmmError, deterministic_mac};
-use nexus_core::manifest::{DiskBus, VmWorkload};
+use nexus_core::manifest::{DiskBus, MountMode, VmWorkload};
 use std::path::Path;
 
 pub fn plan_qemu(
@@ -70,6 +70,25 @@ pub fn plan_qemu(
     for bdf in &spec.resources.pci_passthrough {
         args.push("-device".into());
         args.push(format!("vfio-pci,host={bdf}"));
+    }
+
+    for (idx, (_guest_path, mount)) in spec.mounts.iter().enumerate() {
+        let host_path = if let Some(offload_id) = mount.source.strip_prefix("offload.") {
+            format!("/run/nexus/fuse/{offload_id}")
+        } else if let Some(p) = mount.source.strip_prefix("host://") {
+            p.to_string()
+        } else {
+            mount.source.clone()
+        };
+        let ro = if matches!(mount.mode, MountMode::Ro) {
+            ",readonly=on"
+        } else {
+            ""
+        };
+        args.push("-virtfs".into());
+        args.push(format!(
+            "local,path={host_path},mount_tag=nexus_{idx},security_model=mapped-xattr{ro}"
+        ));
     }
 
     Ok(LaunchPlan {

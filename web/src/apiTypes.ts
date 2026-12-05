@@ -1,3 +1,6 @@
+export * from "./apiExtraTypes";
+import type { WorkloadMount } from "./apiExtraTypes";
+
 export interface AuthUser {
   sub: string;
   username: string;
@@ -81,6 +84,11 @@ export interface CloudInitConfig {
 export interface WorkloadInspect {
   workload: WorkloadItem;
   config_preview: string;
+  start_on_boot?: boolean;
+  mounts?: WorkloadMount[];
+  env?: Record<string, string>;
+  restart?: string | null;
+  disk_size_bytes?: number | null;
   cloud_init?: CloudInitConfig | null;
 }
 

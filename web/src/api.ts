@@ -34,6 +34,8 @@ import type {
   WorkloadItem
 } from "./apiTypes";
 
+import { createExtraApi } from "./apiExtra";
+
 export * from "./apiTypes";
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
@@ -531,6 +533,7 @@ export const api = {
   closeConsoleSession: (id: string) =>
     apiFetch<{ closed: boolean }>(`/v1/console/sessions/${encodeURIComponent(id)}`, {
       method: "DELETE"
-    })
+    }),
+  ...createExtraApi(apiFetch)
 };
 

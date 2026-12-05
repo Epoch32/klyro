@@ -27,11 +27,16 @@ import {
 import { createUrlTab } from "../utils/urlTab";
 import { BackupsPanel } from "./offload/BackupsPanel";
 import { BucketBrowserModal } from "./offload/BucketBrowserModal";
+import { CloudMountsPanel } from "./offload/CloudMountsPanel";
 import { AddOffloadRouteModal, AddProviderModal } from "./offload/OffloadCreateModals";
 import { RouteKeysModal } from "./offload/RouteKeysModal";
 
 export function OffloadPage() {
-  const { tab: activeTab, setTab: setActiveTab } = createUrlTab("routes", ["routes", "backups"]);
+  const { tab: activeTab, setTab: setActiveTab } = createUrlTab("routes", [
+    "routes",
+    "mounts",
+    "backups"
+  ]);
   const provOpen = signal(false);
   const editingProv = signal<OffloadProvider | null>(null);
   const routeOpen = signal(false);
@@ -471,6 +476,11 @@ export function OffloadPage() {
       </section>
               </div>
             )
+          },
+          {
+            value: "mounts",
+            label: "Cloud Mounts",
+            content: () => <CloudMountsPanel />
           },
           {
             value: "backups",
