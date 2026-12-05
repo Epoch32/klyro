@@ -9,6 +9,7 @@ import {
   Plus,
   RotateCw,
   Shield,
+  SlidersHorizontal,
   Trash2,
   Zap
 } from "lucide-react";
@@ -32,6 +33,7 @@ import { RouteKeysModal } from "./offload/RouteKeysModal";
 export function OffloadPage() {
   const { tab: activeTab, setTab: setActiveTab } = createUrlTab("routes", ["routes", "backups"]);
   const provOpen = signal(false);
+  const editingProv = signal<OffloadProvider | null>(null);
   const routeOpen = signal(false);
   const keysRouteId = signal<string | null>(null);
   const browseRouteId = signal<string | null>(null);
@@ -127,7 +129,14 @@ export function OffloadPage() {
         <Show when={isAdmin}>
           {() => (
             <div class="row">
-              <button type="button" class="btn" onClick={() => provOpen.set(true)}>
+              <button
+                type="button"
+                class="btn"
+                onClick={() => {
+                  editingProv.set(null);
+                  provOpen.set(true);
+                }}
+              >
                 <Plus size={14} />
                 <span>Add Provider</span>
               </button>
@@ -224,7 +233,7 @@ export function OffloadPage() {
               <th>Route</th>
               <th>Bucket</th>
               <th>Engine</th>
-              <th>Mode</th>
+              <th>Stored</th>
               <th>Requests</th>
               <th>Budget Utilization</th>
               <th>Egress</th>
@@ -235,7 +244,9 @@ export function OffloadPage() {
           <tbody>
             <For<OffloadRouteInfo>
               each={() => offloads().routes}
-              by={(r) => `${r.id}:${r.requests}:${r.monthly_spend_usd}`}
+              by={(r) =>
+                `${r.id}:${r.requests}:${r.monthly_spend_usd}:${r.stored_bytes ?? 0}`
+              }
               fallback={
                 <tr>
                   <td colSpan={9}>
@@ -262,9 +273,11 @@ export function OffloadPage() {
                     <td>
                       <span class="badge badge-accent">{r.engine}</span>
                     </td>
-                    <td class="mono">{r.mode}</td>
+                    <td class="mono">
+                      {r.stored_bytes ? fmtMem(r.stored_bytes) : "—"}
+                    </td>
                     <td class="mono">{r.requests}</td>
-                    <td style="min-width: 170px">
+                    <td style="min-width: 185px">
                       <div class="meter-label mono">
                         <span>{`$${r.monthly_spend_usd.toFixed(2)}`}</span>
                         <span>{cap > 0 ? `/ $${cap.toFixed(2)}` : "uncapped"}</span>
@@ -275,6 +288,11 @@ export function OffloadPage() {
                             class={`meter-fill ${tone}`}
                             style={`width: ${Math.max(pct, r.monthly_spend_usd > 0 ? 4 : 0)}%`}
                           />
+                        </div>
+                      ) : null}
+                      {(r.projected_monthly_storage_usd ?? 0) >= 0.005 ? (
+                        <div class="panel-sub mono" style="font-size: 11px; margin-top: 3px">
+                          {`~$${(r.projected_monthly_storage_usd ?? 0).toFixed(2)}/mo storage`}
                         </div>
                       ) : null}
                     </td>
@@ -354,14 +372,14 @@ export function OffloadPage() {
               <th>Kind</th>
               <th>Endpoint / Target</th>
               <th>Circuit &amp; Latency</th>
-              <th style="width: 140px; text-align: right">Actions</th>
+              <th style="width: 210px; text-align: right">Actions</th>
             </tr>
           </thead>
           <tbody>
             <For<OffloadProvider>
               each={() => offloads().providers}
               by={(p) =>
-                `${p.id}:${p.health?.healthy}:${p.health?.tested}:${Math.round(p.health?.ema_rtt_ms ?? 0)}`
+                `${p.id}:${p.target}:${p.region ?? ""}:${p.force_path_style ?? ""}:${p.health?.healthy}:${p.health?.tested}:${Math.round(p.health?.ema_rtt_ms ?? 0)}`
               }
               fallback={
                 <tr>
@@ -417,6 +435,20 @@ export function OffloadPage() {
                               <Zap size={12} />
                               <span>{() => (testingProv() === p.id ? "Testing…" : "Test")}</span>
                             </button>
+                            {p.kind === "s3" ? (
+                              <button
+                                type="button"
+                                class="btn btn-sm"
+                                title="Edit provider settings"
+                                onClick={() => {
+                                  editingProv.set(p);
+                                  provOpen.set(true);
+                                }}
+                              >
+                                <SlidersHorizontal size={12} />
+                                <span>Edit</span>
+                              </button>
+                            ) : null}
                             <button
                               type="button"
                               class="btn btn-ghost btn-icon"
@@ -448,7 +480,7 @@ export function OffloadPage() {
         ]}
       />
 
-      <AddProviderModal open={provOpen} />
+      <AddProviderModal open={provOpen} editing={editingProv} />
       <AddOffloadRouteModal open={routeOpen} />
       <RouteKeysModal routeId={keysRouteId} onClose={() => keysRouteId.set(null)} />
       <BucketBrowserModal routeId={browseRouteId} onClose={() => browseRouteId.set(null)} />

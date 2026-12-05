@@ -59,24 +59,42 @@ fn default_cap_action() -> String {
     "fallback_local".into()
 }
 
+fn normalize_identifier(raw: &str) -> String {
+    raw.trim().to_ascii_lowercase().replace(' ', "-")
+}
+
 pub(crate) async fn http_create_provider(
     State(svc): State<ControlService>,
     headers: HeaderMap,
     Json(body): Json<CreateProviderBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
     svc.auth.authorize(&headers, Role::Admin)?;
-    let id = Identifier::parse(body.id.trim())
+    let id = Identifier::parse(normalize_identifier(&body.id))
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, format!("invalid provider ID: {e}")))?;
-    let endpoint = body.endpoint.trim();
+    let endpoint = body.endpoint.trim().trim_end_matches('/');
     if !endpoint.starts_with("https://") && !endpoint.starts_with("http://") {
         return Err(api_err(
             StatusCode::BAD_REQUEST,
             "endpoint must start with https:// or http://",
         ));
     }
+    if endpoint.contains('<') || endpoint.contains('>') {
+        return Err(api_err(
+            StatusCode::BAD_REQUEST,
+            "replace placeholder text (like <account-id>) in the endpoint URL with your real endpoint",
+        ));
+    }
 
     let secret_path = format!("providers/{}", id.as_str());
-    if !body.access_key.trim().is_empty() && !body.secret_key.trim().is_empty() {
+    let has_access = !body.access_key.trim().is_empty();
+    let has_secret = !body.secret_key.trim().is_empty();
+    if has_access != has_secret {
+        return Err(api_err(
+            StatusCode::BAD_REQUEST,
+            "provide both Access Key ID and Secret Access Key, or leave both blank to keep existing Vault credentials",
+        ));
+    }
+    if has_access && has_secret {
         let cred_json = serde_json::json!({
             "access_key_id": body.access_key.trim(),
             "secret_access_key": body.secret_key.trim(),
@@ -150,9 +168,10 @@ pub(crate) async fn http_create_offload(
     Json(body): Json<CreateOffloadBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
     svc.auth.authorize(&headers, Role::Admin)?;
-    let id = Identifier::parse(body.id.trim())
+    let id = Identifier::parse(normalize_identifier(&body.id))
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, format!("invalid route ID: {e}")))?;
-    let provider_ref = ProviderRef::parse(format!("provider.{}", body.provider_id.trim()))
+    let provider_id = normalize_identifier(&body.provider_id);
+    let provider_ref = ProviderRef::parse(format!("provider.{provider_id}"))
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, format!("invalid provider ref: {e}")))?;
     let mode = match body.mode.trim().to_ascii_lowercase().as_str() {
         "pin" => RoutingMode::Pin,
@@ -235,10 +254,10 @@ pub(crate) async fn http_create_offload(
     };
 
     let mut st = svc.raft.state();
-    if !st.providers.contains_key(body.provider_id.trim()) {
+    if !st.providers.contains_key(&provider_id) {
         return Err(api_err(
             StatusCode::BAD_REQUEST,
-            format!("provider '{}' does not exist; create it first", body.provider_id),
+            format!("provider '{provider_id}' does not exist; create it first"),
         ));
     }
     st.offloads.insert(id.as_str().to_string(), route);
@@ -254,6 +273,14 @@ pub(crate) async fn http_create_offload(
         let _ = super::offload_ops::ensure_route_s3_credentials(&svc, id.as_str(), false).await;
     }
     let _ = svc.sync_live_engines(&svc.raft.state());
+    if body.engine.trim().eq_ignore_ascii_case("s3") || body.engine.trim().is_empty() {
+        let svc_bg = svc.clone();
+        let route_bg = id.as_str().to_string();
+        tokio::spawn(async move {
+            let _ = crate::system::sample_route_storage(&svc_bg, &route_bg).await;
+            svc_bg.tasks.notify_state_changed("offloads");
+        });
+    }
     svc.tasks.record_instant(
         "offload.create",
         format!("Create offload route '{}'", id.as_str()),
@@ -313,13 +340,20 @@ pub(crate) async fn http_offloads(
         .providers
         .iter()
         .map(|(id, p)| {
-            let (kind, target) = match p {
-                Provider::S3(s) => ("s3", s.endpoint.clone()),
-                Provider::NexusWorker(w) => ("nexus_worker", w.tunnel_id.clone()),
-                Provider::Provisioner(p) => ("provisioner", p.driver.as_str().into()),
+            let (kind, target, region, force_path_style) = match p {
+                Provider::S3(s) => (
+                    "s3",
+                    s.endpoint.clone(),
+                    Some(s.region.clone()),
+                    Some(s.force_path_style),
+                ),
+                Provider::NexusWorker(w) => ("nexus_worker", w.tunnel_id.clone(), None, None),
+                Provider::Provisioner(p) => ("provisioner", p.driver.as_str().into(), None, None),
                 Provider::Serverless(s) => (
                     "serverless",
                     s.endpoint.clone().unwrap_or_else(|| s.driver.as_str().into()),
+                    None,
+                    None,
                 ),
             };
             let health = svc.router.health().snapshot(&format!("provider.{id}"));
@@ -327,6 +361,8 @@ pub(crate) async fn http_offloads(
                 "id": id,
                 "kind": kind,
                 "target": target,
+                "region": region,
+                "force_path_style": force_path_style,
                 "health": health,
             })
         })
@@ -353,6 +389,8 @@ pub(crate) async fn http_offloads(
                 _ => (None, None, None),
             };
             let usage = svc.router.route_usage(id);
+            let storage_rate = crate::system::storage_rate_for_route(&svc, id);
+            let projected_monthly_storage_usd = usage.stored_gb() * storage_rate;
             serde_json::json!({
                 "id": id,
                 "engine": engine,
@@ -361,6 +399,9 @@ pub(crate) async fn http_offloads(
                 "client_encryption": client_encryption,
                 "mode": policy.map(|p| format!("{:?}", p.mode).to_lowercase()).unwrap_or_else(|| "pin".into()),
                 "monthly_spend_usd": usage.spend_usd,
+                "storage_spend_usd": usage.storage_spend_usd,
+                "projected_monthly_storage_usd": projected_monthly_storage_usd,
+                "stored_bytes": usage.stored_bytes,
                 "monthly_budget_usd": policy.and_then(|p| p.monthly_budget_usd),
                 "monthly_egress_gb": usage.egress_gb(),
                 "max_egress_gb_month": policy.and_then(|p| p.max_egress_gb_month),

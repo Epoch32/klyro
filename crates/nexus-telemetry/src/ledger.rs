@@ -12,11 +12,21 @@ pub struct RouteUsage {
     pub egress_bytes: u64,
     pub requests: u64,
     pub compute_seconds: f64,
+    #[serde(default)]
+    pub stored_bytes: u64,
+    #[serde(default)]
+    pub storage_spend_usd: f64,
+    #[serde(default)]
+    pub last_storage_sample_ms: u64,
 }
 
 impl RouteUsage {
     pub fn egress_gb(&self) -> f64 {
         self.egress_bytes as f64 / 1_000_000_000.0
+    }
+
+    pub fn stored_gb(&self) -> f64 {
+        self.stored_bytes as f64 / 1_000_000_000.0
     }
 }
 
@@ -213,6 +223,37 @@ impl SpendLedger {
         out
     }
 
+    /// Records an observed upstream bucket byte total and accrues GB-month storage spend
+    /// via trapezoidal integration since the previous sample.
+    pub fn record_storage_sample(
+        &self,
+        route_id: &str,
+        stored_bytes: u64,
+        storage_per_gb_month_usd: f64,
+        now_ms: u64,
+    ) -> RouteUsage {
+        let mut guard = self.inner.write().expect("spend ledger lock");
+        guard.maybe_roll_month();
+        let entry = guard.routes.entry(route_id.to_string()).or_default();
+        if entry.last_storage_sample_ms > 0
+            && now_ms > entry.last_storage_sample_ms
+            && storage_per_gb_month_usd > 0.0
+        {
+            let elapsed_secs =
+                ((now_ms - entry.last_storage_sample_ms) as f64 / 1000.0).min(31.0 * 86_400.0);
+            let avg_bytes = (entry.stored_bytes as f64 + stored_bytes as f64) / 2.0;
+            let gb_months = (avg_bytes / 1_000_000_000.0) * (elapsed_secs / (30.0 * 86_400.0));
+            let delta_usd = (gb_months * storage_per_gb_month_usd).max(0.0);
+            entry.storage_spend_usd += delta_usd;
+            entry.spend_usd += delta_usd;
+        }
+        entry.stored_bytes = stored_bytes;
+        entry.last_storage_sample_ms = now_ms;
+        let out = entry.clone();
+        guard.flush();
+        out
+    }
+
     pub fn usage(&self, route_id: &str) -> RouteUsage {
         let guard = self.inner.read().expect("spend ledger lock");
         if guard.month_key != current_month_key() {
@@ -265,5 +306,28 @@ mod tests {
         assert_eq!(r2.egress_per_gb_usd, Some(0.0));
         let aws = default_pricing_for_endpoint("https://s3.us-east-1.amazonaws.com");
         assert_eq!(aws.egress_per_gb_usd, Some(0.09));
+    }
+
+    #[test]
+    fn accrues_storage_gb_month_spend_across_samples() {
+        let ledger = SpendLedger::new();
+        let t0 = 1_700_000_000_000u64;
+        let fifteen_days_ms = 15 * 86_400 * 1000;
+        let hundred_gb = 100_000_000_000u64;
+
+        // First sample establishes baseline without retroactive spend
+        let u0 = ledger.record_storage_sample("r2_backups", hundred_gb, 0.015, t0);
+        assert_eq!(u0.stored_bytes, hundred_gb);
+        assert!((u0.storage_spend_usd - 0.0).abs() < 1e-9);
+
+        // 15 days later at 100 GB and $0.015/GB-month => 100 * 0.5 * 0.015 = $0.75
+        let u1 = ledger.record_storage_sample(
+            "r2_backups",
+            hundred_gb,
+            0.015,
+            t0 + fifteen_days_ms,
+        );
+        assert!((u1.storage_spend_usd - 0.75).abs() < 1e-6);
+        assert!((u1.spend_usd - 0.75).abs() < 1e-6);
     }
 }

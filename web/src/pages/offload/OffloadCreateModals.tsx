@@ -1,8 +1,12 @@
-import { For, signal } from "@epoch32/visage";
+import { effect, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import { api, type OffloadProvider } from "../../api";
 import { Modal } from "../../components/Modal";
 import { offloads, refreshCore } from "../../store";
+
+function normalizeId(raw: string): string {
+  return raw.trim().toLowerCase().replace(/\s+/g, "-");
+}
 
 const PROVIDER_PRESETS = [
   {
@@ -36,9 +40,11 @@ const PROVIDER_PRESETS = [
 ];
 
 export function AddProviderModal({
-  open
+  open,
+  editing
 }: {
   open: ReturnType<typeof signal<boolean>>;
+  editing: ReturnType<typeof signal<OffloadProvider | null>>;
 }) {
   const preset = signal("r2");
   const id = signal("");
@@ -49,6 +55,27 @@ export function AddProviderModal({
   const secret = signal("");
   const busy = signal(false);
 
+  effect(() => {
+    if (!open()) return;
+    const target = editing();
+    if (target) {
+      id.set(target.id);
+      endpoint.set(target.target || "");
+      region.set(target.region || "auto");
+      pathStyle.set(target.force_path_style ?? true);
+      access.set("");
+      secret.set("");
+    } else {
+      preset.set("r2");
+      id.set("");
+      endpoint.set("https://<account-id>.r2.cloudflarestorage.com");
+      region.set("auto");
+      pathStyle.set(true);
+      access.set("");
+      secret.set("");
+    }
+  });
+
   function selectPreset(pid: string) {
     preset.set(pid);
     const p = PROVIDER_PRESETS.find((x) => x.id === pid);
@@ -56,13 +83,14 @@ export function AddProviderModal({
       endpoint.set(p.endpoint);
       region.set(p.region);
       pathStyle.set(p.pathStyle);
-      if (!id()) id.set(`${p.id}_primary`);
+      if (!editing() && !id()) id.set(`${p.id}_primary`);
     }
   }
 
   async function handleSubmit(e: Event) {
     e.preventDefault();
-    const provId = id().trim();
+    const isEdit = editing() !== null;
+    const provId = isEdit ? editing()!.id : normalizeId(id());
     if (!provId) {
       toast.error("Provider ID is required");
       return;
@@ -78,56 +106,95 @@ export function AddProviderModal({
         force_path_style: pathStyle()
       });
       open.set(false);
+      editing.set(null);
       id.set("");
       access.set("");
       secret.set("");
       await refreshCore();
-      toast.success(`Added provider '${res.id}' (credentials sealed in Vault)`);
+      toast.success(
+        isEdit
+          ? `Updated provider '${res.id}'`
+          : `Added provider '${res.id}' (credentials sealed in Vault)`
+      );
     } catch (err: any) {
-      toast.error(err?.message || "Failed to add provider");
+      toast.error(err?.message || (isEdit ? "Failed to update provider" : "Failed to add provider"));
     } finally {
       busy.set(false);
     }
   }
 
   return (
-    <Modal open={open} onOpenChange={(v) => open.set(v)}>
+    <Modal
+      open={open}
+      onOpenChange={(v) => {
+        open.set(v);
+        if (!v) editing.set(null);
+      }}
+    >
       {() => (
         <form class="dialog-form" onSubmit={(e: Event) => void handleSubmit(e)}>
           <div class="dialog-head">
             <div>
-              <h2 class="panel-title">Add Cloud Provider</h2>
+              <h2 class="panel-title">
+                {() => (editing() ? `Edit Provider · ${editing()!.id}` : "Add Cloud Provider")}
+              </h2>
               <p class="panel-sub">
-                Credentials are encrypted with AES-256-GCM inside Nexus Vault and never exposed to
-                workloads.
+                {() =>
+                  editing()
+                    ? "Update endpoint, region, or path-style mode. Leave keys blank to keep existing Vault credentials."
+                    : "Credentials are encrypted with AES-256-GCM inside Nexus Vault and never exposed to workloads."
+                }
               </p>
             </div>
-            <button type="button" class="btn btn-ghost btn-sm" onClick={() => open.set(false)}>
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              onClick={() => {
+                open.set(false);
+                editing.set(null);
+              }}
+            >
               ✕
             </button>
           </div>
 
-          <div class="pills">
-            {PROVIDER_PRESETS.map((p) => (
-              <button
-                type="button"
-                class={() => (preset() === p.id ? "pill active" : "pill")}
-                onClick={() => selectPreset(p.id)}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
+          <Show when={() => !editing()}>
+            {() => (
+              <div class="pills">
+                {PROVIDER_PRESETS.map((p) => (
+                  <button
+                    type="button"
+                    class={() => (preset() === p.id ? "pill active" : "pill")}
+                    onClick={() => selectPreset(p.id)}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </Show>
 
           <div class="field-row">
             <div class="field">
               <label class="field-label">Provider ID</label>
               <input
                 class="input mono"
-                placeholder="r2_primary"
+                placeholder="r2-backups"
+                disabled={() => editing() !== null}
                 value={id}
                 onInput={(e: Event) => id.set((e.target as HTMLInputElement).value)}
               />
+              <Show
+                when={() =>
+                  !editing() && Boolean(id().trim()) && normalizeId(id()) !== id().trim()
+                }
+              >
+                {() => (
+                  <span class="panel-sub mono">
+                    {() => `Saved as: ${normalizeId(id())}`}
+                  </span>
+                )}
+              </Show>
             </div>
             <div class="field">
               <label class="field-label">Region</label>
@@ -141,7 +208,7 @@ export function AddProviderModal({
           </div>
 
           <div class="field">
-            <label class="field-label">S3-Compatible Endpoint URL</label>
+            <label class="field-label">S3-Compatible Endpoint URL (base URL, without bucket name)</label>
             <input
               class="input mono"
               value={endpoint}
@@ -151,20 +218,24 @@ export function AddProviderModal({
 
           <div class="field-row">
             <div class="field">
-              <label class="field-label">Access Key ID</label>
+              <label class="field-label">
+                {() => (editing() ? "New Access Key ID (optional)" : "Access Key ID")}
+              </label>
               <input
                 class="input mono"
-                placeholder="AKIA…"
+                placeholder={editing() ? "Leave blank to keep existing" : "AKIA…"}
                 value={access}
                 onInput={(e: Event) => access.set((e.target as HTMLInputElement).value)}
               />
             </div>
             <div class="field">
-              <label class="field-label">Secret Access Key</label>
+              <label class="field-label">
+                {() => (editing() ? "New Secret Access Key (optional)" : "Secret Access Key")}
+              </label>
               <input
                 class="input mono"
                 type="password"
-                placeholder="••••••••"
+                placeholder={editing() ? "Leave blank to keep existing" : "••••••••"}
                 value={secret}
                 onInput={(e: Event) => secret.set((e.target as HTMLInputElement).value)}
               />
@@ -183,11 +254,24 @@ export function AddProviderModal({
           </label>
 
           <div class="dialog-foot">
-            <button type="button" class="btn" onClick={() => open.set(false)}>
+            <button
+              type="button"
+              class="btn"
+              onClick={() => {
+                open.set(false);
+                editing.set(null);
+              }}
+            >
               Cancel
             </button>
             <button type="submit" class="btn btn-primary" disabled={busy}>
-              {() => (busy() ? "Sealing…" : "Save & Seal in Vault")}
+              {() =>
+                busy()
+                  ? "Saving…"
+                  : editing()
+                    ? "Save Changes"
+                    : "Save & Seal in Vault"
+              }
             </button>
           </div>
         </form>
@@ -214,7 +298,7 @@ export function AddOffloadRouteModal({
 
   async function handleSubmit(e: Event) {
     e.preventDefault();
-    const routeId = id().trim();
+    const routeId = normalizeId(id());
     const providerId = provider().trim() || offloads().providers[0]?.id || "";
     if (!routeId || !providerId) {
       toast.error("Route ID and an existing provider are required");
@@ -267,10 +351,17 @@ export function AddOffloadRouteModal({
               <label class="field-label">Route ID</label>
               <input
                 class="input mono"
-                placeholder="media_archive"
+                placeholder="media-archive"
                 value={id}
                 onInput={(e: Event) => id.set((e.target as HTMLInputElement).value)}
               />
+              <Show when={() => Boolean(id().trim()) && normalizeId(id()) !== id().trim()}>
+                {() => (
+                  <span class="panel-sub mono">
+                    {() => `Saved as: ${normalizeId(id())}`}
+                  </span>
+                )}
+              </Show>
             </div>
             <div class="field">
               <label class="field-label">Engine</label>

@@ -8,11 +8,13 @@ mod installer;
 pub(crate) mod progress;
 mod routes;
 mod sso;
+pub(crate) mod storage_meter;
 mod tasks;
 
 pub use backups::BackupManager;
 pub use backups::engine::spawn_backup_scheduler;
 pub use console::{ConsoleEvent, ConsoleManager, ConsoleSessionInfo, CreateConsoleRequest};
+pub use storage_meter::{sample_route_storage, spawn_storage_meter, storage_rate_for_route};
 pub use firewall::{FirewallManager, FirewallRule, PortForwardRule};
 pub use host::{
     HostInterfaceInfo, HostServiceInfo, HostSnapshot, StoragePoolInfo, probe_host_interfaces,

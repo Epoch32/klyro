@@ -241,6 +241,16 @@ pub(crate) async fn http_list_offload_objects(
         .list_bucket_entries(&bucket, &q.prefix)
         .await
         .map_err(|(st, _, msg)| api_err(st, msg))?;
+    if q.prefix.trim().is_empty() {
+        let total_bytes: u64 = objects.iter().map(|o| o.size).sum();
+        let rate = crate::system::storage_rate_for_route(&svc, &id);
+        svc.router.ledger().record_storage_sample(
+            &id,
+            total_bytes,
+            rate,
+            crate::system::now_unix_ms(),
+        );
+    }
     let stats = svc.s3_state.cache.stats();
     Ok(Json(serde_json::json!({
         "route_id": id,

@@ -96,6 +96,8 @@ export interface OffloadProvider {
   id: string;
   kind: string;
   target: string;
+  region?: string | null;
+  force_path_style?: boolean | null;
   health?: ProviderHealthInfo;
 }
 
@@ -107,6 +109,9 @@ export interface OffloadRouteInfo {
   client_encryption?: boolean | null;
   mode: string;
   monthly_spend_usd: number;
+  storage_spend_usd?: number;
+  projected_monthly_storage_usd?: number;
+  stored_bytes?: number;
   monthly_budget_usd: number | null;
   monthly_egress_gb: number;
   max_egress_gb_month: number | null;

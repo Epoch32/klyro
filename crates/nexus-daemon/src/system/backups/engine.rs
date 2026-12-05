@@ -348,6 +348,7 @@ async fn run_backup_task(
             );
         }
     }
+    let _ = crate::system::sample_route_storage(svc, route_id).await;
 
     Ok(rec)
 }

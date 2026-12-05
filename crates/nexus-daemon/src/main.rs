@@ -69,8 +69,9 @@ async fn main() -> Result<()> {
     let (svc, pki) = init_control_service(&cfg).await?;
     let raft_rpc_svc = svc.raft.rpc_server();
 
-    // Start automated encrypted workload backup scheduler
+    // Start automated encrypted workload backup scheduler & hourly S3 storage spend meter
     nexus_daemon::system::spawn_backup_scheduler(svc.clone());
+    nexus_daemon::system::spawn_storage_meter(svc.clone());
 
     // 1. REST status/health API
     let http_router = build_http_router(svc.clone());
