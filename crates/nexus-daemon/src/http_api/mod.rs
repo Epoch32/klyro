@@ -141,6 +141,7 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/networks/dns/config", put(http_update_dns_config))
         .route("/v1/networks/dns/reload", post(http_reload_dns))
         .route("/v1/routes", get(http_list_routes).post(http_upsert_route))
+        .route("/v1/routes/config", put(http_update_routes_config))
         .route("/v1/routes/reload", post(http_reload_routes))
         .route("/v1/routes/{hostname}", put(http_update_route).delete(http_delete_route))
         .route("/v1/storage", get(http_storage))

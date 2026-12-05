@@ -50,23 +50,35 @@ pub struct CaddyRoutesStatus {
     pub caddy_active: bool,
     pub authelia_active: bool,
     pub base_domain: Option<String>,
+    pub custom_base_domain: Option<String>,
+    pub nexus_domain: Option<String>,
     pub cookie_domain: Option<String>,
+    pub cookie_domains: Vec<String>,
     pub routes_file: String,
     pub last_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct RoutesConfig {
+    #[serde(default)]
+    default_base_domain: Option<String>,
 }
 
 #[derive(Clone)]
 pub struct PublishedRoutesManager {
     store_path: PathBuf,
+    config_path: PathBuf,
     caddy_routes_path: PathBuf,
     caddyfile_path: PathBuf,
     routes: Arc<RwLock<BTreeMap<String, PublishedRoute>>>,
+    config: Arc<RwLock<RoutesConfig>>,
     last_error: Arc<RwLock<Option<String>>>,
 }
 
 impl PublishedRoutesManager {
     pub fn new(data_dir: &Path) -> Self {
         let store_path = data_dir.join("routes.json");
+        let config_path = data_dir.join("routes-config.json");
         let is_root = unsafe { libc::geteuid() == 0 };
         let caddy_routes_path = if is_root {
             PathBuf::from(CADDY_ROUTES_FILE)
@@ -77,14 +89,40 @@ impl PublishedRoutesManager {
             .ok()
             .and_then(|s| serde_json::from_str::<BTreeMap<String, PublishedRoute>>(&s).ok())
             .unwrap_or_default();
+        let cfg = fs::read_to_string(&config_path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<RoutesConfig>(&s).ok())
+            .unwrap_or_default();
 
         Self {
             store_path,
+            config_path,
             caddy_routes_path,
             caddyfile_path: PathBuf::from(CADDYFILE_PATH),
             routes: Arc::new(RwLock::new(loaded)),
+            config: Arc::new(RwLock::new(cfg)),
             last_error: Arc::new(RwLock::new(None)),
         }
+    }
+
+    /// Sets or clears the custom default base domain used to suggest workload route hostnames.
+    pub fn set_default_base_domain(&self, raw: Option<String>) -> Result<Option<String>, String> {
+        let cleaned = match raw {
+            Some(s) if !s.trim().is_empty() => Some(validate_hostname(&s)?),
+            _ => None,
+        };
+        let next = RoutesConfig {
+            default_base_domain: cleaned.clone(),
+        };
+        if let Some(parent) = self.config_path.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let body = serde_json::to_string_pretty(&next).map_err(|e| e.to_string())?;
+        let tmp = self.config_path.with_extension("json.part");
+        fs::write(&tmp, body).map_err(|e| e.to_string())?;
+        fs::rename(&tmp, &self.config_path).map_err(|e| e.to_string())?;
+        *self.config.write().expect("routes config lock") = next;
+        Ok(cleaned)
     }
 
     pub fn list(&self) -> Vec<PublishedRoute> {
@@ -309,7 +347,15 @@ impl PublishedRoutesManager {
         let caddy_installed = binary_exists("caddy");
         let caddy_active = systemd_active("caddy").as_deref() == Some("active");
         let authelia_active = systemd_active("authelia").as_deref() == Some("active");
-        let (base_domain, cookie_domain) = detect_host_domains();
+        let (detected_base, nexus_domain, cookie_domains) = detect_host_domains();
+        let custom_base_domain = self
+            .config
+            .read()
+            .expect("routes config lock")
+            .default_base_domain
+            .clone();
+        let base_domain = custom_base_domain.clone().or(detected_base);
+        let cookie_domain = cookie_domains.first().cloned();
         let last_error = self.last_error.read().expect("routes error lock").clone();
 
         CaddyRoutesStatus {
@@ -317,7 +363,10 @@ impl PublishedRoutesManager {
             caddy_active,
             authelia_active,
             base_domain,
+            custom_base_domain,
+            nexus_domain,
             cookie_domain,
+            cookie_domains,
             routes_file: self.caddy_routes_path.display().to_string(),
             last_error,
         }
@@ -328,10 +377,11 @@ impl PublishedRoutesManager {
     }
 }
 
-/// Reads the appliance's base domain from `/etc/nexus/oidc.env` or `/etc/caddy/Caddyfile`,
-/// and the active Authelia session cookie domain from `/etc/authelia/configuration.yml`.
-fn detect_host_domains() -> (Option<String>, Option<String>) {
+/// Reads the appliance's base domain from `/etc/nexus/oidc.env` and all active
+/// Authelia `session.cookies[].domain` entries from `/etc/authelia/configuration.yml`.
+fn detect_host_domains() -> (Option<String>, Option<String>, Vec<String>) {
     let mut base_domain: Option<String> = None;
+    let mut nexus_domain: Option<String> = None;
 
     if let Ok(oidc_env) = fs::read_to_string("/etc/nexus/oidc.env") {
         for line in oidc_env.lines() {
@@ -342,16 +392,18 @@ fn detect_host_domains() -> (Option<String>, Option<String>) {
                     .trim_start_matches("http://")
                     .split('/')
                     .next()
-                    .unwrap_or_default();
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
                 if !host.is_empty() {
-                    base_domain = Some(session_cookie_domain(host));
+                    nexus_domain = Some(host.clone());
+                    base_domain = Some(session_cookie_domain(&host));
                     break;
                 }
             }
         }
     }
 
-    let mut cookie_domain: Option<String> = None;
+    let mut cookie_domains: Vec<String> = Vec::new();
     if let Ok(yml) = fs::read_to_string("/etc/authelia/configuration.yml") {
         let mut in_cookies = false;
         for line in yml.lines() {
@@ -360,24 +412,33 @@ fn detect_host_domains() -> (Option<String>, Option<String>) {
                 in_cookies = true;
                 continue;
             }
+            // Stop once we exit the `session:` block back to a top-level YAML key.
+            if in_cookies
+                && !line.starts_with(' ')
+                && !line.starts_with('\t')
+                && !trimmed.is_empty()
+                && !trimmed.starts_with('#')
+            {
+                break;
+            }
             if in_cookies && trimmed.starts_with("- domain:") {
                 let val = trimmed
                     .trim_start_matches("- domain:")
                     .trim()
                     .trim_matches('\'')
-                    .trim_matches('"');
-                if !val.is_empty() {
-                    cookie_domain = Some(val.to_string());
+                    .trim_matches('"')
+                    .to_ascii_lowercase();
+                if !val.is_empty() && !cookie_domains.contains(&val) {
                     if base_domain.is_none() {
-                        base_domain = Some(session_cookie_domain(val));
+                        base_domain = Some(session_cookie_domain(&val));
                     }
-                    break;
+                    cookie_domains.push(val);
                 }
             }
         }
     }
 
-    (base_domain, cookie_domain)
+    (base_domain, nexus_domain, cookie_domains)
 }
 
 pub fn validate_hostname(raw: &str) -> Result<String, String> {

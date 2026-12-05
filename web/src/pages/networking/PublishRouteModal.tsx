@@ -1,8 +1,11 @@
-import { For, Show, type WritableSignal } from "@epoch32/visage";
+import { computed, For, Show, type WritableSignal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
+import { AlertTriangle } from "lucide-react";
 import { api, type WorkloadItem } from "../../api";
+import { CopyChip } from "../../components/CopyChip";
 import { Modal } from "../../components/Modal";
 import { publishedRoutes, refreshRoutes, workloads } from "../../store";
+import { analyzeDomainSetup } from "./domainWarning";
 
 const PORT_PRESETS = [80, 3000, 8080, 8096, 8443, 443];
 
@@ -28,6 +31,10 @@ export function suggestDomainFor(slug: string): string {
 
 export function PublishRouteModal(props: { draft: RouteFormDraft }) {
   const d = props.draft;
+
+  const domainWarning = computed(() =>
+    analyzeDomainSetup(d.hostname(), d.protectSso(), publishedRoutes().status)
+  );
 
   function onSelectWorkload(wid: string) {
     d.selectedWorkload.set(wid);
@@ -118,7 +125,7 @@ export function PublishRouteModal(props: { draft: RouteFormDraft }) {
             <input
               class="input mono"
               disabled={() => Boolean(d.editingHost())}
-              placeholder="app.hzel.org  or  media.local"
+              placeholder="app.hzel.org  or  media.otherdomain.com"
               value={d.hostname}
               onInput={(e: Event) => {
                 const v = (e.target as HTMLInputElement).value;
@@ -191,6 +198,44 @@ export function PublishRouteModal(props: { draft: RouteFormDraft }) {
             />
             <span style="font-weight: 600">Protect with Authelia SSO (`forward_auth`)</span>
           </label>
+
+          {/* Flashing Cross-Domain / External Zone Setup Warning */}
+          <Show when={() => domainWarning() !== null}>
+            {() => {
+              const w = domainWarning()!;
+              return (
+                <div class="warn-banner">
+                  <div class="row" style="gap: 8px; align-items: flex-start; flex-wrap: nowrap">
+                    <AlertTriangle size={15} style="flex-shrink: 0; margin-top: 2px" />
+                    <div>
+                      <div style="font-weight: 700">{w.title}</div>
+                      <div style="opacity: 0.92; margin-top: 2px">{w.summary}</div>
+                    </div>
+                  </div>
+                  <ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px">
+                    {w.steps.map((step) => (
+                      <li>{step}</li>
+                    ))}
+                  </ol>
+                  <Show when={() => Boolean(w.snippet)}>
+                    {() => (
+                      <div style="display: flex; flex-direction: column; gap: 6px; margin-top: 2px">
+                        <div class="row" style="justify-content: space-between">
+                          <span style="font-size: 11.5px; font-weight: 700">
+                            Multi-domain SSO config snippet
+                          </span>
+                          <CopyChip value={w.snippet!} label="Copy snippet" />
+                        </div>
+                        <pre class="code-box mono" style="max-height: 150px; overflow-y: auto">
+                          {w.snippet}
+                        </pre>
+                      </div>
+                    )}
+                  </Show>
+                </div>
+              );
+            }}
+          </Show>
 
           <label class="row" style="gap: 8px; cursor: pointer">
             <input

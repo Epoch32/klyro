@@ -77,7 +77,10 @@ export const publishedRoutes = signal<RoutesResponse>({
     caddy_active: false,
     authelia_active: false,
     base_domain: null,
+    custom_base_domain: null,
+    nexus_domain: null,
     cookie_domain: null,
+    cookie_domains: [],
     routes_file: "/etc/caddy/conf.d/nexus-routes.caddy",
     last_error: null
   }

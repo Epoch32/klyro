@@ -312,6 +312,14 @@ export const api = {
     apiFetch<{ ok: boolean; status: CaddyRoutesStatus }>("/v1/routes/reload", {
       method: "POST"
     }),
+  updateRoutesConfig: (defaultBaseDomain: string) =>
+    apiFetch<{ default_base_domain: string | null; status: CaddyRoutesStatus }>(
+      "/v1/routes/config",
+      {
+        method: "PUT",
+        body: JSON.stringify({ default_base_domain: defaultBaseDomain })
+      }
+    ),
   storage: () => apiFetch<StorageResponse>("/v1/storage"),
   pullImage: (catalogId: string, url = "") =>
     apiFetch<{ task_id: string }>("/v1/images/pull", {

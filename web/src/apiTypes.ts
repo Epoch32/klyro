@@ -297,7 +297,10 @@ export interface CaddyRoutesStatus {
   caddy_active: boolean;
   authelia_active: boolean;
   base_domain: string | null;
+  custom_base_domain: string | null;
+  nexus_domain: string | null;
   cookie_domain: string | null;
+  cookie_domains: string[];
   routes_file: string;
   last_error: string | null;
 }

@@ -216,6 +216,39 @@ pub(crate) async fn http_delete_route(
     })))
 }
 
+#[derive(Deserialize)]
+pub(crate) struct UpdateRoutesConfigBody {
+    #[serde(default)]
+    default_base_domain: Option<String>,
+}
+
+pub(crate) async fn http_update_routes_config(
+    State(svc): State<ControlService>,
+    headers: HeaderMap,
+    Json(body): Json<UpdateRoutesConfigBody>,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    svc.auth.authorize(&headers, Role::Admin)?;
+    let saved = svc
+        .routes
+        .set_default_base_domain(body.default_base_domain)
+        .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
+    svc.tasks.record_instant(
+        "route.config",
+        "Update default workload base domain",
+        saved.as_deref().unwrap_or("auto"),
+        true,
+        match &saved {
+            Some(d) => format!("Default workload base domain set to *.{d}"),
+            None => "Cleared custom base domain (using Nexus domain)".into(),
+        },
+    );
+    svc.tasks.notify_state_changed("networking");
+    Ok(Json(serde_json::json!({
+        "default_base_domain": saved,
+        "status": svc.routes.status(),
+    })))
+}
+
 pub(crate) async fn http_reload_routes(
     State(svc): State<ControlService>,
     headers: HeaderMap,
