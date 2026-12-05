@@ -1,11 +1,17 @@
+pub mod auth;
 pub mod cache;
 pub mod gateway;
 pub mod sigv4;
 pub mod upstream;
 
+pub use auth::verify_incoming_sigv4;
 pub use cache::{CacheStats, CachedObject, DiskLruCache};
-pub use gateway::{BucketConfig, S3GatewayState, build_s3_router};
-pub use sigv4::{HttpS3Backend, S3Credentials, SigV4Request, hmac_sha256, sign_s3_request};
+pub use gateway::{
+    BucketConfig, BucketObjectEntry, GatewayObjectData, S3GatewayState, build_s3_router,
+};
+pub use sigv4::{
+    HttpS3Backend, S3Credentials, S3ProbeResult, SigV4Request, hmac_sha256, sign_s3_request,
+};
 pub use upstream::{MemoryObjectBackend, ObjectBackend, ObjectSummary, StoredObject};
 
 use thiserror::Error;
@@ -108,6 +114,7 @@ mod tests {
                 route_id: "private_bucket".into(),
                 client_encryption: true,
                 write_mode: WriteMode::WriteThrough,
+                local_credentials: None,
             },
         );
 

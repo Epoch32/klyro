@@ -79,7 +79,7 @@ async fn main() -> Result<()> {
         }
     });
 
-    // 2. Live S3 Object Storage Gateway
+    // 2. Live S3 Object Storage Gateway (localhost + SDN nxbr0 10.88.0.1 for guest workloads)
     let s3_router = build_live_s3_router(&svc);
     let s3_addr = args.s3_listen;
     tokio::spawn(async move {
@@ -88,6 +88,21 @@ async fn main() -> Result<()> {
             let _ = axum::serve(listener, s3_router).await;
         }
     });
+    if s3_addr.ip().is_loopback() {
+        let sdn_s3_router = build_live_s3_router(&svc);
+        let sdn_s3_addr = SocketAddr::from(([10, 88, 0, 1], s3_addr.port()));
+        tokio::spawn(async move {
+            // Retry briefly if nxbr0 bridge is brought up asynchronously during boot
+            for _ in 0..6 {
+                if let Ok(listener) = tokio::net::TcpListener::bind(sdn_s3_addr).await {
+                    info!("S3 offload gateway listening on SDN http://{sdn_s3_addr} (s3.offload.nexus)");
+                    let _ = axum::serve(listener, sdn_s3_router).await;
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            }
+        });
+    }
 
     // 3. Live Media HLS Origin & Transcode Plan Server
     let media_router = build_live_media_router(&svc);

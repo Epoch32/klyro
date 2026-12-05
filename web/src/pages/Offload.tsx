@@ -1,105 +1,70 @@
-import { For, Show, signal } from "@epoch32/visage";
+import { computed, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
-import { Modal } from "../components/Modal";
-import { Cloud, Plus, Shield, Trash2 } from "lucide-react";
+import {
+  Cloud,
+  Database,
+  HardDrive,
+  KeyRound,
+  Layers,
+  Plus,
+  RotateCw,
+  Shield,
+  Trash2,
+  Zap
+} from "lucide-react";
 import { api, type OffloadProvider, type OffloadRouteInfo } from "../api";
 import { askConfirm } from "../components/ConfirmDialog";
-import { isAdmin, offloads, refreshCore, totalMonthlyCap, totalMonthlySpend } from "../store";
-
-const PROVIDER_PRESETS = [
-  {
-    id: "r2",
-    label: "Cloudflare R2",
-    endpoint: "https://<account-id>.r2.cloudflarestorage.com",
-    region: "auto"
-  },
-  {
-    id: "b2",
-    label: "Backblaze B2",
-    endpoint: "https://s3.us-west-004.backblazeb2.com",
-    region: "us-west-004"
-  },
-  {
-    id: "aws",
-    label: "AWS S3",
-    endpoint: "https://s3.us-east-1.amazonaws.com",
-    region: "us-east-1"
-  },
-  {
-    id: "minio",
-    label: "MinIO / Self-Hosted",
-    endpoint: "http://10.0.0.50:9000",
-    region: "us-east-1"
-  }
-];
+import { CopyChip } from "../components/CopyChip";
+import {
+  fmtMem,
+  isAdmin,
+  offloads,
+  refreshCore,
+  totalMonthlyCap,
+  totalMonthlySpend
+} from "../store";
+import { BucketBrowserModal } from "./offload/BucketBrowserModal";
+import { AddOffloadRouteModal, AddProviderModal } from "./offload/OffloadCreateModals";
+import { RouteKeysModal } from "./offload/RouteKeysModal";
 
 export function OffloadPage() {
-  // Add Provider modal
   const provOpen = signal(false);
-  const provPreset = signal("r2");
-  const provId = signal("");
-  const provEndpoint = signal("https://<account-id>.r2.cloudflarestorage.com");
-  const provRegion = signal("auto");
-  const provAccess = signal("");
-  const provSecret = signal("");
-
-  // Add Offload Route modal
   const routeOpen = signal(false);
-  const routeId = signal("");
-  const routeEngine = signal("s3");
-  const routeProvider = signal("");
-  const routeBucket = signal("");
-  const routeCache = signal("250GiB");
-  const routeMode = signal("tier");
-  const routeBudget = signal("10");
-  const routeEgress = signal("500");
-  const routeCapAction = signal("fallback_local");
+  const keysRouteId = signal<string | null>(null);
+  const browseRouteId = signal<string | null>(null);
+  const testingProv = signal<string | null>(null);
 
-  const busy = signal(false);
+  const cacheHitRate = computed(() => {
+    const c = offloads().cache;
+    if (!c) return null;
+    const total = c.hits + c.misses;
+    if (total === 0) return null;
+    return Math.round((c.hits / total) * 100);
+  });
 
-  function selectPreset(id: string) {
-    provPreset.set(id);
-    const p = PROVIDER_PRESETS.find((x) => x.id === id);
-    if (p) {
-      provEndpoint.set(p.endpoint);
-      provRegion.set(p.region);
-      if (!provId()) provId.set(`${p.id}_primary`);
-    }
-  }
-
-  async function handleAddProvider(e: Event) {
-    e.preventDefault();
-    const id = provId().trim();
-    if (!id) {
-      toast.error("Provider ID is required");
-      return;
-    }
-    busy.set(true);
+  async function handleTestProvider(id: string) {
+    testingProv.set(id);
     try {
-      const res = await api.createProvider({
-        id,
-        endpoint: provEndpoint().trim(),
-        region: provRegion().trim() || "auto",
-        access_key: provAccess().trim(),
-        secret_key: provSecret().trim()
-      });
-      provOpen.set(false);
-      provId.set("");
-      provAccess.set("");
-      provSecret.set("");
+      const res = await api.testProvider(id);
+      if (res.ok) {
+        toast.success(`${id}: ${res.message}`);
+      } else {
+        toast.error(`${id}: ${res.message}`);
+      }
       await refreshCore();
-      toast.success(`Added provider '${res.id}' (credentials sealed at ${res.vault_uri})`);
     } catch (err: any) {
-      toast.error(err?.message || "Failed to add provider");
+      toast.error(err?.message || `Connectivity test failed for '${id}'`);
+      await refreshCore();
     } finally {
-      busy.set(false);
+      testingProv.set(null);
     }
   }
 
   async function handleDeleteProvider(id: string) {
     const ok = await askConfirm({
       title: `Remove cloud provider '${id}'?`,
-      description: "Any offload routes referencing this provider will stop syncing to cloud storage.",
+      description:
+        "Any offload routes referencing this provider will stop syncing to cloud storage.",
       confirmLabel: "Remove Provider",
       danger: true
     });
@@ -110,39 +75,6 @@ export function OffloadPage() {
       toast.info(`Removed provider '${id}'`);
     } catch (err: any) {
       toast.error(err?.message || `Failed to remove provider '${id}'`);
-    }
-  }
-
-  async function handleAddRoute(e: Event) {
-    e.preventDefault();
-    const id = routeId().trim();
-    const providerId = routeProvider().trim() || offloads().providers[0]?.id || "";
-    if (!id || !providerId) {
-      toast.error("Route ID and an existing provider are required");
-      return;
-    }
-    busy.set(true);
-    try {
-      await api.createOffload({
-        id,
-        engine: routeEngine(),
-        provider_id: providerId,
-        bucket: routeBucket().trim() || id,
-        cache_size: routeCache().trim() || "250GiB",
-        mode: routeMode(),
-        monthly_budget_usd: routeBudget().trim() ? Number(routeBudget()) : null,
-        max_egress_gb_month: routeEgress().trim() ? Number(routeEgress()) : null,
-        on_budget_exceeded: routeCapAction()
-      });
-      routeOpen.set(false);
-      routeId.set("");
-      routeBucket.set("");
-      await refreshCore();
-      toast.success(`Created offload route '${id}'`);
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to create offload route");
-    } finally {
-      busy.set(false);
     }
   }
 
@@ -163,48 +95,105 @@ export function OffloadPage() {
     }
   }
 
+  async function handleResetSpend(id: string) {
+    const ok = await askConfirm({
+      title: `Reset spend counter for '${id}'?`,
+      description: "Resets this route's recorded monthly USD spend and egress counters back to zero.",
+      confirmLabel: "Reset Counters"
+    });
+    if (!ok) return;
+    try {
+      await api.resetOffloadSpend(id);
+      await refreshCore();
+      toast.info(`Reset spend counters for '${id}'`);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to reset counters");
+    }
+  }
+
   return (
     <>
       <header class="page-top">
         <div>
           <h1 class="page-title">Cloud Offload</h1>
           <p class="page-subtitle">
-            Transparent cloud tiering, GPU transcode spillover, and hard monthly spend guardrails.
+            Transparent NVMe-cached S3 gateway on s3.offload.nexus:9000, client-side encryption, and
+            persistent monthly spend guardrails.
           </p>
         </div>
-        <div class="row">
-          <span class="badge badge-accent mono">
+        <Show when={isAdmin}>
+          {() => (
+            <div class="row">
+              <button type="button" class="btn" onClick={() => provOpen.set(true)}>
+                <Plus size={14} />
+                <span>Add Provider</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-primary"
+                onClick={() => routeOpen.set(true)}
+              >
+                <Plus size={14} />
+                <span>New Offload Route</span>
+              </button>
+            </div>
+          )}
+        </Show>
+      </header>
+
+      <section class="stat-strip">
+        <div class="stat-tile">
+          <div class="row" style="justify-content: space-between">
+            <span class="stat-label">Monthly Spend</span>
+            <Cloud size={14} color="#b4a7e8" />
+          </div>
+          <span class="stat-val mono">{() => `$${totalMonthlySpend().toFixed(2)}`}</span>
+          <span class="stat-hint mono">
             {() =>
-              `$${totalMonthlySpend().toFixed(2)} / ${
-                totalMonthlyCap() > 0 ? `$${totalMonthlyCap().toFixed(2)} cap` : "uncapped"
-              }`
+              totalMonthlyCap() > 0
+                ? `Hard cap $${totalMonthlyCap().toFixed(2)}`
+                : offloads().month_key || "Current month"
             }
           </span>
-          <Show when={isAdmin}>
-            {() => (
-              <>
-                <button type="button" class="btn" onClick={() => provOpen.set(true)}>
-                  <Plus size={14} />
-                  <span>Add Provider</span>
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-primary"
-                  onClick={() => {
-                    if (!routeProvider() && offloads().providers[0]) {
-                      routeProvider.set(offloads().providers[0]!.id);
-                    }
-                    routeOpen.set(true);
-                  }}
-                >
-                  <Plus size={14} />
-                  <span>New Offload Route</span>
-                </button>
-              </>
-            )}
-          </Show>
         </div>
-      </header>
+
+        <div class="stat-tile">
+          <div class="row" style="justify-content: space-between">
+            <span class="stat-label">NVMe S3 Cache</span>
+            <HardDrive size={14} color="#9ed1b2" />
+          </div>
+          <span class="stat-val mono">
+            {() => (cacheHitRate() !== null ? `${cacheHitRate()}% hit` : fmtMem(offloads().cache?.used_bytes ?? 0))}
+          </span>
+          <span class="stat-hint mono">
+            {() =>
+              offloads().cache
+                ? `${fmtMem(offloads().cache!.used_bytes)} / ${fmtMem(offloads().cache!.max_bytes)}`
+                : "Local LRU tier"
+            }
+          </span>
+        </div>
+
+        <div class="stat-tile">
+          <div class="row" style="justify-content: space-between">
+            <span class="stat-label">Active Routes</span>
+            <Layers size={14} color="#e8c49e" />
+          </div>
+          <span class="stat-val mono">{() => offloads().routes.length}</span>
+          <span class="stat-hint mono">
+            <CopyChip value={offloads().s3_gateway_endpoint || "http://s3.offload.nexus:9000"} />
+          </span>
+        </div>
+
+        <div class="stat-tile">
+          <div class="row" style="justify-content: space-between">
+            <span class="stat-label">Cloud Providers</span>
+            <Shield size={14} color="#b4a7e8" />
+          </div>
+          <span class="stat-val mono">{() => offloads().providers.length}</span>
+          <span class="stat-hint">Credentials sealed in Vault</span>
+        </div>
+      </section>
 
       <section class="table-shell">
         <div class="table-bar">
@@ -218,22 +207,23 @@ export function OffloadPage() {
           <thead>
             <tr>
               <th>Route</th>
+              <th>Bucket</th>
               <th>Engine</th>
               <th>Mode</th>
               <th>Requests</th>
               <th>Budget Utilization</th>
               <th>Egress</th>
               <th>Cap Policy</th>
-              <th style="width: 72px" />
+              <th style="width: 170px; text-align: right">Actions</th>
             </tr>
           </thead>
           <tbody>
             <For<OffloadRouteInfo>
               each={() => offloads().routes}
-              by={(r) => r.id}
+              by={(r) => `${r.id}:${r.requests}:${r.monthly_spend_usd}`}
               fallback={
                 <tr>
-                  <td colSpan={8}>
+                  <td colSpan={9}>
                     <div class="empty">
                       No cloud offload routes configured — add a provider first, then create a
                       cost-capped route.
@@ -244,49 +234,87 @@ export function OffloadPage() {
             >
               {(r) => {
                 const cap = r.monthly_budget_usd ?? 0;
-                const pct = cap > 0 ? Math.min(100, Math.round((r.monthly_spend_usd / cap) * 100)) : 0;
+                const pct =
+                  cap > 0 ? Math.min(100, Math.round((r.monthly_spend_usd / cap) * 100)) : 0;
                 const tone = pct >= 90 ? "rose" : pct >= 70 ? "peach" : "accent";
+                const isS3 = r.engine === "s3";
                 return (
                   <tr>
                     <td class="mono" style="font-weight: 700">
                       {r.id}
                     </td>
+                    <td class="mono panel-sub">{r.bucket || "—"}</td>
                     <td>
                       <span class="badge badge-accent">{r.engine}</span>
                     </td>
                     <td class="mono">{r.mode}</td>
                     <td class="mono">{r.requests}</td>
-                    <td style="min-width: 190px">
+                    <td style="min-width: 170px">
                       <div class="meter-label mono">
                         <span>{`$${r.monthly_spend_usd.toFixed(2)}`}</span>
                         <span>{cap > 0 ? `/ $${cap.toFixed(2)}` : "uncapped"}</span>
                       </div>
                       {cap > 0 ? (
                         <div class="meter">
-                          <div class={`meter-fill ${tone}`} style={`width: ${Math.max(pct, r.monthly_spend_usd > 0 ? 4 : 0)}%`} />
+                          <div
+                            class={`meter-fill ${tone}`}
+                            style={`width: ${Math.max(pct, r.monthly_spend_usd > 0 ? 4 : 0)}%`}
+                          />
                         </div>
                       ) : null}
                     </td>
                     <td class="mono">
                       {r.max_egress_gb_month != null
-                        ? `${r.monthly_egress_gb.toFixed(1)} / ${r.max_egress_gb_month} GB`
-                        : `${r.monthly_egress_gb.toFixed(1)} GB`}
+                        ? `${r.monthly_egress_gb.toFixed(2)} / ${r.max_egress_gb_month} GB`
+                        : `${r.monthly_egress_gb.toFixed(2)} GB`}
                     </td>
                     <td class="mono">{r.on_budget_exceeded}</td>
                     <td>
-                      <Show when={isAdmin}>
-                        {() => (
+                      <div class="row" style="justify-content: flex-end; gap: 4px; flex-wrap: nowrap">
+                        {isS3 && isAdmin() ? (
                           <button
                             type="button"
-                            class="btn btn-ghost btn-sm"
-                            style="color: var(--rose)"
-                            title="Delete route"
-                            onClick={() => void handleDeleteRoute(r.id)}
+                            class="btn btn-ghost btn-icon"
+                            title="Local S3 credentials & setup"
+                            onClick={() => keysRouteId.set(r.id)}
                           >
-                            <Trash2 size={14} />
+                            <KeyRound size={14} />
                           </button>
-                        )}
-                      </Show>
+                        ) : null}
+                        {isS3 ? (
+                          <button
+                            type="button"
+                            class="btn btn-ghost btn-icon"
+                            title="Browse bucket objects & NVMe cache"
+                            onClick={() => browseRouteId.set(r.id)}
+                          >
+                            <Database size={14} />
+                          </button>
+                        ) : null}
+                        <Show when={isAdmin}>
+                          {() => (
+                            <>
+                              <button
+                                type="button"
+                                class="btn btn-ghost btn-icon"
+                                title="Reset monthly spend counter"
+                                onClick={() => void handleResetSpend(r.id)}
+                              >
+                                <RotateCw size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                class="btn btn-ghost btn-icon"
+                                style="color: var(--rose)"
+                                title="Delete route"
+                                onClick={() => void handleDeleteRoute(r.id)}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </>
+                          )}
+                        </Show>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -300,7 +328,7 @@ export function OffloadPage() {
         <div class="table-bar">
           <div class="row" style="gap: 8px">
             <Shield size={15} />
-            <span class="panel-title">Cloud Providers (Credentials Sealed in Vault)</span>
+            <span class="panel-title">Cloud Providers</span>
           </div>
           <span class="panel-sub mono">{() => `${offloads().providers.length} provider(s)`}</span>
         </div>
@@ -310,16 +338,19 @@ export function OffloadPage() {
               <th>Provider ID</th>
               <th>Kind</th>
               <th>Endpoint / Target</th>
-              <th style="width: 72px" />
+              <th>Circuit &amp; Latency</th>
+              <th style="width: 140px; text-align: right">Actions</th>
             </tr>
           </thead>
           <tbody>
             <For<OffloadProvider>
               each={() => offloads().providers}
-              by={(p) => p.id}
+              by={(p) =>
+                `${p.id}:${p.health?.healthy}:${p.health?.tested}:${Math.round(p.health?.ema_rtt_ms ?? 0)}`
+              }
               fallback={
                 <tr>
-                  <td colSpan={4}>
+                  <td colSpan={5}>
                     <div class="empty">
                       No cloud providers registered — click <strong>Add Provider</strong> to connect
                       Cloudflare R2, Backblaze B2, AWS S3, or MinIO.
@@ -328,250 +359,74 @@ export function OffloadPage() {
                 </tr>
               }
             >
-              {(p) => (
-                <tr>
-                  <td class="mono" style="font-weight: 700">
-                    {p.id}
-                  </td>
-                  <td>
-                    <span class="badge badge-muted">{p.kind}</span>
-                  </td>
-                  <td class="mono">{p.target}</td>
-                  <td>
-                    <Show when={isAdmin}>
-                      {() => (
-                        <button
-                          type="button"
-                          class="btn btn-ghost btn-sm"
-                          style="color: var(--rose)"
-                          title="Delete provider"
-                          onClick={() => void handleDeleteProvider(p.id)}
-                        >
-                          <Trash2 size={14} />
-                        </button>
+              {(p) => {
+                const h = p.health;
+                return (
+                  <tr>
+                    <td class="mono" style="font-weight: 700">
+                      {p.id}
+                    </td>
+                    <td>
+                      <span class="badge badge-muted">{p.kind}</span>
+                    </td>
+                    <td class="mono">{p.target}</td>
+                    <td>
+                      {h?.circuit_open ? (
+                        <span class="badge badge-rose">
+                          <span class="dot dot-rose" />
+                          <span>Circuit Open</span>
+                        </span>
+                      ) : h?.tested ? (
+                        <span class="badge badge-sage mono">
+                          <span class="dot dot-sage" />
+                          <span>
+                            {h.ema_rtt_ms !== null
+                              ? `Healthy (${Math.round(h.ema_rtt_ms)} ms)`
+                              : "Healthy"}
+                          </span>
+                        </span>
+                      ) : (
+                        <span class="badge badge-muted">Untested</span>
                       )}
-                    </Show>
-                  </td>
-                </tr>
-              )}
+                    </td>
+                    <td>
+                      <Show when={isAdmin}>
+                        {() => (
+                          <div class="row" style="justify-content: flex-end; gap: 6px; flex-wrap: nowrap">
+                            <button
+                              type="button"
+                              class="btn btn-sm"
+                              disabled={() => testingProv() === p.id}
+                              onClick={() => void handleTestProvider(p.id)}
+                            >
+                              <Zap size={12} />
+                              <span>{() => (testingProv() === p.id ? "Testing…" : "Test")}</span>
+                            </button>
+                            <button
+                              type="button"
+                              class="btn btn-ghost btn-icon"
+                              style="color: var(--rose)"
+                              title="Delete provider"
+                              onClick={() => void handleDeleteProvider(p.id)}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        )}
+                      </Show>
+                    </td>
+                  </tr>
+                );
+              }}
             </For>
           </tbody>
         </table>
       </section>
 
-      {/* Add Provider Dialog with Presets */}
-      <Modal open={provOpen} onOpenChange={(v) => provOpen.set(v)}>
-        {() => (
-          <form class="dialog-form" onSubmit={(e: Event) => void handleAddProvider(e)}>
-            <div class="dialog-head">
-              <div>
-                <h2 class="panel-title">Add Cloud Provider</h2>
-                <p class="panel-sub">
-                  Pick a provider preset — access keys are encrypted with AES-256-GCM inside Nexus Vault.
-                </p>
-              </div>
-              <button
-                type="button"
-                class="btn btn-ghost btn-sm"
-                onClick={() => provOpen.set(false)}
-              >
-                ✕
-              </button>
-            </div>
-
-            <div class="pills">
-              {PROVIDER_PRESETS.map((p) => (
-                <button
-                  type="button"
-                  class={() => (provPreset() === p.id ? "pill active" : "pill")}
-                  onClick={() => selectPreset(p.id)}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-
-            <div class="field-row">
-              <div class="field">
-                <label class="field-label">Provider ID</label>
-                <input
-                  class="input mono"
-                  placeholder="r2_primary"
-                  value={provId}
-                  onInput={(e: Event) => provId.set((e.target as HTMLInputElement).value)}
-                />
-              </div>
-              <div class="field">
-                <label class="field-label">Region</label>
-                <input
-                  class="input mono"
-                  placeholder="auto"
-                  value={provRegion}
-                  onInput={(e: Event) => provRegion.set((e.target as HTMLInputElement).value)}
-                />
-              </div>
-            </div>
-
-            <div class="field">
-              <label class="field-label">S3-Compatible Endpoint URL</label>
-              <input
-                class="input mono"
-                value={provEndpoint}
-                onInput={(e: Event) => provEndpoint.set((e.target as HTMLInputElement).value)}
-              />
-            </div>
-
-            <div class="field-row">
-              <div class="field">
-                <label class="field-label">Access Key ID</label>
-                <input
-                  class="input mono"
-                  placeholder="AKIA…"
-                  value={provAccess}
-                  onInput={(e: Event) => provAccess.set((e.target as HTMLInputElement).value)}
-                />
-              </div>
-              <div class="field">
-                <label class="field-label">Secret Access Key</label>
-                <input
-                  class="input mono"
-                  type="password"
-                  placeholder="••••••••"
-                  value={provSecret}
-                  onInput={(e: Event) => provSecret.set((e.target as HTMLInputElement).value)}
-                />
-              </div>
-            </div>
-
-            <div class="dialog-foot">
-              <button type="button" class="btn" onClick={() => provOpen.set(false)}>
-                Cancel
-              </button>
-              <button type="submit" class="btn btn-primary" disabled={busy}>
-                {() => (busy() ? "Sealing…" : "Save & Seal in Vault")}
-              </button>
-            </div>
-          </form>
-        )}
-      </Modal>
-
-      {/* New Offload Route Dialog */}
-      <Modal open={routeOpen} onOpenChange={(v) => routeOpen.set(v)}>
-        {() => (
-          <form class="dialog-form" onSubmit={(e: Event) => void handleAddRoute(e)}>
-            <div class="dialog-head">
-              <div>
-                <h2 class="panel-title">New Offload Route</h2>
-                <p class="panel-sub">
-                  Bind a transparent S3 or Media offload route with hard monthly cost &amp; egress caps.
-                </p>
-              </div>
-              <button
-                type="button"
-                class="btn btn-ghost btn-sm"
-                onClick={() => routeOpen.set(false)}
-              >
-                ✕
-              </button>
-            </div>
-
-            <div class="field-row">
-              <div class="field">
-                <label class="field-label">Route ID</label>
-                <input
-                  class="input mono"
-                  placeholder="media_archive"
-                  value={routeId}
-                  onInput={(e: Event) => routeId.set((e.target as HTMLInputElement).value)}
-                />
-              </div>
-              <div class="field">
-                <label class="field-label">Engine</label>
-                <select
-                  class="input"
-                  value={routeEngine}
-                  onChange={(e: Event) => routeEngine.set((e.target as HTMLSelectElement).value)}
-                >
-                  <option value="s3">S3 Gateway &amp; Tiering</option>
-                  <option value="media">Media GPU Transcode</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="field-row">
-              <div class="field">
-                <label class="field-label">Provider</label>
-                <select
-                  class="input mono"
-                  value={routeProvider}
-                  onChange={(e: Event) => routeProvider.set((e.target as HTMLSelectElement).value)}
-                >
-                  <For<OffloadProvider> each={() => offloads().providers} by={(p) => p.id}>
-                    {(p) => <option value={p.id}>{`${p.id} (${p.kind})`}</option>}
-                  </For>
-                </select>
-              </div>
-              <div class="field">
-                <label class="field-label">Bucket / Target</label>
-                <input
-                  class="input mono"
-                  placeholder="nexus-cold-archive"
-                  value={routeBucket}
-                  onInput={(e: Event) => routeBucket.set((e.target as HTMLInputElement).value)}
-                />
-              </div>
-            </div>
-
-            <div class="field-row">
-              <div class="field">
-                <label class="field-label">Monthly Cap (USD)</label>
-                <input
-                  class="input mono"
-                  type="number"
-                  min={0}
-                  step="1"
-                  value={routeBudget}
-                  onInput={(e: Event) => routeBudget.set((e.target as HTMLInputElement).value)}
-                />
-              </div>
-              <div class="field">
-                <label class="field-label">Max Egress (GB/mo)</label>
-                <input
-                  class="input mono"
-                  type="number"
-                  min={0}
-                  step="10"
-                  value={routeEgress}
-                  onInput={(e: Event) => routeEgress.set((e.target as HTMLInputElement).value)}
-                />
-              </div>
-              <div class="field">
-                <label class="field-label">On Cap Exceeded</label>
-                <select
-                  class="input"
-                  value={routeCapAction}
-                  onChange={(e: Event) =>
-                    routeCapAction.set((e.target as HTMLSelectElement).value)
-                  }
-                >
-                  <option value="fallback_local">Fallback Local</option>
-                  <option value="reject">Reject (503)</option>
-                  <option value="alert_only">Alert Only</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="dialog-foot">
-              <button type="button" class="btn" onClick={() => routeOpen.set(false)}>
-                Cancel
-              </button>
-              <button type="submit" class="btn btn-primary" disabled={busy}>
-                {() => (busy() ? "Saving…" : "Create Offload Route")}
-              </button>
-            </div>
-          </form>
-        )}
-      </Modal>
+      <AddProviderModal open={provOpen} />
+      <AddOffloadRouteModal open={routeOpen} />
+      <RouteKeysModal routeId={keysRouteId} onClose={() => keysRouteId.set(null)} />
+      <BucketBrowserModal routeId={browseRouteId} onClose={() => browseRouteId.set(null)} />
     </>
   );
 }

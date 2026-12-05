@@ -1932,6 +1932,7 @@ version = "0.1.0"
 dependencies = [
  "nexus-core",
  "nexus-telemetry",
+ "serde",
  "thiserror 2.0.21",
 ]
 
@@ -2003,6 +2004,7 @@ version = "0.1.0"
 dependencies = [
  "nexus-core",
  "serde",
+ "serde_json",
  "tokio",
 ]
 

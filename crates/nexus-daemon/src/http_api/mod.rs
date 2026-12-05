@@ -5,6 +5,7 @@ mod host;
 mod host_manage;
 mod networking;
 mod offload;
+mod offload_ops;
 mod routes;
 mod workload_actions;
 mod workloads;
@@ -16,6 +17,7 @@ use self::host::*;
 use self::host_manage::*;
 use self::networking::*;
 use self::offload::*;
+use self::offload_ops::*;
 use self::routes::*;
 use self::workload_actions::*;
 use self::workloads::*;
@@ -175,8 +177,21 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/images/{name}", delete(http_delete_image))
         .route("/v1/offloads", get(http_offloads).post(http_create_offload))
         .route("/v1/offloads/{id}", delete(http_delete_offload))
+        .route("/v1/offloads/{id}/credentials", get(http_get_offload_credentials))
+        .route("/v1/offloads/{id}/credentials/rotate", post(http_rotate_offload_credentials))
+        .route(
+            "/v1/offloads/{id}/objects",
+            get(http_list_offload_objects).post(http_upload_offload_object),
+        )
+        .route(
+            "/v1/offloads/{id}/objects/{*key}",
+            get(http_download_offload_object).delete(http_delete_offload_object),
+        )
+        .route("/v1/offloads/{id}/cache/clear", post(http_clear_offload_cache))
+        .route("/v1/offloads/{id}/spend/reset", post(http_reset_offload_spend))
         .route("/v1/providers", post(http_create_provider))
         .route("/v1/providers/{id}", delete(http_delete_provider))
+        .route("/v1/providers/{id}/test", post(http_test_provider))
         .route("/v1/cluster/nodes", get(http_cluster_nodes))
         .route("/v1/cluster/join", post(http_join_cluster))
         .route("/v1/cluster/join-token", post(http_join_token))

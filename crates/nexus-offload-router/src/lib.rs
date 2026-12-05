@@ -1,7 +1,7 @@
 pub mod circuit;
 pub mod router;
 
-pub use circuit::HealthTracker;
+pub use circuit::{BackendHealthSnapshot, HealthTracker};
 pub use router::{
     BudgetState, OffloadRouter, PolicyPluginEvaluator, RouteAction, RouteDecision, RouteRequest,
     RouterError,

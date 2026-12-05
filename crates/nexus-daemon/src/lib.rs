@@ -105,7 +105,8 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
 
     let telemetry = TelemetryHandle::spawn(std::time::Duration::from_secs(1), "/");
     let wasm_host = Arc::new(WasmPluginHost::new(PluginLimits::default())?);
-    let router = OffloadRouter::new(telemetry, SpendLedger::new(), HealthTracker::default())
+    let ledger = SpendLedger::open(cfg.data_dir.join("spend-ledger.json"));
+    let router = OffloadRouter::new(telemetry, ledger, HealthTracker::default())
         .with_plugin_host(wasm_host);
     let cache = DiskLruCache::new(cfg.data_dir.join("s3-cache"), 256 * 1024 * 1024)?;
     let s3_state = S3GatewayState::new(

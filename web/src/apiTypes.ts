@@ -84,15 +84,27 @@ export interface WorkloadInspect {
   cloud_init?: CloudInitConfig | null;
 }
 
+export interface ProviderHealthInfo {
+  healthy: boolean;
+  circuit_open: boolean;
+  consecutive_failures: number;
+  ema_rtt_ms: number | null;
+  tested: boolean;
+}
+
 export interface OffloadProvider {
   id: string;
   kind: string;
   target: string;
+  health?: ProviderHealthInfo;
 }
 
 export interface OffloadRouteInfo {
   id: string;
   engine: string;
+  bucket?: string | null;
+  listen_host?: string | null;
+  client_encryption?: boolean | null;
   mode: string;
   monthly_spend_usd: number;
   monthly_budget_usd: number | null;
@@ -102,9 +114,46 @@ export interface OffloadRouteInfo {
   on_budget_exceeded: string;
 }
 
+export interface S3CacheStats {
+  used_bytes: number;
+  max_bytes: number;
+  entries: number;
+  hits: number;
+  misses: number;
+}
+
 export interface OffloadsResponse {
+  month_key?: string;
+  s3_gateway_endpoint?: string;
+  cache?: S3CacheStats;
   providers: OffloadProvider[];
   routes: OffloadRouteInfo[];
+}
+
+export interface ProviderTestResult {
+  ok: boolean;
+  status_code: number;
+  latency_ms: number;
+  buckets_found: string[];
+  message: string;
+}
+
+export interface RouteS3Credentials {
+  route_id: string;
+  endpoint: string;
+  sdn_ip_endpoint: string;
+  bucket: string;
+  region: string;
+  force_path_style: boolean;
+  access_key_id: string;
+  secret_access_key: string;
+}
+
+export interface BucketObjectEntry {
+  key: string;
+  size: number;
+  etag: string;
+  in_cache: boolean;
 }
 
 export interface PendingPackage {

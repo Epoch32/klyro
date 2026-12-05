@@ -159,6 +159,26 @@ impl DiskLruCache {
             .collect()
     }
 
+    pub fn clear_bucket(&self, bucket: &str) -> usize {
+        let prefix = format!("{bucket}/");
+        let mut guard = self.inner.write().expect("cache lock");
+        let keys: Vec<String> = guard
+            .entries
+            .keys()
+            .filter(|k| k.starts_with(&prefix))
+            .cloned()
+            .collect();
+        let removed = keys.len();
+        for k in &keys {
+            if let Some(entry) = guard.entries.remove(k) {
+                guard.used_bytes = guard.used_bytes.saturating_sub(entry.size);
+                let _ = fs::remove_file(&entry.file_path);
+            }
+        }
+        guard.lru.retain(|k| !k.starts_with(&prefix));
+        removed
+    }
+
     pub fn stats(&self) -> CacheStats {
         let g = self.inner.read().expect("cache lock");
         CacheStats {

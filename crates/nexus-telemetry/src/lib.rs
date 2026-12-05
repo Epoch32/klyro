@@ -1,7 +1,7 @@
 pub mod ledger;
 pub mod sampler;
 
-pub use ledger::{RouteUsage, SpendLedger, estimate_cost};
+pub use ledger::{RouteUsage, SpendLedger, default_pricing_for_endpoint, estimate_cost};
 pub use sampler::{HostSampler, TelemetryHandle};
 
 #[cfg(test)]

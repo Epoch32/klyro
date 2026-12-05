@@ -70,6 +70,12 @@ impl ControlService {
         let mut buckets = BTreeMap::new();
         for (route_id, route) in &state.offloads {
             if let OffloadRoute::S3(s3) = route {
+                let key_path = format!("routes/{route_id}/s3_keys");
+                let local_credentials = state
+                    .secrets
+                    .get(&key_path)
+                    .and_then(|sealed| self.vault.unseal(&key_path, sealed).ok())
+                    .and_then(|raw| S3Credentials::parse_vault_bytes(&raw).ok());
                 buckets.insert(
                     s3.bucket.clone(),
                     BucketConfig {
@@ -80,6 +86,7 @@ impl ControlService {
                             .as_ref()
                             .map(|c| c.write_mode)
                             .unwrap_or(WriteMode::WriteBack),
+                        local_credentials,
                     },
                 );
             }

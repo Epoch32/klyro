@@ -21,6 +21,15 @@ impl Default for BackendState {
     }
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct BackendHealthSnapshot {
+    pub healthy: bool,
+    pub circuit_open: bool,
+    pub consecutive_failures: u32,
+    pub ema_rtt_ms: Option<f64>,
+    pub tested: bool,
+}
+
 /// Tracks per-backend circuit-breaker status and EWMA round-trip latency.
 #[derive(Clone)]
 pub struct HealthTracker {
@@ -84,6 +93,29 @@ impl HealthTracker {
         st.consecutive_failures = st.consecutive_failures.saturating_add(1);
         if st.consecutive_failures >= self.failure_threshold {
             st.opened_until = Some(Instant::now() + self.cooldown);
+        }
+    }
+
+    pub fn snapshot(&self, backend_id: &str) -> BackendHealthSnapshot {
+        let guard = self.backends.read().expect("health lock");
+        let Some(st) = guard.get(backend_id) else {
+            return BackendHealthSnapshot {
+                healthy: true,
+                circuit_open: false,
+                consecutive_failures: 0,
+                ema_rtt_ms: None,
+                tested: false,
+            };
+        };
+        let circuit_open = st
+            .opened_until
+            .is_some_and(|until| Instant::now() < until);
+        BackendHealthSnapshot {
+            healthy: !circuit_open,
+            circuit_open,
+            consecutive_failures: st.consecutive_failures,
+            ema_rtt_ms: if st.has_rtt { Some(st.ema_rtt_ms) } else { None },
+            tested: st.has_rtt || st.consecutive_failures > 0,
         }
     }
 }

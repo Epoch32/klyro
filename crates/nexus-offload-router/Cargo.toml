@@ -10,4 +10,5 @@ description = "Telemetry-driven, cost-capped offload routing engine with circuit
 [dependencies]
 nexus-core.workspace = true
 nexus-telemetry.workspace = true
+serde.workspace = true
 thiserror.workspace = true

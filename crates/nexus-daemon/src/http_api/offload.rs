@@ -101,7 +101,7 @@ pub(crate) async fn http_create_provider(
         credentials: VaultUri::parse(format!("vault://{secret_path}"))
             .map_err(|e| api_err(StatusCode::BAD_REQUEST, e.to_string()))?,
         force_path_style: body.force_path_style,
-        pricing: None,
+        pricing: Some(nexus_telemetry::default_pricing_for_endpoint(endpoint)),
     });
 
     let mut st = svc.raft.state();
@@ -250,6 +250,9 @@ pub(crate) async fn http_create_offload(
         })
         .await
         .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if body.engine.trim().eq_ignore_ascii_case("s3") || body.engine.trim().is_empty() {
+        let _ = super::offload_ops::ensure_route_s3_credentials(&svc, id.as_str(), false).await;
+    }
     let _ = svc.sync_live_engines(&svc.raft.state());
     svc.tasks.record_instant(
         "offload.create",
@@ -319,7 +322,13 @@ pub(crate) async fn http_offloads(
                     s.endpoint.clone().unwrap_or_else(|| s.driver.as_str().into()),
                 ),
             };
-            serde_json::json!({ "id": id, "kind": kind, "target": target })
+            let health = svc.router.health().snapshot(&format!("provider.{id}"));
+            serde_json::json!({
+                "id": id,
+                "kind": kind,
+                "target": target,
+                "health": health,
+            })
         })
         .collect();
 
@@ -335,10 +344,21 @@ pub(crate) async fn http_offloads(
                 OffloadRoute::Media(v) => Some(&v.policy),
                 OffloadRoute::HttpEdge(v) => v.policy.as_ref(),
             };
+            let (bucket, listen_host, client_encryption) = match r {
+                OffloadRoute::S3(s) => (
+                    Some(s.bucket.clone()),
+                    Some(s.listen_host.as_str().to_string()),
+                    Some(s.client_encryption),
+                ),
+                _ => (None, None, None),
+            };
             let usage = svc.router.route_usage(id);
             serde_json::json!({
                 "id": id,
                 "engine": engine,
+                "bucket": bucket,
+                "listen_host": listen_host,
+                "client_encryption": client_encryption,
                 "mode": policy.map(|p| format!("{:?}", p.mode).to_lowercase()).unwrap_or_else(|| "pin".into()),
                 "monthly_spend_usd": usage.spend_usd,
                 "monthly_budget_usd": policy.and_then(|p| p.monthly_budget_usd),
@@ -352,7 +372,17 @@ pub(crate) async fn http_offloads(
         })
         .collect();
 
+    let cstats = svc.s3_state.cache.stats();
     Ok(Json(serde_json::json!({
+        "month_key": svc.router.ledger().month_key(),
+        "s3_gateway_endpoint": "http://s3.offload.nexus:9000",
+        "cache": {
+            "used_bytes": cstats.used_bytes,
+            "max_bytes": cstats.max_bytes,
+            "entries": cstats.entries,
+            "hits": cstats.hits,
+            "misses": cstats.misses,
+        },
         "providers": providers,
         "routes": routes,
     })))

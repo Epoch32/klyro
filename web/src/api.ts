@@ -1,6 +1,7 @@
 import type {
   ApiTokenItem,
   AuthMeResponse,
+  BucketObjectEntry,
   CaddyRoutesStatus,
   CloudInitConfig,
   ClusterNode,
@@ -16,8 +17,11 @@ import type {
   NetworksResponse,
   NodeStatus,
   OffloadsResponse,
+  ProviderTestResult,
   PublishedRoute,
+  RouteS3Credentials,
   RoutesResponse,
+  S3CacheStats,
   SnapshotItem,
   StorageResponse,
   SystemdUnitInfo,
@@ -143,6 +147,43 @@ export const api = {
     apiFetch<{ deleted: boolean }>(`/v1/providers/${encodeURIComponent(id)}`, {
       method: "DELETE"
     }),
+  testProvider: (id: string) =>
+    apiFetch<ProviderTestResult>(`/v1/providers/${encodeURIComponent(id)}/test`, {
+      method: "POST"
+    }),
+  getOffloadCredentials: (id: string) =>
+    apiFetch<RouteS3Credentials>(`/v1/offloads/${encodeURIComponent(id)}/credentials`),
+  rotateOffloadCredentials: (id: string) =>
+    apiFetch<RouteS3Credentials>(`/v1/offloads/${encodeURIComponent(id)}/credentials/rotate`, {
+      method: "POST"
+    }),
+  listOffloadObjects: (id: string, prefix = "") =>
+    apiFetch<{ route_id: string; bucket: string; objects: BucketObjectEntry[]; cache: S3CacheStats }>(
+      `/v1/offloads/${encodeURIComponent(id)}/objects${prefix ? `?prefix=${encodeURIComponent(prefix)}` : ""}`
+    ),
+  uploadOffloadObject: (id: string, payload: { key: string; content_type: string; body_text: string }) =>
+    apiFetch<{ ok: boolean; bucket: string; key: string; size: number; etag: string; backend: string }>(
+      `/v1/offloads/${encodeURIComponent(id)}/objects`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload)
+      }
+    ),
+  deleteOffloadObject: (id: string, key: string) =>
+    apiFetch<{ deleted: boolean }>(
+      `/v1/offloads/${encodeURIComponent(id)}/objects/${key.split("/").map(encodeURIComponent).join("/")}`,
+      { method: "DELETE" }
+    ),
+  clearOffloadCache: (id: string) =>
+    apiFetch<{ ok: boolean; cleared: number }>(
+      `/v1/offloads/${encodeURIComponent(id)}/cache/clear`,
+      { method: "POST" }
+    ),
+  resetOffloadSpend: (id: string) =>
+    apiFetch<{ ok: boolean; id: string }>(
+      `/v1/offloads/${encodeURIComponent(id)}/spend/reset`,
+      { method: "POST" }
+    ),
   createOffload: (payload: {
     id: string;
     engine: string;

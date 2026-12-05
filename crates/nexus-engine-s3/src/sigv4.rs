@@ -125,6 +125,15 @@ pub fn sign_s3_request(req: &SigV4Request<'_>, creds: &S3Credentials) -> SigV4He
     }
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct S3ProbeResult {
+    pub ok: bool,
+    pub status_code: u16,
+    pub latency_ms: f64,
+    pub buckets_found: Vec<String>,
+    pub message: String,
+}
+
 /// Real HTTP/HTTPS S3-compatible upstream client speaking AWS SigV4 (Cloudflare R2, B2, S3, MinIO).
 #[derive(Clone)]
 pub struct HttpS3Backend {
@@ -303,6 +312,142 @@ impl HttpS3Backend {
 
         Ok((status, ct, collected, etag))
     }
+
+    /// Probes live connectivity and SigV4 credentials against the upstream S3 endpoint.
+    pub async fn probe_connectivity(&self) -> Result<S3ProbeResult, S3Error> {
+        let t0 = std::time::Instant::now();
+        let base: Uri = self
+            .endpoint
+            .parse()
+            .map_err(|e| S3Error::Upstream(format!("invalid S3 endpoint: {e}")))?;
+        let scheme = base.scheme_str().unwrap_or("https");
+        let base_host = base
+            .host()
+            .ok_or_else(|| S3Error::Upstream("S3 endpoint missing host".into()))?;
+        let port = base
+            .port_u16()
+            .unwrap_or(if scheme == "https" { 443 } else { 80 });
+        let host_hdr = if base.port_u16().is_some() {
+            format!("{base_host}:{port}")
+        } else {
+            base_host.to_string()
+        };
+
+        let amz_date = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+        let sig = sign_s3_request(
+            &SigV4Request {
+                method: "GET",
+                host: &host_hdr,
+                canonical_uri: "/",
+                canonical_query: "",
+                payload: &[],
+                region: &self.region,
+                amz_date: &amz_date,
+            },
+            &self.creds,
+        );
+
+        let req = Request::builder()
+            .method(Method::GET)
+            .uri("/")
+            .header(HOST, &host_hdr)
+            .header("x-amz-date", &sig.amz_date)
+            .header("x-amz-content-sha256", &sig.content_sha256)
+            .header("authorization", &sig.authorization)
+            .body(Full::new(Bytes::new()))
+            .map_err(|e| S3Error::Upstream(e.to_string()))?;
+
+        let timeout = std::time::Duration::from_secs(10);
+        let fut = async {
+            let tcp = TcpStream::connect((base_host, port)).await?;
+            let resp = if scheme == "https" {
+                let server_name = ServerName::try_from(base_host.to_string())
+                    .map_err(|e| S3Error::Upstream(format!("invalid TLS SNI: {e}")))?;
+                let tls_stream = self.tls_connector.connect(server_name, tcp).await?;
+                let (mut sender, conn) = http1::handshake(TokioIo::new(tls_stream))
+                    .await
+                    .map_err(|e| S3Error::Upstream(e.to_string()))?;
+                tokio::spawn(async move {
+                    let _ = conn.await;
+                });
+                sender
+                    .send_request(req)
+                    .await
+                    .map_err(|e| S3Error::Upstream(e.to_string()))?
+            } else {
+                let (mut sender, conn) = http1::handshake(TokioIo::new(tcp))
+                    .await
+                    .map_err(|e| S3Error::Upstream(e.to_string()))?;
+                tokio::spawn(async move {
+                    let _ = conn.await;
+                });
+                sender
+                    .send_request(req)
+                    .await
+                    .map_err(|e| S3Error::Upstream(e.to_string()))?
+            };
+            let status = resp.status();
+            let body = resp
+                .into_body()
+                .collect()
+                .await
+                .map_err(|e| S3Error::Upstream(e.to_string()))?
+                .to_bytes();
+            Ok::<_, S3Error>((status, body))
+        };
+
+        let (status, body) = tokio::time::timeout(timeout, fut)
+            .await
+            .map_err(|_| S3Error::Upstream("connection timed out after 10s".into()))??;
+        let latency_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let xml = String::from_utf8_lossy(&body);
+        let buckets_found = parse_bucket_names_xml(&xml);
+        let ok = status.is_success();
+        let message = if ok {
+            format!(
+                "Connected ({} bucket(s) accessible) in {:.0} ms",
+                buckets_found.len(),
+                latency_ms
+            )
+        } else if status == StatusCode::FORBIDDEN {
+            // Scoped bucket tokens (e.g. R2 bucket-scoped tokens) often return 403 on ListBuckets
+            format!(
+                "Endpoint reachable ({:.0} ms), ListBuckets returned 403 (normal for single-bucket scoped tokens)",
+                latency_ms
+            )
+        } else {
+            format!(
+                "Endpoint returned HTTP {} ({:.0} ms)",
+                status.as_u16(),
+                latency_ms
+            )
+        };
+        Ok(S3ProbeResult {
+            ok: ok || status == StatusCode::FORBIDDEN,
+            status_code: status.as_u16(),
+            latency_ms,
+            buckets_found,
+            message,
+        })
+    }
+}
+
+fn parse_bucket_names_xml(xml: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = xml;
+    while let Some(start) = rest.find("<Bucket>") {
+        let after = &rest[start + 8..];
+        let Some(end) = after.find("</Bucket>") else {
+            break;
+        };
+        if let Some(name) = extract_tag(&after[..end], "Name") {
+            if !name.is_empty() {
+                out.push(name);
+            }
+        }
+        rest = &after[end + 9..];
+    }
+    out
 }
 
 impl ObjectBackend for HttpS3Backend {
