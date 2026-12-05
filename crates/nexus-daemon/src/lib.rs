@@ -118,6 +118,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
     let sdn_gateway = Ipv4Addr::new(10, 88, 0, 1);
     let dns_zone = SplitDnsZone::new(sdn_gateway);
     let dnsmasq = DnsmasqManager::new(&cfg.data_dir, "nxbr0", sdn_gateway, 24);
+    let routes = system::PublishedRoutesManager::new(&cfg.data_dir);
     let sources_path = std::env::var_os("NEXUS_APT_SOURCES")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(DEFAULT_SOURCES_PATH));
@@ -133,6 +134,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
         s3_state,
         dns_zone,
         dnsmasq,
+        routes,
         updater,
         workloads,
         auth,

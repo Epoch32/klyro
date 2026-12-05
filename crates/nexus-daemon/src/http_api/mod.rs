@@ -3,6 +3,7 @@ mod console;
 mod host;
 mod networking;
 mod offload;
+mod routes;
 mod workload_actions;
 mod workloads;
 
@@ -11,6 +12,7 @@ use self::console::*;
 use self::host::*;
 use self::networking::*;
 use self::offload::*;
+use self::routes::*;
 use self::workload_actions::*;
 use self::workloads::*;
 
@@ -138,6 +140,9 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/networks/dns/records/{fqdn}", delete(http_delete_dns_record))
         .route("/v1/networks/dns/config", put(http_update_dns_config))
         .route("/v1/networks/dns/reload", post(http_reload_dns))
+        .route("/v1/routes", get(http_list_routes).post(http_upsert_route))
+        .route("/v1/routes/reload", post(http_reload_routes))
+        .route("/v1/routes/{hostname}", put(http_update_route).delete(http_delete_route))
         .route("/v1/storage", get(http_storage))
         .route("/v1/images/pull", post(http_pull_image))
         .route("/v1/images/{name}", delete(http_delete_image))

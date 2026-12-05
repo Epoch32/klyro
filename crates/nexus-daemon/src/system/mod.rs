@@ -2,6 +2,7 @@ mod console;
 mod host;
 mod images;
 mod installer;
+mod routes;
 mod sso;
 mod tasks;
 
@@ -12,6 +13,7 @@ pub use host::{
 };
 pub use images::{CatalogImage, LocalImageInfo, catalog_templates, scan_local_images, spawn_image_pull};
 pub use installer::spawn_component_install;
+pub use routes::{CaddyRoutesStatus, PublishedRoute, PublishedRoutesManager};
 pub use sso::{configure_sso_files_and_start, control_host_service};
 pub use tasks::{SystemEvent, TaskHub, TaskRecord};
 

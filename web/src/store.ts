@@ -11,6 +11,7 @@ import {
   type NetworksResponse,
   type NodeStatus,
   type OffloadsResponse,
+  type RoutesResponse,
   type SnapshotItem,
   type StorageResponse,
   type TaskRecord,
@@ -66,9 +67,22 @@ export const offloads = signal<OffloadsResponse>({ providers: [], routes: [] });
 export const networks = signal<NetworksResponse>({
   networks: [],
   dns_records: [],
-  offload_gateway: "127.0.0.1",
+  offload_gateway: "10.88.0.1",
   interfaces: []
 });
+export const publishedRoutes = signal<RoutesResponse>({
+  routes: [],
+  status: {
+    caddy_installed: false,
+    caddy_active: false,
+    authelia_active: false,
+    base_domain: null,
+    cookie_domain: null,
+    routes_file: "/etc/caddy/conf.d/nexus-routes.caddy",
+    last_error: null
+  }
+});
+export const publishRouteWorkloadId = signal<string | null>(null);
 export const storage = signal<StorageResponse>({
   pools: [],
   local_images: [],
@@ -205,9 +219,21 @@ export async function refreshHost(): Promise<void> {
   }
 }
 
+export async function refreshRoutes(): Promise<void> {
+  try {
+    publishedRoutes.set(await api.routes());
+  } catch {
+    // non-fatal
+  }
+}
+
 export async function refreshNetworking(): Promise<void> {
   try {
-    networks.set(await api.networks());
+    const [nets, rts] = await Promise.all([api.networks(), api.routes().catch(() => null)]);
+    networks.set(nets);
+    if (rts) {
+      publishedRoutes.set(rts);
+    }
   } catch {
     // non-fatal
   }

@@ -1,17 +1,19 @@
 import { computed, Show, signal } from "@epoch32/visage";
 import { Tabs, toast } from "@epoch32/visage/ui";
-import { Modal } from "../components/Modal";
-import { Globe, Network as NetworkIcon, Plus, Wifi } from "lucide-react";
+import { Globe, Network as NetworkIcon, Plus, ShieldCheck, Wifi } from "lucide-react";
 import { api } from "../api";
-import { isAdmin, networks, refreshNetworking } from "../store";
+import { Modal } from "../components/Modal";
+import { isAdmin, networks, publishedRoutes, refreshNetworking } from "../store";
 import { createUrlTab } from "../utils/urlTab";
 import { InterfacesTab } from "./networking/InterfacesTab";
+import { PublishedRoutesTab } from "./networking/PublishedRoutesTab";
 import { SdnTab } from "./networking/SdnTab";
 import { SplitDnsTab } from "./networking/SplitDnsTab";
 
 export function NetworkingPage() {
   const { tab: activeTab, setTab: setActiveTab } = createUrlTab("sdn", [
     "sdn",
+    "routes",
     "interfaces",
     "dns"
   ]);
@@ -73,8 +75,8 @@ export function NetworkingPage() {
         </Show>
       </header>
 
-      {/* Spacious 3-Tile Network Summary */}
-      <section class="stat-strip" style="grid-template-columns: repeat(3, minmax(0, 1fr))">
+      {/* Spacious 4-Tile Network Summary */}
+      <section class="stat-strip">
         <button
           type="button"
           class="stat-tile"
@@ -87,6 +89,26 @@ export function NetworkingPage() {
           </div>
           <span class="stat-val mono">{() => networks().networks.length}</span>
           <span class="stat-hint mono">{() => `${totalLeases()} active IP lease(s)`}</span>
+        </button>
+
+        <button
+          type="button"
+          class="stat-tile"
+          style="text-align: left; cursor: pointer"
+          onClick={() => setActiveTab("routes")}
+        >
+          <div class="row" style="justify-content: space-between">
+            <span class="stat-label">Published Routes</span>
+            <ShieldCheck size={14} color="#b4a7e8" />
+          </div>
+          <span class="stat-val mono">{() => publishedRoutes().routes.length}</span>
+          <span class="stat-hint mono">
+            {() =>
+              publishedRoutes().status.caddy_active
+                ? "Caddy HTTPS + Authelia SSO"
+                : "Caddy reverse proxy ingress"
+            }
+          </span>
         </button>
 
         <button
@@ -139,6 +161,11 @@ export function NetworkingPage() {
             value: "sdn",
             label: "Virtual Networks (SDN)",
             content: () => <SdnTab />
+          },
+          {
+            value: "routes",
+            label: "Published Routes",
+            content: () => <PublishedRoutesTab />
           },
           {
             value: "interfaces",

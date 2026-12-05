@@ -89,6 +89,21 @@ impl AutheliaBootstrapConfig {
     }
 }
 
+/// Computes the Authelia session cookie domain so sibling subdomains (e.g. `app.example.com`
+/// alongside `nexus.example.com`) share SSO login sessions automatically.
+pub fn session_cookie_domain(domain: &str) -> String {
+    let clean = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    if is_local_domain(&clean) {
+        return clean;
+    }
+    let parts: Vec<&str> = clean.split('.').collect();
+    if parts.len() >= 3 {
+        parts[1..].join(".")
+    } else {
+        clean
+    }
+}
+
 /// Renders `/etc/caddy/Caddyfile` terminating HTTPS for the appliance hostname and
 /// reverse-proxying `/authelia*` to Authelia (`127.0.0.1:9091`) and `/` to `nexusd` (`127.0.0.1:8080`).
 pub fn render_caddyfile(cfg: &AutheliaBootstrapConfig) -> String {
@@ -117,6 +132,8 @@ pub fn render_caddyfile(cfg: &AutheliaBootstrapConfig) -> String {
         }}
     }}
 }}
+
+import /etc/caddy/conf.d/*.caddy
 "#,
         domain = cfg.domain,
         tls = tls_directive,
@@ -220,7 +237,7 @@ identity_providers:
         listen = cfg.listen_addr,
         jwt_secret = cfg.identity_validation_secret,
         session_secret = cfg.session_secret,
-        domain = cfg.domain,
+        domain = session_cookie_domain(&cfg.domain),
         authelia_url = cfg.authelia_public_url.trim_end_matches('/'),
         nexus_url = cfg.nexus_public_url.trim_end_matches('/'),
         storage_key = cfg.storage_encryption_key,

@@ -1,0 +1,308 @@
+export interface AuthUser {
+  sub: string;
+  username: string;
+  email: string;
+  role: "viewer" | "operator" | "admin";
+  groups: string[];
+  auth_method: string;
+}
+
+export interface AuthMeResponse {
+  authenticated: boolean;
+  oidc_configured: boolean;
+  enforce_auth: boolean;
+  user: AuthUser | null;
+}
+
+export interface NodeStatus {
+  node_id: number;
+  raft_role: string;
+  raft_term: number;
+  last_applied_index: number;
+  providers: number;
+  offloads: number;
+  workloads: number;
+  secrets: number;
+  caller: string;
+  role: string;
+}
+
+export interface TelemetryPoint {
+  time: string;
+  cpu: number;
+  ram: number;
+  gpu: number;
+}
+
+export interface TelemetryResponse {
+  cpu_util: number;
+  ram_util: number;
+  disk_util: number;
+  gpu_util: number;
+  gpu_sessions: number;
+}
+
+export interface ClusterNode {
+  node_id: number;
+  addr: string;
+  is_voter: boolean;
+  is_leader: boolean;
+}
+
+export interface WorkloadItem {
+  id: string;
+  kind: string;
+  state: "running" | "stopped" | "failed";
+  pid: number;
+  ip: string;
+  dns_name: string;
+  vcpus: number;
+  memory_bytes: number;
+  command_line: string;
+  log_path: string;
+  message: string;
+}
+
+export interface CloudInitConfig {
+  enabled: boolean;
+  hostname: string;
+  username: string;
+  password: string;
+  ssh_pwauth: boolean;
+  ssh_authorized_keys: string[];
+  packages: string[];
+  runcmd: string[];
+  timezone: string;
+  use_dhcp: boolean;
+  nameservers: string[];
+  custom_user_data: string;
+}
+
+export interface WorkloadInspect {
+  workload: WorkloadItem;
+  config_preview: string;
+  cloud_init?: CloudInitConfig | null;
+}
+
+export interface OffloadProvider {
+  id: string;
+  kind: string;
+  target: string;
+}
+
+export interface OffloadRouteInfo {
+  id: string;
+  engine: string;
+  mode: string;
+  monthly_spend_usd: number;
+  monthly_budget_usd: number | null;
+  monthly_egress_gb: number;
+  max_egress_gb_month: number | null;
+  requests: number;
+  on_budget_exceeded: string;
+}
+
+export interface OffloadsResponse {
+  providers: OffloadProvider[];
+  routes: OffloadRouteInfo[];
+}
+
+export interface PendingPackage {
+  name: string;
+  current_version: string;
+  candidate_version: string;
+  is_nexus_package: boolean;
+  requires_reboot: boolean;
+}
+
+export interface UpdateCheckResponse {
+  channel: string;
+  repo_url: string;
+  snapshot_backend: string;
+  reboot_required: boolean;
+  pending: PendingPackage[];
+}
+
+export interface SnapshotItem {
+  id: string;
+  backend: string;
+  created: string;
+}
+
+export interface ApiTokenItem {
+  id: string;
+  label: string;
+  role: string;
+  created_at: number;
+}
+
+
+export interface HostServiceInfo {
+  name: string;
+  label: string;
+  state: "active" | "inactive" | "available" | "missing" | string;
+  detail: string;
+  installable: boolean;
+}
+
+export interface HostInterfaceInfo {
+  name: string;
+  state: string;
+  mac: string;
+  ipv4: string[];
+  rx_bytes: number;
+  tx_bytes: number;
+  is_bridge: boolean;
+}
+
+export interface StoragePoolInfo {
+  name: string;
+  mountpoint: string;
+  fstype: string;
+  total_bytes: number;
+  used_bytes: number;
+  avail_bytes: number;
+  used_pct: number;
+}
+
+export interface HostSnapshot {
+  hostname: string;
+  os_name: string;
+  kernel: string;
+  arch: string;
+  uptime_secs: number;
+  load_avg: [number, number, number];
+  cpu_model: string;
+  cpu_cores: number;
+  mem_total_bytes: number;
+  mem_used_bytes: number;
+  mem_avail_bytes: number;
+  kvm_available: boolean;
+  services: HostServiceInfo[];
+  interfaces: HostInterfaceInfo[];
+  storage_pools: StoragePoolInfo[];
+}
+
+export interface TaskRecord {
+  id: string;
+  kind: string;
+  title: string;
+  target: string;
+  status: "running" | "succeeded" | "failed" | string;
+  progress_pct?: number | null;
+  started_at_ms: number;
+  finished_at_ms?: number | null;
+  summary: string;
+  lines: string[];
+}
+
+export interface SdnNetworkInfo {
+  name: string;
+  cidr: string;
+  gateway: string;
+  prefix_len: number;
+  capacity: number;
+  allocated_count: number;
+  allocations: { owner: string; ip: string }[];
+  builtin: boolean;
+}
+
+export interface DnsRecordInfo {
+  fqdn: string;
+  ip: string;
+  kind: string;
+  source?: "workload" | "custom" | string;
+}
+
+export interface DnsmasqStatus {
+  installed: boolean;
+  running: boolean;
+  pid: number | null;
+  bridge: string;
+  listen_ip: string;
+  port: number;
+  domain: string;
+  search_domains: string[];
+  upstream_servers: string[];
+  dhcp_enabled: boolean;
+  hosts_path: string;
+  resolv_conf_path: string;
+  last_error: string | null;
+}
+
+export interface NetworksResponse {
+  networks: SdnNetworkInfo[];
+  dns_records: DnsRecordInfo[];
+  offload_gateway: string;
+  dnsmasq?: DnsmasqStatus;
+  interfaces: HostInterfaceInfo[];
+}
+
+export interface LocalImageInfo {
+  name: string;
+  kind: string;
+  size_bytes: number;
+  modified_ms: number;
+  path: string;
+}
+
+export interface CatalogImage {
+  id: string;
+  label: string;
+  kind: "vm" | "lxc" | "oci" | string;
+  description: string;
+  filename: string;
+  download_url: string;
+  approx_size: string;
+  installed: boolean;
+}
+
+export interface StorageResponse {
+  pools: StoragePoolInfo[];
+  local_images: LocalImageInfo[];
+  catalog: CatalogImage[];
+  images_dir: string;
+}
+
+export interface JoinTokenResponse {
+  next_node_id: number;
+  leader_addr: string;
+  token: string;
+  token_id: string;
+  command: string;
+}
+
+export interface ConsoleSessionInfo {
+  id: string;
+  target: string;
+  command: string;
+  created_at_ms: number;
+}
+
+export interface PublishedRoute {
+  hostname: string;
+  workload_id: string | null;
+  upstream_host: string;
+  upstream_port: number;
+  upstream_scheme: "http" | "https" | string;
+  tls_insecure_skip_verify: boolean;
+  protect_sso: boolean;
+  tls_internal: boolean;
+  enabled: boolean;
+  created_at_ms: number;
+}
+
+export interface CaddyRoutesStatus {
+  caddy_installed: boolean;
+  caddy_active: boolean;
+  authelia_active: boolean;
+  base_domain: string | null;
+  cookie_domain: string | null;
+  routes_file: string;
+  last_error: string | null;
+}
+
+export interface RoutesResponse {
+  routes: PublishedRoute[];
+  status: CaddyRoutesStatus;
+}

@@ -123,6 +123,11 @@ async fn main() -> Result<()> {
         } else if let Some(err) = st.last_error {
             warn!("SDN dnsmasq not started: {err}");
         }
+        if !svc_for_dns.routes.list().is_empty()
+            && let Err(e) = svc_for_dns.routes.apply_to_caddy().await
+        {
+            warn!("failed to sync published Caddy routes on startup: {e}");
+        }
     });
 
     let scheme = if cfg.insecure { "http" } else { "https (mTLS)" };

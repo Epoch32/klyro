@@ -144,6 +144,15 @@ export function CommandPalette() {
                         </CommandItem>
                         <CommandItem
                           class="v-cmd-item"
+                          value="Publish HTTPS Service Caddy Authelia SSO"
+                          shortcut="Ingress"
+                          keywords={["proxy", "caddy", "route", "domain", "https", "expose"]}
+                          onSelect={() => go("/networking?tab=routes")}
+                        >
+                          Publish HTTPS Service (Caddy + Authelia SSO)
+                        </CommandItem>
+                        <CommandItem
+                          class="v-cmd-item"
                           value="Manage Internal Split-DNS & DHCP"
                           shortcut="DNS"
                           keywords={["dnsmasq", "hostname", "record", "dhcp"]}

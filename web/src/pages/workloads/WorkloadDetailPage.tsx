@@ -1,8 +1,18 @@
-import { onCleanup, Show, signal } from "@epoch32/visage";
+import { computed, For, onCleanup, Show, signal } from "@epoch32/visage";
 import { Link, useNavigate } from "@epoch32/visage/router";
 import { Tabs, toast } from "@epoch32/visage/ui";
-import { Loader2, Play, RotateCw, Square, Terminal, Trash2 } from "lucide-react";
-import { api, type WorkloadInspect } from "../../api";
+import {
+  ExternalLink,
+  Globe,
+  Loader2,
+  Play,
+  RotateCw,
+  ShieldCheck,
+  Square,
+  Terminal,
+  Trash2
+} from "lucide-react";
+import { api, type PublishedRoute, type WorkloadInspect } from "../../api";
 import {
   buildCloudInitPayload,
   type CloudInitDraft,
@@ -16,6 +26,8 @@ import {
   canOperate,
   fmtMem,
   isAdmin,
+  publishedRoutes,
+  publishRouteWorkloadId,
   refreshCore,
   runWorkloadAction,
   workloadBusy
@@ -143,6 +155,18 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
     } catch (err: any) {
       toast.error(err?.message || `Failed to delete '${id}'`);
     }
+  }
+
+  const workloadRoutes = computed<PublishedRoute[]>(() => {
+    const ip = inspected()?.workload.ip || "";
+    return publishedRoutes().routes.filter(
+      (r) => r.workload_id === id || (Boolean(ip) && r.upstream_host === ip)
+    );
+  });
+
+  function openPublishRoute() {
+    publishRouteWorkloadId.set(id);
+    navigate("/networking?tab=routes");
   }
 
   void loadDetail();
@@ -297,6 +321,58 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
                 <div class="kv-item">
                   <span class="kv-key">Supervisor Launch Plan</span>
                   <span class="kv-val mono">{() => inspected()?.workload.command_line || "—"}</span>
+                </div>
+
+                <div
+                  style="padding-top: 14px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px"
+                >
+                  <div class="panel-header">
+                    <div class="row" style="gap: 8px">
+                      <Globe size={14} color="#b4a7e8" />
+                      <span class="panel-title">Published HTTPS Routes</span>
+                    </div>
+                    <Show when={isAdmin}>
+                      {() => (
+                        <button
+                          type="button"
+                          class="btn btn-sm"
+                          onClick={openPublishRoute}
+                        >
+                          <Globe size={12} />
+                          <span>Publish HTTPS Route</span>
+                        </button>
+                      )}
+                    </Show>
+                  </div>
+                  <Show
+                    when={() => workloadRoutes().length > 0}
+                    fallback={
+                      <span class="panel-sub">
+                        Not exposed externally yet. Publish a Caddy HTTPS subdomain (with optional
+                        Authelia SSO) in one click.
+                      </span>
+                    }
+                  >
+                    {() => (
+                      <div class="row" style="gap: 8px; flex-wrap: wrap">
+                        <For<PublishedRoute> each={workloadRoutes} by={(r) => r.hostname}>
+                          {(r) => (
+                            <a
+                              href={`https://${r.hostname}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              class="badge badge-accent mono"
+                              style="text-decoration: none"
+                            >
+                              {r.protect_sso ? <ShieldCheck size={12} /> : null}
+                              <span>{`https://${r.hostname} → :${r.upstream_port}`}</span>
+                              <ExternalLink size={11} />
+                            </a>
+                          )}
+                        </For>
+                      </div>
+                    )}
+                  </Show>
                 </div>
               </section>
             )

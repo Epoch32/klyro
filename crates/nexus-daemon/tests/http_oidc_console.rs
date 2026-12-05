@@ -313,6 +313,46 @@ async fn host_networking_storage_join_token_and_pty_console_end_to_end() {
         .unwrap();
     assert_eq!(dns_del.status(), StatusCode::OK);
 
+    // 2c. Published HTTPS Route upsert -> list -> toggle -> delete
+    let route_add = app
+        .clone()
+        .oneshot(
+            HttpRequest::post("/v1/routes")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"hostname":"app.example.com","upstream_host":"10.88.0.2","upstream_port":8080,"protect_sso":true}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(route_add.status(), StatusCode::OK);
+    let routes_list = app
+        .clone()
+        .oneshot(HttpRequest::get("/v1/routes").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let routes_json: serde_json::Value =
+        serde_json::from_slice(&routes_list.into_body().collect().await.unwrap().to_bytes())
+            .unwrap();
+    assert!(
+        routes_json["routes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["hostname"] == "app.example.com" && r["protect_sso"] == true)
+    );
+    let route_del = app
+        .clone()
+        .oneshot(
+            HttpRequest::delete("/v1/routes/app.example.com")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(route_del.status(), StatusCode::OK);
+
     // 3. Storage pools & curated catalog
     let st_resp = app
         .clone()

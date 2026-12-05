@@ -1,6 +1,6 @@
 mod grpc;
 
-use crate::system::{ConsoleManager, TaskHub};
+use crate::system::{ConsoleManager, PublishedRoutesManager, TaskHub};
 use crate::workloads::WorkloadSupervisor;
 use nexus_auth::AuthState;
 use nexus_core::manifest::{OffloadRoute, Provider, Workload, WriteMode};
@@ -25,6 +25,7 @@ pub struct ControlService {
     pub s3_state: S3GatewayState,
     pub dns_zone: SplitDnsZone,
     pub dnsmasq: DnsmasqManager,
+    pub routes: PublishedRoutesManager,
     pub updater: UpdateManager,
     pub workloads: WorkloadSupervisor,
     pub auth: AuthState,

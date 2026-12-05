@@ -1,0 +1,405 @@
+import { computed, For, Show, signal } from "@epoch32/visage";
+import { Link } from "@epoch32/visage/router";
+import { toast } from "@epoch32/visage/ui";
+import {
+  Download,
+  ExternalLink,
+  Plus,
+  RotateCw,
+  Shield,
+  ShieldCheck,
+  Trash2
+} from "lucide-react";
+import { api, type PublishedRoute } from "../../api";
+import { askConfirm } from "../../components/ConfirmDialog";
+import { CopyChip } from "../../components/CopyChip";
+import {
+  installHostComponent,
+  isAdmin,
+  publishedRoutes,
+  publishRouteWorkloadId,
+  refreshRoutes,
+  workloads
+} from "../../store";
+import { PublishRouteModal, type RouteFormDraft, suggestDomainFor } from "./PublishRouteModal";
+
+export function PublishedRoutesTab() {
+  const search = signal("");
+  const authFilter = signal<"all" | "sso" | "public">("all");
+  const reloadBusy = signal(false);
+
+  const draft: RouteFormDraft = {
+    open: signal(false),
+    editingHost: signal<string | null>(null),
+    selectedWorkload: signal<string>(""),
+    hostname: signal(""),
+    upstreamHost: signal(""),
+    upstreamPort: signal("8080"),
+    upstreamScheme: signal<"http" | "https">("http"),
+    skipTlsVerify: signal(false),
+    protectSso: signal(true),
+    tlsInternal: signal(false),
+    busy: signal(false)
+  };
+
+  const status = computed(() => publishedRoutes().status);
+
+  function openNewModal(prefillWorkloadId?: string | null) {
+    draft.editingHost.set(null);
+    draft.upstreamPort.set("8080");
+    draft.upstreamScheme.set("http");
+    draft.skipTlsVerify.set(false);
+    draft.protectSso.set(status().authelia_active);
+    if (prefillWorkloadId) {
+      const wk = workloads().find((w) => w.id === prefillWorkloadId);
+      draft.selectedWorkload.set(prefillWorkloadId);
+      draft.upstreamHost.set(wk?.ip || "");
+      const suggested = suggestDomainFor(prefillWorkloadId);
+      draft.hostname.set(suggested);
+      draft.tlsInternal.set(suggested.endsWith(".local"));
+    } else {
+      draft.selectedWorkload.set("");
+      draft.upstreamHost.set("");
+      draft.hostname.set(status().base_domain ? `app.${status().base_domain}` : "app.local");
+      draft.tlsInternal.set(!status().base_domain || status().base_domain!.endsWith(".local"));
+    }
+    draft.open.set(true);
+  }
+
+  function openEditModal(r: PublishedRoute) {
+    draft.editingHost.set(r.hostname);
+    draft.selectedWorkload.set(r.workload_id ?? "");
+    draft.hostname.set(r.hostname);
+    draft.upstreamHost.set(r.upstream_host);
+    draft.upstreamPort.set(String(r.upstream_port));
+    draft.upstreamScheme.set(r.upstream_scheme === "https" ? "https" : "http");
+    draft.skipTlsVerify.set(Boolean(r.tls_insecure_skip_verify));
+    draft.protectSso.set(Boolean(r.protect_sso));
+    draft.tlsInternal.set(Boolean(r.tls_internal));
+    draft.open.set(true);
+  }
+
+  // If navigated here from `/workloads/:id` ("Publish HTTPS Route"), pre-open modal!
+  const pendingWid = publishRouteWorkloadId();
+  if (pendingWid) {
+    publishRouteWorkloadId.set(null);
+    openNewModal(pendingWid);
+  }
+
+  const filtered = computed<PublishedRoute[]>(() => {
+    const f = authFilter();
+    const q = search().trim().toLowerCase();
+    return publishedRoutes().routes.filter((r) => {
+      if (f === "sso" && !r.protect_sso) return false;
+      if (f === "public" && r.protect_sso) return false;
+      if (!q) return true;
+      return (
+        r.hostname.toLowerCase().includes(q) ||
+        r.upstream_host.toLowerCase().includes(q) ||
+        (r.workload_id ?? "").toLowerCase().includes(q)
+      );
+    });
+  });
+
+  async function handleToggle(
+    r: PublishedRoute,
+    patch: { enabled?: boolean; protect_sso?: boolean }
+  ) {
+    try {
+      await api.updateRoute(r.hostname, patch);
+      await refreshRoutes();
+      toast.success(`Updated https://${r.hostname}`);
+    } catch (err: any) {
+      toast.error(err?.message || `Failed to update ${r.hostname}`);
+    }
+  }
+
+  async function handleDelete(r: PublishedRoute) {
+    const ok = await askConfirm({
+      title: `Unpublish https://${r.hostname}?`,
+      description: "Removes this reverse proxy block from Caddy and reloads immediately.",
+      confirmLabel: "Unpublish Route",
+      danger: true
+    });
+    if (!ok) return;
+    try {
+      await api.deleteRoute(r.hostname);
+      await refreshRoutes();
+      toast.info(`Unpublished https://${r.hostname}`);
+    } catch (err: any) {
+      toast.error(err?.message || `Failed to unpublish ${r.hostname}`);
+    }
+  }
+
+  async function handleReload() {
+    reloadBusy.set(true);
+    try {
+      await api.reloadRoutes();
+      await refreshRoutes();
+      toast.success("Validated & reloaded Caddy Published Routes");
+    } catch (err: any) {
+      toast.error(err?.message || "Caddy reload failed");
+    } finally {
+      reloadBusy.set(false);
+    }
+  }
+
+  return (
+    <div style="display: flex; flex-direction: column; gap: 18px">
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <div class="row" style="gap: 10px">
+              <div class="panel-title">Caddy HTTPS Ingress &amp; Authelia SSO</div>
+              <span
+                class={() =>
+                  status().caddy_active
+                    ? "badge badge-sage"
+                    : status().caddy_installed
+                      ? "badge badge-peach"
+                      : "badge badge-muted"
+                }
+              >
+                <span
+                  class={() =>
+                    status().caddy_active
+                      ? "dot dot-sage"
+                      : status().caddy_installed
+                        ? "dot dot-peach"
+                        : "dot dot-dim"
+                  }
+                />
+                <span>
+                  {() =>
+                    status().caddy_active
+                      ? "Caddy active"
+                      : status().caddy_installed
+                        ? "Caddy stopped"
+                        : "Caddy not installed"
+                  }
+                </span>
+              </span>
+              <Show when={() => status().authelia_active}>
+                {() => (
+                  <span class="badge badge-accent">
+                    <ShieldCheck size={12} />
+                    <span>Authelia SSO ready</span>
+                  </span>
+                )}
+              </Show>
+            </div>
+            <div class="panel-sub mono" style="margin-top: 4px">
+              {() =>
+                `Snippet: ${status().routes_file}${
+                  status().base_domain ? ` · Base domain: *.${status().base_domain}` : ""
+                }${status().cookie_domain ? ` · SSO cookie: ${status().cookie_domain}` : ""}`
+              }
+            </div>
+          </div>
+
+          <Show when={isAdmin}>
+            {() => (
+              <div class="row">
+                <Show when={() => !status().caddy_installed}>
+                  {() => (
+                    <button
+                      type="button"
+                      class="btn btn-primary btn-sm"
+                      onClick={() => void installHostComponent("caddy")}
+                    >
+                      <Download size={13} />
+                      <span>Install Caddy</span>
+                    </button>
+                  )}
+                </Show>
+                <Show when={() => status().caddy_installed}>
+                  {() => (
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      disabled={reloadBusy}
+                      onClick={() => void handleReload()}
+                    >
+                      <RotateCw size={13} />
+                      <span>{() => (reloadBusy() ? "Reloading…" : "Reload Caddy")}</span>
+                    </button>
+                  )}
+                </Show>
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm"
+                  onClick={() => openNewModal()}
+                >
+                  <Plus size={13} />
+                  <span>Publish Service</span>
+                </button>
+              </div>
+            )}
+          </Show>
+        </div>
+
+        <Show when={() => Boolean(status().last_error)}>
+          {() => (
+            <div class="panel-sub mono" style="color: var(--rose)">
+              {() => status().last_error ?? ""}
+            </div>
+          )}
+        </Show>
+      </section>
+
+      <section class="table-shell">
+        <div class="table-bar">
+          <input
+            class="input"
+            style="max-width: 300px"
+            placeholder="Filter by hostname, workload, or IP…"
+            value={search}
+            onInput={(e: Event) => search.set((e.target as HTMLInputElement).value)}
+          />
+          <div class="pills">
+            <button
+              type="button"
+              class={() => (authFilter() === "all" ? "pill active" : "pill")}
+              onClick={() => authFilter.set("all")}
+            >
+              All
+            </button>
+            <button
+              type="button"
+              class={() => (authFilter() === "sso" ? "pill active" : "pill")}
+              onClick={() => authFilter.set("sso")}
+            >
+              Authelia SSO
+            </button>
+            <button
+              type="button"
+              class={() => (authFilter() === "public" ? "pill active" : "pill")}
+              onClick={() => authFilter.set("public")}
+            >
+              Public
+            </button>
+          </div>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>Public HTTPS URL</th>
+              <th>Target / Upstream</th>
+              <th>Access Policy</th>
+              <th>State</th>
+              <th style="width: 150px; text-align: right">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <For<PublishedRoute>
+              each={filtered}
+              by={(r) => r.hostname}
+              fallback={
+                <tr>
+                  <td colSpan={5}>
+                    <div class="empty">
+                      No published HTTPS routes yet — click <strong>Publish Service</strong> to
+                      expose any VM, LXC, or LAN service behind Caddy + optional Authelia SSO.
+                    </div>
+                  </td>
+                </tr>
+              }
+            >
+              {(r) => (
+                <tr>
+                  <td>
+                    <div class="row" style="gap: 8px; flex-wrap: nowrap">
+                      <a
+                        href={`https://${r.hostname}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="mono"
+                        style="font-weight: 700; color: var(--text); text-decoration: none; display: inline-flex; align-items: center; gap: 5px"
+                      >
+                        <span>{r.hostname}</span>
+                        <ExternalLink size={12} color="#b4a7e8" />
+                      </a>
+                      <CopyChip value={`https://${r.hostname}`} label="" quiet />
+                    </div>
+                    {r.tls_internal ? (
+                      <div class="panel-sub mono">tls internal (LAN CA)</div>
+                    ) : null}
+                  </td>
+                  <td>
+                    <div class="row" style="gap: 8px">
+                      {r.workload_id ? (
+                        <Link
+                          href={`/workloads/${encodeURIComponent(r.workload_id)}`}
+                          class="badge badge-accent mono"
+                          style="text-decoration: none"
+                        >
+                          {r.workload_id}
+                        </Link>
+                      ) : null}
+                      <span class="mono panel-sub">
+                        {`${r.upstream_scheme}://${r.upstream_host}:${r.upstream_port}`}
+                      </span>
+                    </div>
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      class={r.protect_sso ? "badge badge-accent" : "badge badge-sage"}
+                      style="border: none; cursor: pointer"
+                      title={isAdmin() ? "Click to toggle Authelia SSO protection" : undefined}
+                      disabled={() => !isAdmin()}
+                      onClick={() => void handleToggle(r, { protect_sso: !r.protect_sso })}
+                    >
+                      {r.protect_sso ? <ShieldCheck size={12} /> : <Shield size={12} />}
+                      <span>{r.protect_sso ? "Authelia SSO" : "Public"}</span>
+                    </button>
+                  </td>
+                  <td>
+                    <span class={r.enabled ? "badge badge-sage" : "badge badge-muted"}>
+                      <span class={r.enabled ? "dot dot-sage" : "dot dot-dim"} />
+                      <span>{r.enabled ? "Active" : "Paused"}</span>
+                    </span>
+                  </td>
+                  <td>
+                    <Show when={isAdmin}>
+                      {() => (
+                        <div class="row" style="justify-content: flex-end; gap: 6px; flex-wrap: nowrap">
+                          <button
+                            type="button"
+                            class="btn btn-ghost btn-sm"
+                            onClick={() => void handleToggle(r, { enabled: !r.enabled })}
+                          >
+                            {r.enabled ? "Pause" : "Enable"}
+                          </button>
+                          <button
+                            type="button"
+                            class="btn btn-ghost btn-sm"
+                            onClick={() => openEditModal(r)}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            class="btn btn-ghost btn-icon"
+                            style="color: var(--rose)"
+                            title="Unpublish route"
+                            onClick={() => void handleDelete(r)}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      )}
+                    </Show>
+                  </td>
+                </tr>
+              )}
+            </For>
+          </tbody>
+        </table>
+      </section>
+
+      <PublishRouteModal draft={draft} />
+    </div>
+  );
+}

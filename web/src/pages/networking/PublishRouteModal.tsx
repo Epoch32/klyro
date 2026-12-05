@@ -1,0 +1,233 @@
+import { For, Show, type WritableSignal } from "@epoch32/visage";
+import { toast } from "@epoch32/visage/ui";
+import { api, type WorkloadItem } from "../../api";
+import { Modal } from "../../components/Modal";
+import { publishedRoutes, refreshRoutes, workloads } from "../../store";
+
+const PORT_PRESETS = [80, 3000, 8080, 8096, 8443, 443];
+
+export interface RouteFormDraft {
+  open: WritableSignal<boolean>;
+  editingHost: WritableSignal<string | null>;
+  selectedWorkload: WritableSignal<string>;
+  hostname: WritableSignal<string>;
+  upstreamHost: WritableSignal<string>;
+  upstreamPort: WritableSignal<string>;
+  upstreamScheme: WritableSignal<"http" | "https">;
+  skipTlsVerify: WritableSignal<boolean>;
+  protectSso: WritableSignal<boolean>;
+  tlsInternal: WritableSignal<boolean>;
+  busy: WritableSignal<boolean>;
+}
+
+export function suggestDomainFor(slug: string): string {
+  const base = publishedRoutes().status.base_domain;
+  const clean = slug.replace(/[^a-zA-Z0-9-]/g, "-").toLowerCase();
+  return base ? `${clean}.${base}` : `${clean}.local`;
+}
+
+export function PublishRouteModal(props: { draft: RouteFormDraft }) {
+  const d = props.draft;
+
+  function onSelectWorkload(wid: string) {
+    d.selectedWorkload.set(wid);
+    if (!wid) return;
+    const wk = workloads().find((w) => w.id === wid);
+    if (wk?.ip) d.upstreamHost.set(wk.ip);
+    if (!d.editingHost()) {
+      const suggested = suggestDomainFor(wid);
+      d.hostname.set(suggested);
+      d.tlsInternal.set(suggested.endsWith(".local"));
+    }
+  }
+
+  async function handleSave(e: Event) {
+    e.preventDefault();
+    const host = d.hostname().trim();
+    const target = d.upstreamHost().trim();
+    const port = Number(d.upstreamPort());
+    if (!host || !target || !Number.isFinite(port) || port < 1 || port > 65535) {
+      toast.error("Enter a valid domain, upstream host/IP, and port (1–65535)");
+      return;
+    }
+    d.busy.set(true);
+    try {
+      const res = await api.upsertRoute({
+        hostname: host,
+        workload_id: d.selectedWorkload().trim() || null,
+        upstream_host: target,
+        upstream_port: port,
+        upstream_scheme: d.upstreamScheme(),
+        tls_insecure_skip_verify: d.skipTlsVerify(),
+        protect_sso: d.protectSso(),
+        tls_internal: d.tlsInternal(),
+        enabled: true
+      });
+      d.open.set(false);
+      await refreshRoutes();
+      toast.success(`Published https://${res.route.hostname} and reloaded Caddy`);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to publish route");
+    } finally {
+      d.busy.set(false);
+    }
+  }
+
+  return (
+    <Modal open={d.open} onOpenChange={(v) => d.open.set(v)}>
+      {() => (
+        <form class="dialog-form" onSubmit={(e: Event) => void handleSave(e)}>
+          <div class="dialog-head">
+            <div>
+              <h2 class="panel-title">
+                {() => (d.editingHost() ? `Edit ${d.editingHost()}` : "Publish HTTPS Service")}
+              </h2>
+              <p class="panel-sub">
+                Generates a Caddy HTTPS reverse proxy block and reloads Caddy with zero downtime.
+              </p>
+            </div>
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              onClick={() => d.open.set(false)}
+            >
+              ✕
+            </button>
+          </div>
+
+          <div class="field">
+            <label class="field-label">Target Workload (optional — auto-fills SDN IP)</label>
+            <select
+              class="select"
+              value={d.selectedWorkload}
+              onChange={(e: Event) => onSelectWorkload((e.target as HTMLSelectElement).value)}
+            >
+              <option value="">Custom IP / LAN Host</option>
+              <For<WorkloadItem> each={workloads} by={(w) => w.id}>
+                {(w) => (
+                  <option value={w.id}>
+                    {`${w.id} (${w.ip || "no IP"} · ${w.kind})`}
+                  </option>
+                )}
+              </For>
+            </select>
+          </div>
+
+          <div class="field">
+            <label class="field-label">Public Subdomain / Hostname</label>
+            <input
+              class="input mono"
+              disabled={() => Boolean(d.editingHost())}
+              placeholder="app.hzel.org  or  media.local"
+              value={d.hostname}
+              onInput={(e: Event) => {
+                const v = (e.target as HTMLInputElement).value;
+                d.hostname.set(v);
+                if (v.trim().endsWith(".local") || v.trim().endsWith(".lan")) {
+                  d.tlsInternal.set(true);
+                }
+              }}
+            />
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label class="field-label">Upstream Host / IP</label>
+              <input
+                class="input mono"
+                placeholder="10.88.0.2"
+                value={d.upstreamHost}
+                onInput={(e: Event) => d.upstreamHost.set((e.target as HTMLInputElement).value)}
+              />
+            </div>
+            <div class="field">
+              <label class="field-label">Port</label>
+              <input
+                class="input mono"
+                type="number"
+                min={1}
+                max={65535}
+                value={d.upstreamPort}
+                onInput={(e: Event) => d.upstreamPort.set((e.target as HTMLInputElement).value)}
+              />
+            </div>
+            <div class="field">
+              <label class="field-label">Upstream Protocol</label>
+              <select
+                class="select"
+                value={d.upstreamScheme}
+                onChange={(e: Event) =>
+                  d.upstreamScheme.set(
+                    (e.target as HTMLSelectElement).value === "https" ? "https" : "http"
+                  )
+                }
+              >
+                <option value="http">HTTP</option>
+                <option value="https">HTTPS</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row" style="gap: 6px">
+            <span class="panel-sub">Common ports:</span>
+            {PORT_PRESETS.map((p) => (
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm mono"
+                style="padding: 2px 8px; border: 1px solid var(--border)"
+                onClick={() => d.upstreamPort.set(String(p))}
+              >
+                {String(p)}
+              </button>
+            ))}
+          </div>
+
+          <label class="row" style="gap: 8px; cursor: pointer">
+            <input
+              type="checkbox"
+              class="row-check"
+              checked={d.protectSso}
+              onChange={(e: Event) => d.protectSso.set((e.target as HTMLInputElement).checked)}
+            />
+            <span style="font-weight: 600">Protect with Authelia SSO (`forward_auth`)</span>
+          </label>
+
+          <label class="row" style="gap: 8px; cursor: pointer">
+            <input
+              type="checkbox"
+              class="row-check"
+              checked={d.tlsInternal}
+              onChange={(e: Event) => d.tlsInternal.set((e.target as HTMLInputElement).checked)}
+            />
+            <span class="panel-sub">Use Caddy internal CA (`tls internal`, for `.local` / LAN)</span>
+          </label>
+
+          <Show when={() => d.upstreamScheme() === "https"}>
+            {() => (
+              <label class="row" style="gap: 8px; cursor: pointer">
+                <input
+                  type="checkbox"
+                  class="row-check"
+                  checked={d.skipTlsVerify}
+                  onChange={(e: Event) =>
+                    d.skipTlsVerify.set((e.target as HTMLInputElement).checked)
+                  }
+                />
+                <span class="panel-sub">Skip upstream self-signed TLS verification</span>
+              </label>
+            )}
+          </Show>
+
+          <div class="dialog-foot">
+            <button type="button" class="btn" onClick={() => d.open.set(false)}>
+              Cancel
+            </button>
+            <button type="submit" class="btn btn-primary" disabled={d.busy}>
+              {() => (d.busy() ? "Reloading Caddy…" : "Publish & Reload Caddy")}
+            </button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
