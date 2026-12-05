@@ -1,5 +1,5 @@
-import { For, Show, signal } from "@epoch32/visage";
-import { Server, Terminal as TerminalIcon } from "lucide-react";
+import { computed, For, onCleanup, Show, signal } from "@epoch32/visage";
+import { Maximize2, Minimize2, Server, Terminal as TerminalIcon } from "lucide-react";
 import type { WorkloadItem } from "../api";
 import { WebTerminal } from "../components/WebTerminal";
 import { host, isAdmin, workloads } from "../store";
@@ -7,11 +7,24 @@ import { host, isAdmin, workloads } from "../store";
 export function ConsolePage() {
   const selectedTarget = signal<string>("host");
   const sessionKey = signal<number>(0);
+  const fullscreen = signal<boolean>(false);
+
+  const activeInstances = computed(() => [
+    { key: `${selectedTarget()}#${sessionKey()}`, target: selectedTarget() }
+  ]);
 
   function switchTarget(target: string) {
     selectedTarget.set(target);
     sessionKey.update((k) => k + 1);
   }
+
+  function onKeyDown(e: KeyboardEvent) {
+    if (e.key === "Escape" && fullscreen()) {
+      fullscreen.set(false);
+    }
+  }
+  window.addEventListener("keydown", onKeyDown);
+  onCleanup(() => window.removeEventListener("keydown", onKeyDown));
 
   return (
     <>
@@ -19,7 +32,7 @@ export function ConsolePage() {
         <div>
           <h1 class="page-title">Console</h1>
           <p class="page-subtitle">
-            Interactive POSIX PTY shell on this node or attached directly to running containers.
+            Full-duplex WebSocket terminal attached to this host or any VM/container.
           </p>
         </div>
         <div class="row">
@@ -27,6 +40,14 @@ export function ConsolePage() {
             <Server size={12} />
             <span>{() => host()?.hostname ?? "local host"}</span>
           </span>
+          <button
+            type="button"
+            class="btn btn-sm"
+            onClick={() => fullscreen.update((v) => !v)}
+          >
+            {() => (fullscreen() ? <Minimize2 size={13} /> : <Maximize2 size={13} />)}
+            <span>{() => (fullscreen() ? "Exit Focus" : "Focus Mode")}</span>
+          </button>
         </div>
       </header>
 
@@ -41,7 +62,7 @@ export function ConsolePage() {
             >
               <span class="nav-link-inner">
                 <Server size={14} />
-                <span>{() => host()?.hostname ?? "Host Shell"}</span>
+                <span class="truncate">{() => host()?.hostname ?? "Host Shell"}</span>
               </span>
               <span class="dot dot-sage" />
             </button>
@@ -65,11 +86,9 @@ export function ConsolePage() {
                       >
                         <span class="nav-link-inner">
                           <TerminalIcon size={14} />
-                          <span class="mono">{w.id}</span>
+                          <span class="mono truncate">{w.id}</span>
                         </span>
-                        <span
-                          class={w.state === "running" ? "dot dot-sage" : "dot dot-dim"}
-                        />
+                        <span class={w.state === "running" ? "dot dot-sage" : "dot dot-dim"} />
                       </button>
                     )}
                   </For>
@@ -79,7 +98,27 @@ export function ConsolePage() {
           </div>
         </aside>
 
-        <div style="min-width: 0">
+        <div
+          class={() => (fullscreen() ? "console-fullscreen" : "")}
+          style="min-width: 0"
+        >
+          <Show when={fullscreen}>
+            {() => (
+              <div
+                class="row"
+                style="justify-content: flex-end; padding-bottom: 8px; background: var(--bg)"
+              >
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  onClick={() => fullscreen.set(false)}
+                >
+                  <Minimize2 size={13} />
+                  <span>Exit Focus (Esc)</span>
+                </button>
+              </div>
+            )}
+          </Show>
           <Show
             when={() => isAdmin() || selectedTarget().startsWith("workload:")}
             fallback={
@@ -93,19 +132,19 @@ export function ConsolePage() {
             }
           >
             {() => (
-              <Show when={() => sessionKey() >= 0 && Boolean(selectedTarget())}>
-                {() => (
+              <For<{ key: string; target: string }> each={activeInstances} by={(item) => item.key}>
+                {(item) => (
                   <WebTerminal
-                    target={selectedTarget()}
+                    target={item.target}
                     title={
-                      selectedTarget() === "host"
+                      item.target === "host"
                         ? `Host Shell · ${host()?.hostname ?? "nexus"}`
-                        : `Workload Shell · ${selectedTarget().replace("workload:", "")}`
+                        : `Workload Console · ${item.target.replace("workload:", "")}`
                     }
-                    height="520px"
+                    height="max(460px, calc(100vh - 220px))"
                   />
                 )}
-              </Show>
+              </For>
             )}
           </Show>
         </div>

@@ -1,14 +1,20 @@
 import { computed, Show, signal } from "@epoch32/visage";
-import { Dialog, Tabs, toast } from "@epoch32/visage/ui";
+import { Tabs, toast } from "@epoch32/visage/ui";
+import { Modal } from "../components/Modal";
 import { Globe, Network as NetworkIcon, Plus, Wifi } from "lucide-react";
 import { api } from "../api";
 import { isAdmin, networks, refreshNetworking } from "../store";
+import { createUrlTab } from "../utils/urlTab";
 import { InterfacesTab } from "./networking/InterfacesTab";
 import { SdnTab } from "./networking/SdnTab";
 import { SplitDnsTab } from "./networking/SplitDnsTab";
 
 export function NetworkingPage() {
-  const activeTab = signal("sdn");
+  const { tab: activeTab, setTab: setActiveTab } = createUrlTab("sdn", [
+    "sdn",
+    "interfaces",
+    "dns"
+  ]);
   const createOpen = signal(false);
   const netName = signal("");
   const netCidr = signal("10.89.0.0/24");
@@ -73,7 +79,7 @@ export function NetworkingPage() {
           type="button"
           class="stat-tile"
           style="text-align: left; cursor: pointer"
-          onClick={() => activeTab.set("sdn")}
+          onClick={() => setActiveTab("sdn")}
         >
           <div class="row" style="justify-content: space-between">
             <span class="stat-label">SDN Subnets</span>
@@ -87,7 +93,7 @@ export function NetworkingPage() {
           type="button"
           class="stat-tile"
           style="text-align: left; cursor: pointer"
-          onClick={() => activeTab.set("interfaces")}
+          onClick={() => setActiveTab("interfaces")}
         >
           <div class="row" style="justify-content: space-between">
             <span class="stat-label">Host Interfaces</span>
@@ -103,7 +109,7 @@ export function NetworkingPage() {
           type="button"
           class="stat-tile"
           style="text-align: left; cursor: pointer"
-          onClick={() => activeTab.set("dns")}
+          onClick={() => setActiveTab("dns")}
         >
           <div class="row" style="justify-content: space-between">
             <span class="stat-label">Split-DNS Zone</span>
@@ -124,7 +130,7 @@ export function NetworkingPage() {
       {/* Clean Full-Width Tabs (no cramped side-by-side tables) */}
       <Tabs
         value={activeTab}
-        onValueChange={(v) => activeTab.set(v)}
+        onValueChange={(v) => setActiveTab(v)}
         listClass="v-tabs-list"
         triggerClass="v-tab-trigger"
         contentClass="v-tab-content"
@@ -148,12 +154,7 @@ export function NetworkingPage() {
       />
 
       {/* Create Network Dialog */}
-      <Dialog
-        open={createOpen}
-        onOpenChange={(v) => createOpen.set(v)}
-        overlayClass="v-dialog-overlay"
-        contentClass="v-dialog"
-      >
+      <Modal open={createOpen} onOpenChange={(v) => createOpen.set(v)}>
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void handleCreateNetwork(e)}>
             <div class="dialog-head">
@@ -202,7 +203,7 @@ export function NetworkingPage() {
             </div>
           </form>
         )}
-      </Dialog>
+      </Modal>
     </>
   );
 }

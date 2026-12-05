@@ -1,7 +1,9 @@
 import { For, Show, signal } from "@epoch32/visage";
 import { Tabs, toast } from "@epoch32/visage/ui";
 import { api, type ApiTokenItem } from "../api";
+import { askConfirm } from "../components/ConfirmDialog";
 import { auth, isAdmin, refreshCore, secretPaths, tokens } from "../store";
+import { createUrlTab } from "../utils/urlTab";
 import { ApplianceStackTab } from "./settings/ApplianceStackTab";
 import { UpdatesTab } from "./settings/UpdatesTab";
 
@@ -19,7 +21,14 @@ memory = "512MiB"
 `;
 
 export function SettingsPage() {
-  // Update channel state
+  const { tab: activeTab, setTab: setActiveTab } = createUrlTab("components", [
+    "components",
+    "updates",
+    "vault",
+    "manifests",
+    "tokens",
+    "session"
+  ]);
   // API Tokens state
   const newLabel = signal("");
   const newRole = signal("viewer");
@@ -54,6 +63,13 @@ export function SettingsPage() {
   }
 
   async function handleRevoke(id: string) {
+    const ok = await askConfirm({
+      title: `Revoke API token '${id}'?`,
+      description: "Any CLI or automation using this bearer token will immediately lose access.",
+      confirmLabel: "Revoke Token",
+      danger: true
+    });
+    if (!ok) return;
     try {
       await api.revokeToken(id);
       const list = await api.listTokens();
@@ -85,6 +101,14 @@ export function SettingsPage() {
   }
 
   async function handleDeleteSecret(path: string) {
+    const ok = await askConfirm({
+      title: `Delete secret 'vault://${path}'?`,
+      description:
+        "This permanently removes the encrypted secret from the Raft Vault. Cloud providers referencing it will stop authenticating.",
+      confirmLabel: "Delete Secret",
+      danger: true
+    });
+    if (!ok) return;
     try {
       await api.deleteSecret(path);
       const list = await api.listSecrets();
@@ -127,7 +151,8 @@ export function SettingsPage() {
       </header>
 
       <Tabs
-        defaultValue="components"
+        value={activeTab}
+        onValueChange={(v) => setActiveTab(v)}
         listClass="v-tabs-list"
         triggerClass="v-tab-trigger"
         items={[

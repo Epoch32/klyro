@@ -1,7 +1,7 @@
 import { onCleanup, Show, signal } from "@epoch32/visage";
 import { Link, useNavigate } from "@epoch32/visage/router";
 import { Tabs, toast } from "@epoch32/visage/ui";
-import { Play, RotateCw, Square, Terminal, Trash2 } from "lucide-react";
+import { Loader2, Play, RotateCw, Square, Terminal, Trash2 } from "lucide-react";
 import { api, type WorkloadInspect } from "../../api";
 import {
   buildCloudInitPayload,
@@ -9,14 +9,18 @@ import {
   CloudInitFields,
   hydrateCloudInitDraft
 } from "../../components/CloudInitForm";
+import { askConfirm } from "../../components/ConfirmDialog";
+import { CopyChip } from "../../components/CopyChip";
 import { WebTerminal } from "../../components/WebTerminal";
 import {
   canOperate,
   fmtMem,
   isAdmin,
   refreshCore,
-  runWorkloadAction
+  runWorkloadAction,
+  workloadBusy
 } from "../../store";
+import { createUrlTab } from "../../utils/urlTab";
 
 export function WorkloadDetailPage(props: { params: { id: string } }) {
   const navigate = useNavigate();
@@ -24,7 +28,13 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
   const inspected = signal<WorkloadInspect | null>(null);
   const logs = signal<string>("");
   const liveLogs = signal<boolean>(true);
-  const activeTab = signal("summary");
+  const { tab: activeTab, setTab: setActiveTab } = createUrlTab("summary", [
+    "summary",
+    "console",
+    "logs",
+    "cloud-init",
+    "config"
+  ]);
   const ciBusy = signal(false);
   const ciResetDisk = signal(false);
   const detailCi: CloudInitDraft = {
@@ -79,6 +89,17 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
   }
 
   async function saveCloudInit(restart: boolean) {
+    if (ciResetDisk()) {
+      const ok = await askConfirm({
+        title: `Wipe & rebuild root disk for '${id}'?`,
+        description:
+          "Resetting the VM root disk erases all data inside the guest OS and re-clones from the base image so Cloud-Init runs fresh on next boot.",
+        confirmLabel: "Wipe Disk & Apply",
+        danger: true,
+        requireText: id
+      });
+      if (!ok) return;
+    }
     ciBusy.set(true);
     try {
       const payload = buildCloudInitPayload(detailCi);
@@ -105,6 +126,15 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
   }
 
   async function doDelete() {
+    const ok = await askConfirm({
+      title: `Delete workload '${id}'?`,
+      description:
+        "This stops the workload, removes it from Raft cluster state, and releases its SDN IP lease.",
+      confirmLabel: "Delete Workload",
+      danger: true,
+      requireText: id
+    });
+    if (!ok) return;
     try {
       await api.deleteWorkload(id);
       await refreshCore();
@@ -144,23 +174,52 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
               <button
                 type="button"
                 class="btn btn-primary btn-sm"
+                disabled={() => Boolean(workloadBusy()[id])}
                 onClick={() => void doAction("start")}
               >
-                <Play size={12} />
-                <span>Start</span>
-              </button>
-              <button type="button" class="btn btn-sm" onClick={() => void doAction("restart")}>
-                <RotateCw size={12} />
-                <span>Restart</span>
-              </button>
-              <button type="button" class="btn btn-sm" onClick={() => void doAction("stop")}>
-                <Square size={12} />
-                <span>Stop</span>
+                {() =>
+                  workloadBusy()[id] === "start" ? (
+                    <Loader2 size={12} class="spin" />
+                  ) : (
+                    <Play size={12} />
+                  )
+                }
+                <span>{() => (workloadBusy()[id] === "start" ? "Starting…" : "Start")}</span>
               </button>
               <button
                 type="button"
                 class="btn btn-sm"
-                onClick={() => activeTab.set("console")}
+                disabled={() => Boolean(workloadBusy()[id])}
+                onClick={() => void doAction("restart")}
+              >
+                {() =>
+                  workloadBusy()[id] === "restart" ? (
+                    <Loader2 size={12} class="spin" />
+                  ) : (
+                    <RotateCw size={12} />
+                  )
+                }
+                <span>{() => (workloadBusy()[id] === "restart" ? "Restarting…" : "Restart")}</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm"
+                disabled={() => Boolean(workloadBusy()[id])}
+                onClick={() => void doAction("stop")}
+              >
+                {() =>
+                  workloadBusy()[id] === "stop" ? (
+                    <Loader2 size={12} class="spin" />
+                  ) : (
+                    <Square size={12} />
+                  )
+                }
+                <span>{() => (workloadBusy()[id] === "stop" ? "Stopping…" : "Stop")}</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm"
+                onClick={() => setActiveTab("console")}
               >
                 <Terminal size={12} />
                 <span>Console</span>
@@ -184,7 +243,7 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
 
       <Tabs
         value={activeTab}
-        onValueChange={(v) => activeTab.set(v)}
+        onValueChange={(v) => setActiveTab(v)}
         listClass="v-tabs-list"
         triggerClass="v-tab-trigger"
         contentClass="v-tab-content"
@@ -205,7 +264,12 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
                   </div>
                   <div class="kv-item">
                     <span class="kv-key">SDN IP</span>
-                    <span class="kv-val mono">{() => inspected()?.workload.ip || "—"}</span>
+                    <span class="kv-val mono">
+                      {() => {
+                        const ip = inspected()?.workload.ip;
+                        return ip ? <CopyChip value={ip} /> : "—";
+                      }}
+                    </span>
                   </div>
                   <div class="kv-item">
                     <span class="kv-key">Compute</span>
@@ -222,7 +286,12 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
                   </div>
                   <div class="kv-item">
                     <span class="kv-key">Split-DNS</span>
-                    <span class="kv-val mono">{() => inspected()?.workload.dns_name || "—"}</span>
+                    <span class="kv-val mono">
+                      {() => {
+                        const dns = inspected()?.workload.dns_name;
+                        return dns ? <CopyChip value={dns} /> : "—";
+                      }}
+                    </span>
                   </div>
                 </div>
                 <div class="kv-item">

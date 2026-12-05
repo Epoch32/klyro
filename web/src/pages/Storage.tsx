@@ -1,5 +1,6 @@
 import { computed, For, Show, signal } from "@epoch32/visage";
-import { Dialog, toast } from "@epoch32/visage/ui";
+import { toast } from "@epoch32/visage/ui";
+import { Modal } from "../components/Modal";
 import { Check, Download, HardDrive, Layers, Plus, Trash2 } from "lucide-react";
 import {
   api,
@@ -7,6 +8,7 @@ import {
   type LocalImageInfo,
   type StoragePoolInfo
 } from "../api";
+import { askConfirm } from "../components/ConfirmDialog";
 import {
   canOperate,
   fmtAgo,
@@ -57,6 +59,14 @@ export function StoragePage() {
   }
 
   async function handleDelete(name: string) {
+    const ok = await askConfirm({
+      title: `Delete local image '${name}'?`,
+      description:
+        "Removes this downloaded base image or ISO from disk. Existing VMs use isolated copies and are not affected.",
+      confirmLabel: "Delete Image",
+      danger: true
+    });
+    if (!ok) return;
     try {
       await api.deleteImage(name);
       await refreshStorage();
@@ -302,12 +312,7 @@ export function StoragePage() {
       </section>
 
       {/* Custom URL Pull Dialog */}
-      <Dialog
-        open={customOpen}
-        onOpenChange={(v) => customOpen.set(v)}
-        overlayClass="v-dialog-overlay"
-        contentClass="v-dialog"
-      >
+      <Modal open={customOpen} onOpenChange={(v) => customOpen.set(v)}>
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void handleCustomPull(e)}>
             <div class="dialog-head">
@@ -356,7 +361,7 @@ export function StoragePage() {
             </div>
           </form>
         )}
-      </Dialog>
+      </Modal>
     </>
   );
 }

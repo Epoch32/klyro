@@ -1,14 +1,30 @@
 import { computed, For, Show, signal } from "@epoch32/visage";
 import { useNavigate } from "@epoch32/visage/router";
-import { Dialog, DropdownMenu, toast } from "@epoch32/visage/ui";
-import { Box, FileCode2, MoreHorizontal, Plus } from "lucide-react";
+import { DropdownMenu, toast } from "@epoch32/visage/ui";
+import { Modal } from "../components/Modal";
+import {
+  Box,
+  FileCode2,
+  Loader2,
+  MoreHorizontal,
+  Play,
+  Plus,
+  RotateCw,
+  Square,
+  Terminal
+} from "lucide-react";
 import { api, type WorkloadItem } from "../api";
+import { askConfirm } from "../components/ConfirmDialog";
+import { CopyChip } from "../components/CopyChip";
 import {
   canOperate,
+  createWorkloadTrigger,
   fmtMem,
   isAdmin,
   refreshCore,
   runWorkloadAction,
+  setWorkloadBusy,
+  workloadBusy,
   workloads
 } from "../store";
 import { CreateWorkloadDialog } from "./workloads/CreateWorkloadDialog";
@@ -27,6 +43,16 @@ export function WorkloadsPage() {
   const query = signal("");
   const createOpen = signal(false);
   const submitting = signal(false);
+
+  // Honor ⌘K "Deploy New Workload" trigger on page open
+  if (createWorkloadTrigger()) {
+    createWorkloadTrigger.set(false);
+    createOpen.set(true);
+  }
+
+  // Multi-select state for batch operations
+  const selectedIds = signal<string[]>([]);
+  const batchBusy = signal(false);
 
   // Import Compose modal state
   const composeOpen = signal(false);
@@ -47,6 +73,38 @@ export function WorkloadsPage() {
     });
   });
 
+  const allFilteredSelected = computed(() => {
+    const list = filtered();
+    if (list.length === 0) return false;
+    const sel = new Set(selectedIds());
+    return list.every((w) => sel.has(w.id));
+  });
+
+  function toggleSelect(id: string) {
+    selectedIds.update((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  }
+
+  function toggleSelectAll() {
+    if (allFilteredSelected()) {
+      selectedIds.set([]);
+    } else {
+      selectedIds.set(filtered().map((w) => w.id));
+    }
+  }
+
+  async function runBatch(action: "start" | "stop" | "restart") {
+    const ids = [...selectedIds()];
+    if (ids.length === 0) return;
+    batchBusy.set(true);
+    try {
+      await Promise.all(ids.map((id) => runWorkloadAction(id, action)));
+      selectedIds.set([]);
+    } finally {
+      batchBusy.set(false);
+    }
+  }
 
   async function handleCompose(dryRun: boolean) {
     submitting.set(true);
@@ -69,12 +127,25 @@ export function WorkloadsPage() {
   }
 
   async function handleDelete(id: string) {
+    const ok = await askConfirm({
+      title: `Delete workload '${id}'?`,
+      description:
+        "This stops the workload, removes it from Raft cluster state, and releases its SDN IP lease.",
+      confirmLabel: "Delete Workload",
+      danger: true,
+      requireText: id
+    });
+    if (!ok) return;
+    setWorkloadBusy(id, "delete");
     try {
       await api.deleteWorkload(id);
+      selectedIds.update((prev) => prev.filter((x) => x !== id));
       await refreshCore();
       toast.info(`Deleted workload '${id}'`);
     } catch (err: any) {
       toast.error(err?.message || `Failed to delete '${id}'`);
+    } finally {
+      setWorkloadBusy(id, null);
     }
   }
 
@@ -106,6 +177,53 @@ export function WorkloadsPage() {
           )}
         </Show>
       </header>
+
+      {/* Multi-Select Batch Action Bar */}
+      <Show when={() => canOperate() && selectedIds().length > 0}>
+        {() => (
+          <div class="batch-bar">
+            <span style="font-weight: 700; font-size: 13px">
+              {() => `${selectedIds().length} workload(s) selected`}
+            </span>
+            <div class="row" style="gap: 8px">
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                disabled={batchBusy}
+                onClick={() => void runBatch("start")}
+              >
+                <Play size={12} />
+                <span>Start Selected</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm"
+                disabled={batchBusy}
+                onClick={() => void runBatch("restart")}
+              >
+                <RotateCw size={12} />
+                <span>Restart</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm"
+                disabled={batchBusy}
+                onClick={() => void runBatch("stop")}
+              >
+                <Square size={12} />
+                <span>Stop</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                onClick={() => selectedIds.set([])}
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+        )}
+      </Show>
 
       <section class="table-shell">
         <div class="table-bar">
@@ -150,12 +268,25 @@ export function WorkloadsPage() {
         <table>
           <thead>
             <tr>
+              <Show when={canOperate}>
+                {() => (
+                  <th style="width: 40px">
+                    <input
+                      type="checkbox"
+                      class="row-check"
+                      aria-label="Select all workloads"
+                      checked={allFilteredSelected}
+                      onChange={() => toggleSelectAll()}
+                    />
+                  </th>
+                )}
+              </Show>
               <th>Workload</th>
               <th>Runtime</th>
               <th>State</th>
               <th>SDN IP</th>
               <th>Compute</th>
-              <th style="width: 60px" />
+              <th style="width: 124px; text-align: right">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -164,7 +295,7 @@ export function WorkloadsPage() {
               by={(w) => w.id}
               fallback={
                 <tr>
-                  <td colSpan={6}>
+                  <td colSpan={7}>
                     <div class="empty">
                       No workloads yet — click <strong>Create Workload</strong> or{" "}
                       <strong>Import Compose</strong> to launch your first VM, LXC, or container.
@@ -178,12 +309,31 @@ export function WorkloadsPage() {
                   class="clickable"
                   onClick={() => navigate(`/workloads/${encodeURIComponent(w.id)}`)}
                 >
+                  <Show when={canOperate}>
+                    {() => (
+                      <td
+                        onClick={(e: MouseEvent) => {
+                          e.stopPropagation();
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          class="row-check"
+                          aria-label={`Select ${w.id}`}
+                          checked={() => selectedIds().includes(w.id)}
+                          onChange={() => toggleSelect(w.id)}
+                        />
+                      </td>
+                    )}
+                  </Show>
                   <td>
-                    <div class="row" style="gap: 8px">
-                      <Box size={14} color="#b4a7e8" />
-                      <div>
+                    <div class="row" style="gap: 8px; flex-wrap: nowrap">
+                      <Box size={14} color="#b4a7e8" style="flex-shrink: 0" />
+                      <div style="min-width: 0">
                         <div style="font-weight: 700">{w.id}</div>
-                        <div class="panel-sub mono">{w.dns_name || "—"}</div>
+                        <div class="panel-sub mono">
+                          {w.dns_name ? <CopyChip value={w.dns_name} /> : "—"}
+                        </div>
                       </div>
                     </div>
                   </td>
@@ -191,51 +341,98 @@ export function WorkloadsPage() {
                   <td>
                     <span class={stateBadge(w.state)}>
                       <span class={stateDot(w.state)} />
-                      <span>{w.state}</span>
+                      <span>{() => workloadBusy()[w.id] ? `${workloadBusy()[w.id]}…` : w.state}</span>
                     </span>
                   </td>
-                  <td class="mono">{w.ip || "—"}</td>
+                  <td class="mono">{w.ip ? <CopyChip value={w.ip} /> : "—"}</td>
                   <td class="mono">{`${w.vcpus} vCPU · ${fmtMem(w.memory_bytes)}`}</td>
                   <td
                     onClick={(e: MouseEvent) => {
                       e.stopPropagation();
                     }}
                   >
-                    <DropdownMenu
-                      contentClass="v-menu-content"
-                      itemClass="v-menu-item"
-                      trigger={
-                        <button type="button" class="btn btn-ghost btn-sm" aria-label="Actions">
-                          <MoreHorizontal size={15} />
-                        </button>
-                      }
-                      items={[
-                        {
-                          label: "Inspect & Console",
-                          onSelect: () => navigate(`/workloads/${encodeURIComponent(w.id)}`)
-                        },
-                        {
-                          label: "Start",
-                          disabled: !canOperate(),
-                          onSelect: () => void runWorkloadAction(w.id, "start")
-                        },
-                        {
-                          label: "Restart",
-                          disabled: !canOperate(),
-                          onSelect: () => void runWorkloadAction(w.id, "restart")
-                        },
-                        {
-                          label: "Stop",
-                          disabled: !canOperate(),
-                          onSelect: () => void runWorkloadAction(w.id, "stop")
-                        },
-                        {
-                          label: "Delete Workload",
-                          disabled: !isAdmin(),
-                          onSelect: () => void handleDelete(w.id)
+                    <div class="row" style="justify-content: flex-end; gap: 4px; flex-wrap: nowrap">
+                      <Show when={canOperate}>
+                        {() => (
+                          <button
+                            type="button"
+                            class="btn btn-ghost btn-icon"
+                            disabled={() => Boolean(workloadBusy()[w.id])}
+                            title={w.state === "running" ? `Stop ${w.id}` : `Start ${w.id}`}
+                            onClick={() =>
+                              void runWorkloadAction(
+                                w.id,
+                                w.state === "running" ? "stop" : "start"
+                              )
+                            }
+                          >
+                            {() =>
+                              workloadBusy()[w.id] ? (
+                                <Loader2 size={14} class="spin" />
+                              ) : w.state === "running" ? (
+                                <Square size={13} color="#e8c49e" />
+                              ) : (
+                                <Play size={13} color="#9ed1b2" />
+                              )
+                            }
+                          </button>
+                        )}
+                      </Show>
+                      <button
+                        type="button"
+                        class="btn btn-ghost btn-icon"
+                        title={`Open ${w.id} Console`}
+                        onClick={() =>
+                          navigate(`/workloads/${encodeURIComponent(w.id)}?tab=console`)
                         }
-                      ]}
-                    />
+                      >
+                        <Terminal size={14} />
+                      </button>
+                      <DropdownMenu
+                        contentClass="v-menu-content"
+                        itemClass="v-menu-item"
+                        trigger={
+                          <button
+                            type="button"
+                            class="btn btn-ghost btn-icon"
+                            aria-label="More actions"
+                          >
+                            <MoreHorizontal size={15} />
+                          </button>
+                        }
+                        items={[
+                          {
+                            label: "Inspect & Cloud-Init",
+                            onSelect: () => navigate(`/workloads/${encodeURIComponent(w.id)}`)
+                          },
+                          {
+                            label: "Open Console",
+                            onSelect: () =>
+                              navigate(`/workloads/${encodeURIComponent(w.id)}?tab=console`)
+                          },
+                          {
+                            label: "Start",
+                            disabled: !canOperate(),
+                            onSelect: () => void runWorkloadAction(w.id, "start")
+                          },
+                          {
+                            label: "Restart",
+                            disabled: !canOperate(),
+                            onSelect: () => void runWorkloadAction(w.id, "restart")
+                          },
+                          {
+                            label: "Stop",
+                            disabled: !canOperate(),
+                            onSelect: () => void runWorkloadAction(w.id, "stop")
+                          },
+                          {
+                            label: "Delete Workload",
+                            disabled: !isAdmin(),
+                            onSelect: () => void handleDelete(w.id)
+                          }
+                        ]}
+                      />
+                    </div>
                   </td>
                 </tr>
               )}
@@ -244,16 +441,10 @@ export function WorkloadsPage() {
         </table>
       </section>
 
-
       <CreateWorkloadDialog open={createOpen} />
 
       {/* Import Docker Compose Dialog */}
-      <Dialog
-        open={composeOpen}
-        onOpenChange={(v) => composeOpen.set(v)}
-        overlayClass="v-dialog-overlay"
-        contentClass="v-dialog v-dialog-wide"
-      >
+      <Modal open={composeOpen} onOpenChange={(v) => composeOpen.set(v)} size="wide">
         {() => (
           <div class="dialog-form">
             <div class="dialog-head">
@@ -276,19 +467,19 @@ export function WorkloadsPage() {
               <label class="field-label">docker-compose.yml</label>
               <textarea
                 class="textarea mono"
-                rows={9}
+                rows={10}
                 value={composeYaml}
-                onInput={(e: Event) => composeYaml.set((e.target as HTMLTextAreaElement).value)}
+                onInput={(e: Event) =>
+                  composeYaml.set((e.target as HTMLTextAreaElement).value)
+                }
               />
             </div>
 
-            <Show when={() => composePreview().length > 0}>
+            <Show when={() => Boolean(composePreview())}>
               {() => (
                 <div class="field">
                   <label class="field-label">Generated Nexus TOML Preview</label>
-                  <pre class="log-viewer mono" style="max-height: 180px">
-                    {composePreview}
-                  </pre>
+                  <pre class="code-box mono">{composePreview}</pre>
                 </div>
               )}
             </Show>
@@ -303,7 +494,7 @@ export function WorkloadsPage() {
                 disabled={submitting}
                 onClick={() => void handleCompose(true)}
               >
-                Preview TOML
+                Dry-Run Preview
               </button>
               <button
                 type="button"
@@ -316,10 +507,9 @@ export function WorkloadsPage() {
             </div>
           </div>
         )}
-      </Dialog>
+      </Modal>
     </>
   );
 }
-
 
 export { WorkloadDetailPage } from "./workloads/WorkloadDetailPage";

@@ -1,5 +1,6 @@
 import { computed, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
+import { askConfirm } from "./components/ConfirmDialog";
 import {
   type ApiTokenItem,
   type AuthMeResponse,
@@ -76,6 +77,10 @@ export const storage = signal<StorageResponse>({
 });
 export const tasks = signal<TaskRecord[]>([]);
 export const connectionState = signal<"connecting" | "live" | "reconnecting">("connecting");
+export const mobileNavOpen = signal<boolean>(false);
+export const shortcutsOpen = signal<boolean>(false);
+export const createWorkloadTrigger = signal<boolean>(false);
+export const workloadBusy = signal<Record<string, "start" | "stop" | "restart" | "delete">>({});
 
 export const telemetryHistory = signal<TelemetryPoint[]>([
   { time: fmtTime(), cpu: 0, ram: 0, gpu: 0 }
@@ -290,10 +295,26 @@ export async function bootstrapApp(): Promise<void> {
   }
 }
 
+export function setWorkloadBusy(
+  id: string,
+  action: "start" | "stop" | "restart" | "delete" | null
+): void {
+  workloadBusy.update((prev) => {
+    const next = { ...prev };
+    if (action) {
+      next[id] = action;
+    } else {
+      delete next[id];
+    }
+    return next;
+  });
+}
+
 export async function runWorkloadAction(
   id: string,
   action: "start" | "stop" | "restart"
 ): Promise<void> {
+  setWorkloadBusy(id, action);
   try {
     if (action === "start") {
       const res = await api.startWorkload(id);
@@ -308,6 +329,8 @@ export async function runWorkloadAction(
     await refreshCore();
   } catch (err: any) {
     toast.error(err?.message || `Failed to ${action} ${id}`);
+  } finally {
+    setWorkloadBusy(id, null);
   }
 }
 
@@ -342,6 +365,15 @@ export async function runApplyUpdates(nexusOnly: boolean): Promise<void> {
 }
 
 export async function runRollback(snapshotId: string): Promise<void> {
+  const ok = await askConfirm({
+    title: `Rollback host to snapshot '${snapshotId}'?`,
+    description:
+      "This restores the root filesystem to this pre-upgrade snapshot and schedules a host reboot.",
+    confirmLabel: "Confirm Rollback",
+    danger: true,
+    requireText: snapshotId
+  });
+  if (!ok) return;
   try {
     const res = await api.rollbackSnapshot(snapshotId);
     toast.info(res.message);

@@ -1,6 +1,7 @@
 import { computed, For, Show, signal, type WritableSignal } from "@epoch32/visage";
 import { useNavigate } from "@epoch32/visage/router";
-import { Dialog, toast } from "@epoch32/visage/ui";
+import { toast } from "@epoch32/visage/ui";
+import { Modal } from "../../components/Modal";
 import { Download } from "lucide-react";
 import { api } from "../../api";
 import {
@@ -110,12 +111,7 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
 
 
   return (
-    <Dialog
-        open={props.open}
-        onOpenChange={(v) => props.open.set(v)}
-        overlayClass="v-dialog-overlay"
-        contentClass="v-dialog v-dialog-wide"
-      >
+    <Modal open={props.open} onOpenChange={(v) => props.open.set(v)} size="wide">
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void handleCreate(e)}>
             <div class="dialog-head">
@@ -361,7 +357,7 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
             </div>
           </form>
         )}
-      </Dialog>
+      </Modal>
 
   );
 }

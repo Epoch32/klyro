@@ -1,6 +1,7 @@
 import { computed, For, Show, signal } from "@epoch32/visage";
 import { Link, useNavigate } from "@epoch32/visage/router";
-import { Dialog, toast } from "@epoch32/visage/ui";
+import { toast } from "@epoch32/visage/ui";
+import { Modal } from "../components/Modal";
 import { Check, Copy, KeyRound, Plus, Server } from "lucide-react";
 import { api, type ClusterNode, type JoinTokenResponse } from "../api";
 import {
@@ -337,12 +338,7 @@ export function NodesPage() {
       </section>
 
       {/* Guided Add Machine Dialog (Tailscale-style) */}
-      <Dialog
-        open={joinOpen}
-        onOpenChange={(v) => joinOpen.set(v)}
-        overlayClass="v-dialog-overlay"
-        contentClass="v-dialog"
-      >
+      <Modal open={joinOpen} onOpenChange={(v) => joinOpen.set(v)}>
         {() => (
           <div class="dialog-form">
             <div class="dialog-head">
@@ -466,7 +462,7 @@ export function NodesPage() {
             </Show>
           </div>
         )}
-      </Dialog>
+      </Modal>
     </>
   );
 }

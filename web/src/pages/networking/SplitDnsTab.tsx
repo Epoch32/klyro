@@ -1,7 +1,10 @@
 import { computed, For, Show, signal } from "@epoch32/visage";
-import { Dialog, toast } from "@epoch32/visage/ui";
+import { toast } from "@epoch32/visage/ui";
+import { Modal } from "../../components/Modal";
 import { Download, Plus, RotateCw, Settings, Trash2 } from "lucide-react";
 import { api, type DnsRecordInfo } from "../../api";
+import { askConfirm } from "../../components/ConfirmDialog";
+import { CopyChip } from "../../components/CopyChip";
 import { installHostComponent, isAdmin, networks, refreshNetworking } from "../../store";
 
 export function SplitDnsTab() {
@@ -81,6 +84,13 @@ export function SplitDnsTab() {
   }
 
   async function handleDeleteRecord(fqdn: string) {
+    const ok = await askConfirm({
+      title: `Delete DNS record '${fqdn}'?`,
+      description: "Removes this custom A record and immediately reloads dnsmasq.",
+      confirmLabel: "Delete Record",
+      danger: true
+    });
+    if (!ok) return;
     try {
       await api.deleteDnsRecord(fqdn);
       await refreshNetworking();
@@ -257,12 +267,14 @@ export function SplitDnsTab() {
               {(r) => (
                 <tr>
                   <td class="mono" style="font-weight: 700">
-                    {r.fqdn}
+                    <CopyChip value={r.fqdn} />
                   </td>
                   <td>
                     <span class="badge badge-muted">{r.kind}</span>
                   </td>
-                  <td class="mono">{r.ip}</td>
+                  <td class="mono">
+                    <CopyChip value={r.ip} />
+                  </td>
                   <td>
                     {r.source === "custom" ? (
                       <span class="badge badge-peach">Custom</span>
@@ -291,12 +303,7 @@ export function SplitDnsTab() {
       </section>
 
       {/* Add Custom DNS Record Modal */}
-      <Dialog
-        open={addOpen}
-        onOpenChange={(v) => addOpen.set(v)}
-        overlayClass="v-dialog-overlay"
-        contentClass="v-dialog"
-      >
+      <Modal open={addOpen} onOpenChange={(v) => addOpen.set(v)}>
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void handleAddRecord(e)}>
             <div class="dialog-head">
@@ -339,15 +346,10 @@ export function SplitDnsTab() {
             </div>
           </form>
         )}
-      </Dialog>
+      </Modal>
 
       {/* DNS & DHCP Settings Modal */}
-      <Dialog
-        open={cfgOpen}
-        onOpenChange={(v) => cfgOpen.set(v)}
-        overlayClass="v-dialog-overlay"
-        contentClass="v-dialog"
-      >
+      <Modal open={cfgOpen} onOpenChange={(v) => cfgOpen.set(v)}>
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void handleSaveConfig(e)}>
             <div class="dialog-head">
@@ -399,7 +401,7 @@ export function SplitDnsTab() {
             </div>
           </form>
         )}
-      </Dialog>
+      </Modal>
     </div>
   );
 }

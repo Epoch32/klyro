@@ -1,21 +1,26 @@
-import { For, onCleanup, Show } from "@epoch32/visage";
-import { Link, Route, Router, Routes } from "@epoch32/visage/router";
+import { computed, For, onCleanup, Show } from "@epoch32/visage";
+import { Link, Route, Router, Routes, useNavigate } from "@epoch32/visage/router";
 import { ToastProvider, ToastViewport } from "@epoch32/visage/ui";
 import {
   Activity,
   Box,
   Cloud,
   HardDrive,
+  Keyboard,
   LayoutDashboard,
   LogOut,
+  Menu,
   Network,
   Search,
   Server,
   Settings,
-  Terminal
+  Terminal,
+  X
 } from "lucide-react";
-import type { ClusterNode } from "./api";
+import type { ClusterNode, WorkloadItem } from "./api";
 import { CommandPalette } from "./CommandPalette";
+import { ConfirmHost } from "./components/ConfirmDialog";
+import { ShortcutHelpDialog } from "./components/ShortcutHelp";
 import { TaskDrawer } from "./components/TaskDrawer";
 import { ConsolePage } from "./pages/Console";
 import { NetworkingPage } from "./pages/Networking";
@@ -31,28 +36,122 @@ import {
   connectionState,
   host,
   logoutUser,
+  mobileNavOpen,
+  networks,
+  nodes,
   paletteOpen,
   pinnedNodes,
   refreshHost,
   runningTasksCount,
   sampleTelemetry,
+  shortcutsOpen,
   status,
-  taskDrawerOpen
+  taskDrawerOpen,
+  workloads
 } from "./store";
 
+function isTypingTarget(el: EventTarget | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.closest(".xterm") || el.closest(".term-body")) return true;
+  const tag = el.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+}
+
 function Shell() {
+  const navigate = useNavigate();
+
+  // Global keyboard navigation chords (`g` + key) & `?` shortcut help
+  let chordPending = false;
+  let chordTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function onGlobalKey(e: KeyboardEvent) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (isTypingTarget(e.target)) return;
+
+    if (e.key === "?") {
+      e.preventDefault();
+      shortcutsOpen.update((v) => !v);
+      return;
+    }
+    if (e.key === "Escape") {
+      if (mobileNavOpen()) mobileNavOpen.set(false);
+      return;
+    }
+
+    const k = e.key.toLowerCase();
+    if (!chordPending && k === "g") {
+      chordPending = true;
+      if (chordTimer) clearTimeout(chordTimer);
+      chordTimer = setTimeout(() => {
+        chordPending = false;
+      }, 900);
+      return;
+    }
+    if (chordPending) {
+      chordPending = false;
+      if (chordTimer) clearTimeout(chordTimer);
+      const map: Record<string, string> = {
+        o: "/",
+        m: "/nodes",
+        w: "/workloads",
+        n: "/networking",
+        s: "/storage",
+        l: "/offload",
+        c: "/console",
+        ",": "/settings"
+      };
+      if (map[k]) {
+        e.preventDefault();
+        mobileNavOpen.set(false);
+        navigate(map[k]);
+      }
+    }
+  }
+
+  window.addEventListener("keydown", onGlobalKey);
+  onCleanup(() => {
+    window.removeEventListener("keydown", onGlobalKey);
+    if (chordTimer) clearTimeout(chordTimer);
+  });
+
+  const activeWorkloads = computed<WorkloadItem[]>(() =>
+    workloads()
+      .filter((w) => w.state === "running")
+      .slice(0, 6)
+  );
+  const isCluster = computed(() => nodes().length > 1);
+  const closeNav = () => mobileNavOpen.set(false);
+
   return (
+    <>
     <div class="shell">
-      <aside class="sidebar">
-        <Link href="/" class="brand" activeClass="">
-          <span class="brand-mark">◆</span>
-          <span>nexus</span>
-        </Link>
+      <Show when={mobileNavOpen}>
+        {() => <div class="sidebar-backdrop" onClick={closeNav} />}
+      </Show>
+
+      <aside class={() => (mobileNavOpen() ? "sidebar mobile-open" : "sidebar")}>
+        <div class="row" style="justify-content: space-between; flex-wrap: nowrap">
+          <Link href="/" class="brand" activeClass="" onClick={closeNav}>
+            <span class="brand-mark">◆</span>
+            <span>nexus</span>
+          </Link>
+          <button
+            type="button"
+            class="btn btn-ghost btn-icon mobile-menu-btn"
+            aria-label="Close navigation"
+            onClick={closeNav}
+          >
+            <X size={16} />
+          </button>
+        </div>
 
         <button
           type="button"
           class="search-trigger"
-          onClick={() => paletteOpen.set(true)}
+          onClick={() => {
+            closeNav();
+            paletteOpen.set(true);
+          }}
         >
           <span class="row" style="gap: 7px">
             <Search size={13} />
@@ -63,41 +162,50 @@ function Shell() {
 
         <nav class="nav-section" aria-label="Primary">
           <div class="nav-heading">Control Plane</div>
-          <Link href="/" class="nav-link">
+          <Link href="/" class="nav-link" onClick={closeNav}>
             <span class="nav-link-inner">
               <LayoutDashboard size={15} strokeWidth={1.85} />
               <span>Overview</span>
             </span>
           </Link>
-          <Link href="/nodes" class="nav-link">
-            <span class="nav-link-inner">
-              <Server size={15} strokeWidth={1.85} />
-              <span>Machines</span>
-            </span>
-          </Link>
-          <Link href="/workloads" class="nav-link">
+          <Link href="/workloads" class="nav-link" onClick={closeNav}>
             <span class="nav-link-inner">
               <Box size={15} strokeWidth={1.85} />
               <span>Workloads</span>
             </span>
+            <Show when={() => workloads().length > 0}>
+              {() => <span class="nav-count">{() => workloads().length}</span>}
+            </Show>
+          </Link>
+          <Link href="/nodes" class="nav-link" onClick={closeNav}>
+            <span class="nav-link-inner">
+              <Server size={15} strokeWidth={1.85} />
+              <span>Machines</span>
+            </span>
+            <Show when={() => nodes().length > 0}>
+              {() => <span class="nav-count">{() => nodes().length}</span>}
+            </Show>
           </Link>
         </nav>
 
         <nav class="nav-section" aria-label="Infrastructure">
           <div class="nav-heading">Infrastructure</div>
-          <Link href="/networking" class="nav-link">
+          <Link href="/networking" class="nav-link" onClick={closeNav}>
             <span class="nav-link-inner">
               <Network size={15} strokeWidth={1.85} />
               <span>Networking</span>
             </span>
+            <Show when={() => networks().networks.length > 0}>
+              {() => <span class="nav-count">{() => networks().networks.length}</span>}
+            </Show>
           </Link>
-          <Link href="/storage" class="nav-link">
+          <Link href="/storage" class="nav-link" onClick={closeNav}>
             <span class="nav-link-inner">
               <HardDrive size={15} strokeWidth={1.85} />
               <span>Storage &amp; Images</span>
             </span>
           </Link>
-          <Link href="/offload" class="nav-link">
+          <Link href="/offload" class="nav-link" onClick={closeNav}>
             <span class="nav-link-inner">
               <Cloud size={15} strokeWidth={1.85} />
               <span>Cloud Offload</span>
@@ -107,13 +215,13 @@ function Shell() {
 
         <nav class="nav-section" aria-label="Operations">
           <div class="nav-heading">Operations</div>
-          <Link href="/console" class="nav-link">
+          <Link href="/console" class="nav-link" onClick={closeNav}>
             <span class="nav-link-inner">
               <Terminal size={15} strokeWidth={1.85} />
               <span>Console</span>
             </span>
           </Link>
-          <Link href="/settings" class="nav-link">
+          <Link href="/settings" class="nav-link" onClick={closeNav}>
             <span class="nav-link-inner">
               <Settings size={15} strokeWidth={1.85} />
               <span>Settings</span>
@@ -121,13 +229,46 @@ function Shell() {
           </Link>
         </nav>
 
+        {/* 1-Click Quick Access to Running Workloads + Direct Console */}
+        <Show when={() => activeWorkloads().length > 0}>
+          {() => (
+            <div class="nav-section">
+              <div class="nav-heading">Active Workloads</div>
+              <For<WorkloadItem> each={activeWorkloads} by={(w) => w.id}>
+                {(w) => (
+                  <div class="nav-workload-row">
+                    <Link
+                      href={`/workloads/${encodeURIComponent(w.id)}`}
+                      class="nav-link"
+                      onClick={closeNav}
+                    >
+                      <span class="nav-link-inner">
+                        <span class="dot dot-sage" />
+                        <span class="mono truncate">{w.id}</span>
+                      </span>
+                    </Link>
+                    <Link
+                      href={`/workloads/${encodeURIComponent(w.id)}?tab=console`}
+                      class="nav-console-btn"
+                      title={`Open ${w.id} console`}
+                      onClick={closeNav}
+                    >
+                      <Terminal size={13} />
+                    </Link>
+                  </div>
+                )}
+              </For>
+            </div>
+          )}
+        </Show>
+
         <Show when={() => pinnedNodes().length > 0}>
           {() => (
             <div class="nav-section">
               <div class="nav-heading">Pinned Machines</div>
               <For<ClusterNode> each={pinnedNodes} by={(n) => n.node_id}>
                 {(n) => (
-                  <Link href={`/nodes/${n.node_id}`} class="nav-link">
+                  <Link href={`/nodes/${n.node_id}`} class="nav-link" onClick={closeNav}>
                     <span class="mono">{`node-${n.node_id}`}</span>
                     <span class={n.is_leader ? "dot dot-sage" : "dot dot-peach"} />
                   </Link>
@@ -144,7 +285,7 @@ function Shell() {
           </div>
           <button
             type="button"
-            class="btn btn-ghost btn-sm"
+            class="btn btn-ghost btn-icon"
             title="Sign out"
             onClick={() => void logoutUser()}
           >
@@ -156,6 +297,14 @@ function Shell() {
       <div class="workspace">
         <header class="topbar">
           <div class="row" style="gap: 10px">
+            <button
+              type="button"
+              class="btn btn-ghost btn-icon mobile-menu-btn"
+              aria-label="Open navigation"
+              onClick={() => mobileNavOpen.set(true)}
+            >
+              <Menu size={17} />
+            </button>
             <span
               class={() =>
                 connectionState() === "live"
@@ -178,16 +327,28 @@ function Shell() {
                 }
               </span>
             </span>
-            <span class="panel-sub mono">
-              {() =>
-                status()
-                  ? `Raft ${status()!.raft_role} · term ${status()!.raft_term}`
-                  : ""
-              }
-            </span>
+            <Show when={isCluster}>
+              {() => (
+                <span class="panel-sub mono">
+                  {() =>
+                    status()
+                      ? `Raft ${status()!.raft_role} · term ${status()!.raft_term}`
+                      : ""
+                  }
+                </span>
+              )}
+            </Show>
           </div>
 
           <div class="row" style="gap: 8px">
+            <button
+              type="button"
+              class="btn btn-ghost btn-icon"
+              title="Keyboard shortcuts (?)"
+              onClick={() => shortcutsOpen.set(true)}
+            >
+              <Keyboard size={14} />
+            </button>
             <Link href="/console" class="btn btn-ghost btn-sm">
               <Terminal size={13} />
               <span>Shell</span>
@@ -234,10 +395,13 @@ function Shell() {
           </Routes>
         </main>
       </div>
-
-      <CommandPalette />
-      <TaskDrawer />
     </div>
+
+    <CommandPalette />
+    <TaskDrawer />
+    <ConfirmHost />
+    <ShortcutHelpDialog />
+    </>
   );
 }
 
@@ -267,7 +431,13 @@ export function App() {
             when={() => auth() !== null}
             fallback={
               <div class="auth-gate">
-                <div class="panel">
+                <div class="auth-card" style="gap: 14px">
+                  <div class="brand" style="padding: 0">
+                    <span class="brand-mark">◆</span>
+                    <span>nexus</span>
+                  </div>
+                  <div class="skeleton" style="height: 16px; width: 62%" />
+                  <div class="skeleton" style="height: 12px; width: 90%" />
                   <span class="panel-sub">Connecting to Nexus control plane…</span>
                 </div>
               </div>

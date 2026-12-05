@@ -1,4 +1,4 @@
-import { computed, For, Show, signal } from "@epoch32/visage";
+import { computed, For, Show } from "@epoch32/visage";
 import { Link } from "@epoch32/visage/router";
 import { Tabs } from "@epoch32/visage/ui";
 import { Cpu, Terminal } from "lucide-react";
@@ -24,10 +24,15 @@ import {
   updateBusy,
   updateInfo
 } from "../../store";
+import { createUrlTab } from "../../utils/urlTab";
 
 export function NodeDetailPage(props: { params: { id: string } }) {
   const nodeId = Number(props.params.id);
-  const activeTab = signal("overview");
+  const { tab: activeTab, setTab: setActiveTab } = createUrlTab("overview", [
+    "overview",
+    "terminal",
+    "updates"
+  ]);
   const node = computed(() => nodes().find((n) => n.node_id === nodeId) ?? null);
   const isLocal = computed(() => status()?.node_id === nodeId);
 
@@ -68,7 +73,7 @@ export function NodeDetailPage(props: { params: { id: string } }) {
               <button
                 type="button"
                 class="btn btn-primary btn-sm"
-                onClick={() => activeTab.set("terminal")}
+                onClick={() => setActiveTab("terminal")}
               >
                 <Terminal size={13} />
                 <span>Open Terminal</span>
@@ -80,7 +85,7 @@ export function NodeDetailPage(props: { params: { id: string } }) {
 
       <Tabs
         value={activeTab}
-        onValueChange={(v) => activeTab.set(v)}
+        onValueChange={(v) => setActiveTab(v)}
         listClass="v-tabs-list"
         triggerClass="v-tab-trigger"
         contentClass="v-tab-content"

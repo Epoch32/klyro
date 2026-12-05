@@ -1,7 +1,9 @@
 import { For, Show, signal } from "@epoch32/visage";
-import { Dialog, toast } from "@epoch32/visage/ui";
+import { toast } from "@epoch32/visage/ui";
+import { Modal } from "../components/Modal";
 import { Cloud, Plus, Shield, Trash2 } from "lucide-react";
 import { api, type OffloadProvider, type OffloadRouteInfo } from "../api";
+import { askConfirm } from "../components/ConfirmDialog";
 import { isAdmin, offloads, refreshCore, totalMonthlyCap, totalMonthlySpend } from "../store";
 
 const PROVIDER_PRESETS = [
@@ -95,6 +97,13 @@ export function OffloadPage() {
   }
 
   async function handleDeleteProvider(id: string) {
+    const ok = await askConfirm({
+      title: `Remove cloud provider '${id}'?`,
+      description: "Any offload routes referencing this provider will stop syncing to cloud storage.",
+      confirmLabel: "Remove Provider",
+      danger: true
+    });
+    if (!ok) return;
     try {
       await api.deleteProvider(id);
       await refreshCore();
@@ -138,6 +147,13 @@ export function OffloadPage() {
   }
 
   async function handleDeleteRoute(id: string) {
+    const ok = await askConfirm({
+      title: `Remove offload route '${id}'?`,
+      description: "Deletes this cloud tiering/spillover policy from Raft cluster state.",
+      confirmLabel: "Remove Route",
+      danger: true
+    });
+    if (!ok) return;
     try {
       await api.deleteOffload(id);
       await refreshCore();
@@ -346,12 +362,7 @@ export function OffloadPage() {
       </section>
 
       {/* Add Provider Dialog with Presets */}
-      <Dialog
-        open={provOpen}
-        onOpenChange={(v) => provOpen.set(v)}
-        overlayClass="v-dialog-overlay"
-        contentClass="v-dialog"
-      >
+      <Modal open={provOpen} onOpenChange={(v) => provOpen.set(v)}>
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void handleAddProvider(e)}>
             <div class="dialog-head">
@@ -444,15 +455,10 @@ export function OffloadPage() {
             </div>
           </form>
         )}
-      </Dialog>
+      </Modal>
 
       {/* New Offload Route Dialog */}
-      <Dialog
-        open={routeOpen}
-        onOpenChange={(v) => routeOpen.set(v)}
-        overlayClass="v-dialog-overlay"
-        contentClass="v-dialog"
-      >
+      <Modal open={routeOpen} onOpenChange={(v) => routeOpen.set(v)}>
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void handleAddRoute(e)}>
             <div class="dialog-head">
@@ -567,7 +573,7 @@ export function OffloadPage() {
             </div>
           </form>
         )}
-      </Dialog>
+      </Modal>
     </>
   );
 }

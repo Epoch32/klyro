@@ -1,22 +1,39 @@
-import { Area, CartesianGrid, Chart, ChartTooltip, computed, For, Line, Show, XAxis, YAxis } from "@epoch32/visage";
+import {
+  Area,
+  CartesianGrid,
+  Chart,
+  ChartTooltip,
+  computed,
+  For,
+  Line,
+  Show,
+  signal,
+  XAxis,
+  YAxis
+} from "@epoch32/visage";
 import { Link } from "@epoch32/visage/router";
 import {
   Activity,
   ArrowRight,
   Box,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Cloud,
   Cpu,
   Download,
   HardDrive,
   Loader2,
   Network,
+  Play,
   Server,
+  Square,
   Terminal,
   XCircle
 } from "lucide-react";
-import type { HostServiceInfo, TaskRecord } from "../api";
+import type { HostServiceInfo, TaskRecord, WorkloadItem } from "../api";
 import {
+  canOperate,
   fmtAgo,
   fmtMem,
   fmtUptime,
@@ -30,6 +47,7 @@ import {
   offloads,
   quorumSize,
   runningWorkloadsCount,
+  runWorkloadAction,
   status,
   storage,
   taskDrawerOpen,
@@ -38,10 +56,14 @@ import {
   totalMonthlyCap,
   totalMonthlySpend,
   voterCount,
+  workloadBusy,
   workloads
 } from "../store";
 
 export function OverviewPage() {
+  const sideMode = signal<"workloads" | "activity">("workloads");
+  const showServices = signal(false);
+
   const memPct = computed(() => {
     const h = host();
     if (!h || h.mem_total_bytes <= 0) return 0;
@@ -49,9 +71,19 @@ export function OverviewPage() {
   });
 
   const recentTasks = computed<TaskRecord[]>(() => tasks().slice(0, 6));
+  const quickWorkloads = computed<WorkloadItem[]>(() => {
+    const list = [...workloads()];
+    list.sort((a, b) => (a.state === "running" ? 0 : 1) - (b.state === "running" ? 0 : 1));
+    return list.slice(0, 6);
+  });
+
+  const readyServicesCount = computed(
+    () =>
+      (host()?.services ?? []).filter((s) => s.state === "active" || s.state === "available").length
+  );
 
   const needsOnboarding = computed(
-    () => workloads().length === 0 || storage().local_images.length === 0
+    () => workloads().length === 0 && storage().local_images.length === 0
   );
 
   return (
@@ -70,7 +102,7 @@ export function OverviewPage() {
         <div class="row">
           <Link href="/console" class="btn btn-sm">
             <Terminal size={13} />
-            <span>Open Host Shell</span>
+            <span>Host Shell</span>
           </Link>
           <Link href="/workloads" class="btn btn-primary btn-sm">
             <Box size={13} />
@@ -79,60 +111,307 @@ export function OverviewPage() {
         </div>
       </header>
 
-      {/* Real Host Hardware & Services Strip */}
+      {/* Top 4-Tile KPI Strip Above the Fold */}
+      <section class="stat-strip">
+        <Link href="/nodes" class="stat-tile">
+          <div class="row" style="justify-content: space-between">
+            <span class="stat-label">Host Compute</span>
+            <Cpu size={14} color="#b4a7e8" />
+          </div>
+          <span class="stat-val mono">
+            {() => (host() ? `${memPct()}% RAM` : `${nodes().length} node`)}
+          </span>
+          <span class="stat-hint mono truncate">
+            {() =>
+              host()
+                ? `${host()!.cpu_cores}c · ${fmtMem(host()!.mem_used_bytes)}/${fmtMem(host()!.mem_total_bytes)} · load ${host()!.load_avg[0].toFixed(2)}`
+                : `${voterCount()} voters · quorum ${quorumSize()}`
+            }
+          </span>
+          <div class="meter" style="margin-top: 6px">
+            <div class="meter-fill sage" style={() => `width: ${Math.min(100, memPct())}%`} />
+          </div>
+        </Link>
+
+        <Link href="/workloads" class="stat-tile">
+          <div class="row" style="justify-content: space-between">
+            <span class="stat-label">Workloads</span>
+            <Box size={14} color="#9ed1b2" />
+          </div>
+          <span class="stat-val mono">
+            {() => `${runningWorkloadsCount()} / ${workloads().length}`}
+          </span>
+          <span class="stat-hint">Active VMs, LXC 5 &amp; OCI apps</span>
+        </Link>
+
+        <Link href="/networking" class="stat-tile">
+          <div class="row" style="justify-content: space-between">
+            <span class="stat-label">SDN &amp; Split-DNS</span>
+            <Network size={14} color="#e8c49e" />
+          </div>
+          <span class="stat-val mono">{() => `${networks().networks.length} net`}</span>
+          <span class="stat-hint mono truncate">
+            {() => {
+              const d = networks().dnsmasq;
+              if (d?.running) return `dnsmasq · ${d.listen_ip}:53 (.${d.domain})`;
+              return `${networks().interfaces.length} NICs · ${networks().dns_records.length + 1} DNS`;
+            }}
+          </span>
+        </Link>
+
+        <Link href="/offload" class="stat-tile">
+          <div class="row" style="justify-content: space-between">
+            <span class="stat-label">Cloud Spend</span>
+            <Cloud size={14} color="#b4a7e8" />
+          </div>
+          <span class="stat-val mono">{() => `$${totalMonthlySpend().toFixed(2)}`}</span>
+          <span class="stat-hint mono truncate">
+            {() =>
+              totalMonthlyCap() > 0
+                ? `of $${totalMonthlyCap().toFixed(2)} hard cap`
+                : `${offloads().routes.length} offload route(s)`
+            }
+          </span>
+        </Link>
+      </section>
+
+      {/* Missing Appliance Components Callout (only shown when actionable) */}
+      <Show when={() => missingComponents().length > 0}>
+        {() => (
+          <section class="panel" style="border-color: var(--accent-border); padding: 14px 18px">
+            <div class="panel-header">
+              <div>
+                <div class="panel-title">Appliance Runtime Components Missing</div>
+                <div class="panel-sub mono">
+                  {() =>
+                    `Not yet installed: ${missingComponents()
+                      .map((c) => c.name)
+                      .join(", ")}`
+                  }
+                </div>
+              </div>
+              <div class="row">
+                <Link href="/settings" class="btn btn-sm">
+                  Manage
+                </Link>
+                <Show when={isAdmin}>
+                  {() => (
+                    <button
+                      type="button"
+                      class="btn btn-primary btn-sm"
+                      onClick={() => void installHostComponent("all")}
+                    >
+                      <Download size={13} />
+                      <span>Install All Missing</span>
+                    </button>
+                  )}
+                </Show>
+              </div>
+            </div>
+          </section>
+        )}
+      </Show>
+
+      {/* Live Telemetry Chart + Quick Workloads / Live Activity Panel */}
+      <div class="overview-split">
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <div class="panel-title">Live Compute Telemetry</div>
+              <div class="panel-sub">Real-time host CPU, RAM, and GPU utilization (2.5s window)</div>
+            </div>
+            <div class="row">
+              <span class="badge badge-accent">CPU</span>
+              <span class="badge badge-sage">RAM</span>
+              <span class="badge badge-peach">GPU</span>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <Chart
+              data={telemetryHistory}
+              height={240}
+              yDomain={[0, 100]}
+              margin={{ top: 12, right: 16, bottom: 26, left: 36 }}
+            >
+              <CartesianGrid stroke="#222228" strokeDasharray="3 3" />
+              <XAxis dataKey="time" stroke="#848494" />
+              <YAxis stroke="#848494" />
+              <Area dataKey="cpu" name="CPU %" stroke="#b4a7e8" fill="#b4a7e8" fillOpacity={0.14} />
+              <Line dataKey="ram" name="RAM %" stroke="#9ed1b2" strokeWidth={2} />
+              <Line dataKey="gpu" name="GPU %" stroke="#e8c49e" strokeWidth={2} />
+              <ChartTooltip />
+            </Chart>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-header">
+            <div class="pills">
+              <button
+                type="button"
+                class={() => (sideMode() === "workloads" ? "pill active" : "pill")}
+                onClick={() => sideMode.set("workloads")}
+              >
+                Quick Launch
+              </button>
+              <button
+                type="button"
+                class={() => (sideMode() === "activity" ? "pill active" : "pill")}
+                onClick={() => sideMode.set("activity")}
+              >
+                Live Activity
+              </button>
+            </div>
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              onClick={() => taskDrawerOpen.set(true)}
+            >
+              <span>All</span>
+              <ArrowRight size={13} />
+            </button>
+          </div>
+
+          <Show when={() => sideMode() === "workloads"}>
+            {() => (
+              <div class="activity-list">
+                <For<WorkloadItem>
+                  each={quickWorkloads}
+                  by={(w) => w.id}
+                  fallback={
+                    <div class="empty">
+                      No workloads yet.{" "}
+                      <Link href="/workloads" style="color: var(--accent)">
+                        Create your first VM or container
+                      </Link>
+                      .
+                    </div>
+                  }
+                >
+                  {(w) => (
+                    <div class="activity-item" style="align-items: center">
+                      <span class={w.state === "running" ? "dot dot-sage" : "dot dot-dim"} />
+                      <Link
+                        href={`/workloads/${encodeURIComponent(w.id)}`}
+                        style="min-width: 0; flex: 1; text-decoration: none; color: inherit"
+                      >
+                        <div class="activity-title truncate">{w.id}</div>
+                        <div class="panel-sub mono truncate">
+                          {`${w.ip || w.kind} · ${w.vcpus}c · ${fmtMem(w.memory_bytes)}`}
+                        </div>
+                      </Link>
+                      <div class="row" style="gap: 4px; flex-wrap: nowrap">
+                        <Show when={canOperate}>
+                          {() => (
+                            <button
+                              type="button"
+                              class="btn btn-ghost btn-icon"
+                              disabled={() => Boolean(workloadBusy()[w.id])}
+                              title={w.state === "running" ? `Stop ${w.id}` : `Start ${w.id}`}
+                              onClick={() =>
+                                void runWorkloadAction(
+                                  w.id,
+                                  w.state === "running" ? "stop" : "start"
+                                )
+                              }
+                            >
+                              {() =>
+                                workloadBusy()[w.id] ? (
+                                  <Loader2 size={13} class="spin" />
+                                ) : w.state === "running" ? (
+                                  <Square size={12} color="#e8c49e" />
+                                ) : (
+                                  <Play size={12} color="#9ed1b2" />
+                                )
+                              }
+                            </button>
+                          )}
+                        </Show>
+                        <Link
+                          href={`/workloads/${encodeURIComponent(w.id)}?tab=console`}
+                          class="btn btn-ghost btn-icon"
+                          title={`Open ${w.id} Console`}
+                        >
+                          <Terminal size={13} />
+                        </Link>
+                      </div>
+                    </div>
+                  )}
+                </For>
+              </div>
+            )}
+          </Show>
+
+          <Show when={() => sideMode() === "activity"}>
+            {() => (
+              <div class="activity-list">
+                <For<TaskRecord>
+                  each={recentTasks}
+                  by={(t) => t.id}
+                  fallback={<div class="empty">Waiting for cluster events…</div>}
+                >
+                  {(t) => (
+                    <div class="activity-item" onClick={() => taskDrawerOpen.set(true)}>
+                      <span
+                        class={
+                          t.status === "running"
+                            ? "task-icon accent"
+                            : t.status === "succeeded"
+                              ? "task-icon sage"
+                              : "task-icon rose"
+                        }
+                      >
+                        {t.status === "running" ? (
+                          <Loader2 size={13} class="spin" />
+                        ) : t.status === "succeeded" ? (
+                          <CheckCircle2 size={13} />
+                        ) : (
+                          <XCircle size={13} />
+                        )}
+                      </span>
+                      <div style="min-width: 0; flex: 1">
+                        <div class="activity-title truncate">{t.title}</div>
+                        <div class="panel-sub mono truncate">{t.summary}</div>
+                      </div>
+                      <span class="panel-sub mono">{fmtAgo(t.started_at_ms)}</span>
+                    </div>
+                  )}
+                </For>
+              </div>
+            )}
+          </Show>
+        </section>
+      </div>
+
+      {/* Collapsible Host Services & Storage Summary Bar */}
       <Show when={() => Boolean(host())}>
         {() => (
-          <section class="panel host-hero">
-            <div class="host-hero-grid">
-              <div class="host-metric">
-                <div class="row" style="gap: 6px">
-                  <Cpu size={14} />
-                  <span class="stat-label">Processor</span>
-                </div>
-                <div class="host-metric-val">{() => `${host()!.cpu_cores} cores`}</div>
-                <div class="panel-sub mono" style="truncate">
-                  {() =>
-                    `load ${host()!.load_avg[0].toFixed(2)} · ${host()!.load_avg[1].toFixed(2)} · ${host()!.load_avg[2].toFixed(2)}`
-                  }
-                </div>
-              </div>
+          <section class="panel" style="padding: 14px 18px; gap: 12px">
+            <div class="panel-header">
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                style="padding-left: 2px; color: var(--text)"
+                onClick={() => showServices.update((v) => !v)}
+              >
+                {() => (showServices() ? <ChevronDown size={14} /> : <ChevronRight size={14} />)}
+                <Activity size={14} color="#9ed1b2" />
+                <span style="font-weight: 700">Host Services &amp; Storage</span>
+                <span class="badge badge-muted mono">
+                  {() => `${readyServicesCount()} / ${host()!.services.length} ready`}
+                </span>
+                <span class="badge badge-muted mono">
+                  {() => `Disk ${latestDisk()}% · ${storage().local_images.length} images`}
+                </span>
+              </button>
+              <Link href="/settings" class="btn btn-ghost btn-sm">
+                <span>Appliance Stack</span>
+                <ArrowRight size={13} />
+              </Link>
+            </div>
 
-              <div class="host-metric">
-                <div class="row" style="justify-content: space-between">
-                  <span class="stat-label">Memory</span>
-                  <span class="panel-sub mono">{() => `${memPct()}%`}</span>
-                </div>
-                <div class="host-metric-val mono">
-                  {() =>
-                    `${fmtMem(host()!.mem_used_bytes)} / ${fmtMem(host()!.mem_total_bytes)}`
-                  }
-                </div>
-                <div class="meter" style="margin-top: 6px">
-                  <div
-                    class="meter-fill sage"
-                    style={() => `width: ${Math.min(100, memPct())}%`}
-                  />
-                </div>
-              </div>
-
-              <div class="host-metric">
-                <div class="row" style="justify-content: space-between">
-                  <span class="stat-label">Root Storage</span>
-                  <span class="panel-sub mono">{() => `${latestDisk()}%`}</span>
-                </div>
-                <div class="host-metric-val mono">
-                  {() => `${storage().pools.length} pool(s) · ${storage().local_images.length} image(s)`}
-                </div>
-                <div class="meter" style="margin-top: 6px">
-                  <div
-                    class="meter-fill accent"
-                    style={() => `width: ${Math.min(100, latestDisk())}%`}
-                  />
-                </div>
-              </div>
-
-              <div class="host-metric">
-                <span class="stat-label">Host Services</span>
+            <Show when={showServices}>
+              {() => (
                 <div class="service-pills">
                   <For<HostServiceInfo> each={() => host()!.services} by={(s) => s.name}>
                     {(s) => (
@@ -156,189 +435,13 @@ export function OverviewPage() {
                     )}
                   </For>
                 </div>
-              </div>
-            </div>
-          </section>
-        )}
-      </Show>
-
-      {/* Missing Appliance Components Callout */}
-      <Show when={() => missingComponents().length > 0}>
-        {() => (
-          <section class="panel" style="border-color: var(--accent-border)">
-            <div class="panel-header">
-              <div>
-                <div class="panel-title">Appliance Runtime Components Missing</div>
-                <div class="panel-sub mono">
-                  {() =>
-                    `Not yet installed on this host: ${missingComponents()
-                      .map((c) => c.name)
-                      .join(", ")}`
-                  }
-                </div>
-              </div>
-              <div class="row">
-                <Link href="/settings" class="btn btn-sm">
-                  Manage Components
-                </Link>
-                <Show when={isAdmin}>
-                  {() => (
-                    <button
-                      type="button"
-                      class="btn btn-primary btn-sm"
-                      onClick={() => void installHostComponent("all")}
-                    >
-                      <Download size={13} />
-                      <span>Install All Missing</span>
-                    </button>
-                  )}
-                </Show>
-              </div>
-            </div>
-          </section>
-        )}
-      </Show>
-
-      {/* Metrics + Live Activity Two-Column Band */}
-      <div class="overview-split">
-        <section class="panel">
-          <div class="panel-header">
-            <div>
-              <div class="panel-title">Live Compute Telemetry</div>
-              <div class="panel-sub">Real-time host CPU, RAM, and GPU utilization (2.5s window)</div>
-            </div>
-            <div class="row">
-              <span class="badge badge-accent">CPU</span>
-              <span class="badge badge-sage">RAM</span>
-              <span class="badge badge-peach">GPU</span>
-            </div>
-          </div>
-          <div class="chart-wrap">
-            <Chart
-              data={telemetryHistory}
-              height={240}
-              yDomain={[0, 100]}
-              margin={{ top: 12, right: 16, bottom: 26, left: 36 }}
-            >
-              <CartesianGrid stroke="#1d1d1f" strokeDasharray="3 3" />
-              <XAxis dataKey="time" stroke="#5d5d66" />
-              <YAxis stroke="#5d5d66" />
-              <Area dataKey="cpu" name="CPU %" stroke="#b4a7e8" fill="#b4a7e8" fillOpacity={0.14} />
-              <Line dataKey="ram" name="RAM %" stroke="#9ed1b2" strokeWidth={2} />
-              <Line dataKey="gpu" name="GPU %" stroke="#e8c49e" strokeWidth={2} />
-              <ChartTooltip />
-            </Chart>
-          </div>
-        </section>
-
-        <section class="panel">
-          <div class="panel-header">
-            <div class="row" style="gap: 8px">
-              <Activity size={15} />
-              <div>
-                <div class="panel-title">Live Activity</div>
-                <div class="panel-sub">Streaming events from nexusd</div>
-              </div>
-            </div>
-            <button
-              type="button"
-              class="btn btn-ghost btn-sm"
-              onClick={() => taskDrawerOpen.set(true)}
-            >
-              <span>All</span>
-              <ArrowRight size={13} />
-            </button>
-          </div>
-
-          <div class="activity-list">
-            <For<TaskRecord>
-              each={recentTasks}
-              by={(t) => t.id}
-              fallback={<div class="empty">Waiting for cluster events…</div>}
-            >
-              {(t) => (
-                <div class="activity-item" onClick={() => taskDrawerOpen.set(true)}>
-                  <span
-                    class={
-                      t.status === "running"
-                        ? "task-icon accent"
-                        : t.status === "succeeded"
-                          ? "task-icon sage"
-                          : "task-icon rose"
-                    }
-                  >
-                    {t.status === "running" ? (
-                      <Loader2 size={13} class="spin" />
-                    ) : t.status === "succeeded" ? (
-                      <CheckCircle2 size={13} />
-                    ) : (
-                      <XCircle size={13} />
-                    )}
-                  </span>
-                  <div style="min-width: 0; flex: 1">
-                    <div class="activity-title">{t.title}</div>
-                    <div class="panel-sub mono">{t.summary}</div>
-                  </div>
-                  <span class="panel-sub mono">{fmtAgo(t.started_at_ms)}</span>
-                </div>
               )}
-            </For>
-          </div>
-        </section>
-      </div>
+            </Show>
+          </section>
+        )}
+      </Show>
 
-      {/* Fleet Summary Strip */}
-      <section class="stat-strip">
-        <Link href="/nodes" class="stat-tile">
-          <div class="row" style="justify-content: space-between">
-            <span class="stat-label">Machines</span>
-            <Server size={14} color="#90909a" />
-          </div>
-          <span class="stat-val mono">{() => nodes().length}</span>
-          <span class="stat-hint mono">
-            {() => `${voterCount()} voters · quorum ${quorumSize()}`}
-          </span>
-        </Link>
-
-        <Link href="/workloads" class="stat-tile">
-          <div class="row" style="justify-content: space-between">
-            <span class="stat-label">Workloads</span>
-            <Box size={14} color="#90909a" />
-          </div>
-          <span class="stat-val mono">
-            {() => `${runningWorkloadsCount()} / ${workloads().length}`}
-          </span>
-          <span class="stat-hint">VMs, unprivileged LXCs &amp; OCI</span>
-        </Link>
-
-        <Link href="/networking" class="stat-tile">
-          <div class="row" style="justify-content: space-between">
-            <span class="stat-label">SDN Networks</span>
-            <Network size={14} color="#90909a" />
-          </div>
-          <span class="stat-val mono">{() => networks().networks.length}</span>
-          <span class="stat-hint mono">
-            {() => `${networks().interfaces.length} host NIC(s) · split-DNS`}
-          </span>
-        </Link>
-
-        <Link href="/offload" class="stat-tile">
-          <div class="row" style="justify-content: space-between">
-            <span class="stat-label">Cloud Spend</span>
-            <Cloud size={14} color="#90909a" />
-          </div>
-          <span class="stat-val mono">{() => `$${totalMonthlySpend().toFixed(2)}`}</span>
-          <span class="stat-hint mono">
-            {() =>
-              totalMonthlyCap() > 0
-                ? `of $${totalMonthlyCap().toFixed(2)} hard cap`
-                : `${offloads().routes.length} route(s) configured`
-            }
-          </span>
-        </Link>
-      </section>
-
-      {/* Guided Getting-Started Strip (only shown until node has workloads & images) */}
+      {/* Guided Getting-Started Strip (only shown on a brand-new empty node) */}
       <Show when={needsOnboarding}>
         {() => (
           <section class="panel">
@@ -346,7 +449,7 @@ export function OverviewPage() {
               <div>
                 <div class="panel-title">Get Your Node Running</div>
                 <div class="panel-sub">
-                  Follow these quick steps to bring your cluster online with zero manual config files.
+                  Three quick steps to bring your first workload online.
                 </div>
               </div>
               <span class="badge badge-muted mono">

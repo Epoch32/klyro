@@ -11,10 +11,13 @@ import {
 } from "@epoch32/visage/ui";
 import type { ClusterNode, OffloadRouteInfo, WorkloadItem } from "./api";
 import {
+  canOperate,
+  createWorkloadTrigger,
   nodes,
   offloads,
   paletteOpen,
   pinnedNodeIds,
+  shortcutsOpen,
   taskDrawerOpen,
   togglePinNode,
   workloads
@@ -102,85 +105,56 @@ export function CommandPalette() {
           >
             <CommandInput
               class="v-cmd-input"
-              placeholder="Jump to any machine, workload, network, or page…"
+              placeholder="Jump to any workload, console, DNS, machine, or action…"
             />
             <CommandList class="v-cmd-list">
               {() => (
                 <>
                   <CommandEmpty class="v-cmd-empty">
-                    No matching machines or resources.
+                    No matching machines, workloads, or actions.
                   </CommandEmpty>
 
-                  <CommandGroup heading="Navigate" class="v-cmd-group">
+                  <CommandGroup heading="Quick Actions" class="v-cmd-group">
                     {() => (
                       <>
+                        <Show when={canOperate}>
+                          {() => (
+                            <CommandItem
+                              class="v-cmd-item"
+                              value="Deploy New Workload VM LXC Container"
+                              shortcut="Action"
+                              keywords={["create", "new", "vm", "lxc", "launch"]}
+                              onSelect={() => {
+                                createWorkloadTrigger.set(true);
+                                go("/workloads");
+                              }}
+                            >
+                              Deploy New Workload (VM / LXC / OCI)
+                            </CommandItem>
+                          )}
+                        </Show>
                         <CommandItem
                           class="v-cmd-item"
-                          value="Overview"
-                          keywords={["home", "metrics", "dashboard"]}
-                          onSelect={() => go("/")}
-                        >
-                          Overview
-                        </CommandItem>
-                        <CommandItem
-                          class="v-cmd-item"
-                          value="Machines"
-                          keywords={["nodes", "cluster", "raft", "servers"]}
-                          onSelect={() => go("/nodes")}
-                        >
-                          Machines
-                        </CommandItem>
-                        <CommandItem
-                          class="v-cmd-item"
-                          value="Workloads"
-                          keywords={["vm", "lxc", "oci", "containers"]}
-                          onSelect={() => go("/workloads")}
-                        >
-                          Workloads
-                        </CommandItem>
-                        <CommandItem
-                          class="v-cmd-item"
-                          value="Networking"
-                          keywords={["sdn", "dns", "ipam", "nics", "subnet"]}
-                          onSelect={() => go("/networking")}
-                        >
-                          Networking
-                        </CommandItem>
-                        <CommandItem
-                          class="v-cmd-item"
-                          value="Storage & Images"
-                          keywords={["disks", "iso", "templates", "pools"]}
-                          onSelect={() => go("/storage")}
-                        >
-                          Storage &amp; Images
-                        </CommandItem>
-                        <CommandItem
-                          class="v-cmd-item"
-                          value="Cloud Offload"
-                          keywords={["s3", "r2", "b2", "budget", "caps"]}
-                          onSelect={() => go("/offload")}
-                        >
-                          Cloud Offload
-                        </CommandItem>
-                        <CommandItem
-                          class="v-cmd-item"
-                          value="Interactive Console"
-                          keywords={["shell", "terminal", "ssh", "pty"]}
+                          value="Open Host Shell Terminal"
+                          shortcut="g c"
+                          keywords={["ssh", "console", "pty", "bash"]}
                           onSelect={() => go("/console")}
                         >
-                          Interactive Console
+                          Open Host Shell
                         </CommandItem>
                         <CommandItem
                           class="v-cmd-item"
-                          value="Settings"
-                          keywords={["updates", "vault", "tokens", "manifests"]}
-                          onSelect={() => go("/settings")}
+                          value="Manage Internal Split-DNS & DHCP"
+                          shortcut="DNS"
+                          keywords={["dnsmasq", "hostname", "record", "dhcp"]}
+                          onSelect={() => go("/networking?tab=dns")}
                         >
-                          Settings
+                          Manage Split-DNS &amp; Bridge DHCP
                         </CommandItem>
                         <CommandItem
                           class="v-cmd-item"
-                          value="Live Activity Drawer"
+                          value="Open Live Activity Drawer"
+                          shortcut="Tasks"
                           keywords={["tasks", "jobs", "events", "logs"]}
                           onSelect={() => {
                             paletteOpen.set(false);
@@ -189,17 +163,134 @@ export function CommandPalette() {
                         >
                           Open Live Activity Drawer
                         </CommandItem>
+                        <CommandItem
+                          class="v-cmd-item"
+                          value="Keyboard Shortcuts Help"
+                          shortcut="?"
+                          keywords={["keys", "hotkeys", "help"]}
+                          onSelect={() => {
+                            paletteOpen.set(false);
+                            shortcutsOpen.set(true);
+                          }}
+                        >
+                          Keyboard Shortcuts
+                        </CommandItem>
                       </>
                     )}
                   </CommandGroup>
+
+                  <CommandGroup heading="Navigate" class="v-cmd-group">
+                    {() => (
+                      <>
+                        <CommandItem
+                          class="v-cmd-item"
+                          value="Overview"
+                          shortcut="g o"
+                          keywords={["home", "metrics", "dashboard"]}
+                          onSelect={() => go("/")}
+                        >
+                          Overview
+                        </CommandItem>
+                        <CommandItem
+                          class="v-cmd-item"
+                          value="Workloads"
+                          shortcut="g w"
+                          keywords={["vm", "lxc", "oci", "containers"]}
+                          onSelect={() => go("/workloads")}
+                        >
+                          Workloads
+                        </CommandItem>
+                        <CommandItem
+                          class="v-cmd-item"
+                          value="Machines"
+                          shortcut="g m"
+                          keywords={["nodes", "cluster", "raft", "servers"]}
+                          onSelect={() => go("/nodes")}
+                        >
+                          Machines
+                        </CommandItem>
+                        <CommandItem
+                          class="v-cmd-item"
+                          value="Networking"
+                          shortcut="g n"
+                          keywords={["sdn", "dns", "ipam", "nics", "subnet"]}
+                          onSelect={() => go("/networking")}
+                        >
+                          Networking
+                        </CommandItem>
+                        <CommandItem
+                          class="v-cmd-item"
+                          value="Storage & Images"
+                          shortcut="g s"
+                          keywords={["disks", "iso", "templates", "pools"]}
+                          onSelect={() => go("/storage")}
+                        >
+                          Storage &amp; Images
+                        </CommandItem>
+                        <CommandItem
+                          class="v-cmd-item"
+                          value="Cloud Offload"
+                          shortcut="g l"
+                          keywords={["s3", "r2", "b2", "budget", "caps"]}
+                          onSelect={() => go("/offload")}
+                        >
+                          Cloud Offload
+                        </CommandItem>
+                        <CommandItem
+                          class="v-cmd-item"
+                          value="Settings"
+                          shortcut="g ,"
+                          keywords={["updates", "vault", "tokens", "manifests", "sso"]}
+                          onSelect={() => go("/settings")}
+                        >
+                          Settings
+                        </CommandItem>
+                      </>
+                    )}
+                  </CommandGroup>
+
+                  <Show when={() => workloads().length > 0}>
+                    {() => (
+                      <CommandGroup heading="Workloads & Consoles" class="v-cmd-group">
+                        {() => (
+                          <For<WorkloadItem> each={workloads} by={(w) => w.id}>
+                            {(w) => (
+                              <>
+                                <CommandItem
+                                  class="v-cmd-item"
+                                  value={`${w.id} ${w.kind}`}
+                                  shortcut={w.state}
+                                  keywords={[w.ip, w.dns_name, w.state, w.kind]}
+                                  onSelect={() => go(`/workloads/${encodeURIComponent(w.id)}`)}
+                                >
+                                  <span class="mono">{`${w.id}  ·  ${w.ip || w.kind}`}</span>
+                                </CommandItem>
+                                <CommandItem
+                                  class="v-cmd-item"
+                                  value={`Console ${w.id}`}
+                                  shortcut="Console"
+                                  keywords={["terminal", "shell", "serial", w.id]}
+                                  onSelect={() =>
+                                    go(`/workloads/${encodeURIComponent(w.id)}?tab=console`)
+                                  }
+                                >
+                                  <span class="mono">{`Open Console → ${w.id}`}</span>
+                                </CommandItem>
+                              </>
+                            )}
+                          </For>
+                        )}
+                      </CommandGroup>
+                    )}
+                  </Show>
 
                   <Show when={() => windowedNodes().length > 0}>
                     {() => (
                       <CommandGroup
                         heading={
                           matchingNodes().length > MAX_NODES_IN_PALETTE
-                            ? `Machines (${MAX_NODES_IN_PALETTE} of ${matchingNodes().length} · press * to pin)`
-                            : `Machines (${matchingNodes().length} · press * to pin)`
+                            ? `Machines (${MAX_NODES_IN_PALETTE} of ${matchingNodes().length} · * to pin)`
+                            : `Machines (${matchingNodes().length} · * to pin)`
                         }
                         class="v-cmd-group"
                       >
@@ -218,28 +309,6 @@ export function CommandPalette() {
                                     `${pinnedNodeIds().includes(n.node_id) ? "★ " : ""}node-${n.node_id}  ·  ${n.addr}`
                                   }
                                 </span>
-                              </CommandItem>
-                            )}
-                          </For>
-                        )}
-                      </CommandGroup>
-                    )}
-                  </Show>
-
-                  <Show when={() => workloads().length > 0}>
-                    {() => (
-                      <CommandGroup heading="Workloads" class="v-cmd-group">
-                        {() => (
-                          <For<WorkloadItem> each={workloads} by={(w) => w.id}>
-                            {(w) => (
-                              <CommandItem
-                                class="v-cmd-item"
-                                value={`${w.id} ${w.kind}`}
-                                shortcut={w.state}
-                                keywords={[w.ip, w.dns_name, w.state, w.kind]}
-                                onSelect={() => go(`/workloads/${encodeURIComponent(w.id)}`)}
-                              >
-                                <span class="mono">{`${w.id}  ·  ${w.kind}`}</span>
                               </CommandItem>
                             )}
                           </For>
@@ -272,6 +341,20 @@ export function CommandPalette() {
                 </>
               )}
             </CommandList>
+            <div class="palette-foot">
+              <span>
+                <span class="kbd">↑↓</span> Navigate
+              </span>
+              <span>
+                <span class="kbd">↵</span> Open
+              </span>
+              <span>
+                <span class="kbd">*</span> Pin machine
+              </span>
+              <span>
+                <span class="kbd">Esc</span> Close
+              </span>
+            </div>
           </Command>
         )}
       </CommandDialog>

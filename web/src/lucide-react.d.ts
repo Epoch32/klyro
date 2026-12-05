@@ -2,10 +2,12 @@ declare module "lucide-react" {
   import type { IconProps } from "@epoch32/visage/ui";
   export type LucideIcon = (props?: IconProps) => any;
   export const Activity: LucideIcon;
+  export const AlertTriangle: LucideIcon;
   export const ArrowRight: LucideIcon;
   export const Box: LucideIcon;
   export const Check: LucideIcon;
   export const CheckCircle2: LucideIcon;
+  export const ChevronDown: LucideIcon;
   export const ChevronRight: LucideIcon;
   export const Cloud: LucideIcon;
   export const Copy: LucideIcon;
@@ -16,11 +18,15 @@ declare module "lucide-react" {
   export const FileCode2: LucideIcon;
   export const Globe: LucideIcon;
   export const HardDrive: LucideIcon;
+  export const Keyboard: LucideIcon;
   export const KeyRound: LucideIcon;
   export const Layers: LucideIcon;
   export const LayoutDashboard: LucideIcon;
   export const Loader2: LucideIcon;
   export const LogOut: LucideIcon;
+  export const Maximize2: LucideIcon;
+  export const Menu: LucideIcon;
+  export const Minimize2: LucideIcon;
   export const MoreHorizontal: LucideIcon;
   export const Network: LucideIcon;
   export const Pin: LucideIcon;
@@ -33,6 +39,7 @@ declare module "lucide-react" {
   export const Settings: LucideIcon;
   export const Shield: LucideIcon;
   export const ShieldCheck: LucideIcon;
+  export const SlidersHorizontal: LucideIcon;
   export const Square: LucideIcon;
   export const Terminal: LucideIcon;
   export const Trash2: LucideIcon;

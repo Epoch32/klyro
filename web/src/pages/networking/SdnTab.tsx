@@ -3,10 +3,19 @@ import { Link } from "@epoch32/visage/router";
 import { toast } from "@epoch32/visage/ui";
 import { Trash2 } from "lucide-react";
 import { api, type SdnNetworkInfo } from "../../api";
+import { askConfirm } from "../../components/ConfirmDialog";
+import { CopyChip } from "../../components/CopyChip";
 import { isAdmin, networks, refreshNetworking } from "../../store";
 
 export function SdnTab() {
   async function handleDeleteNetwork(name: string) {
+    const ok = await askConfirm({
+      title: `Delete SDN network '${name}'?`,
+      description: "Removes this IPAM subnet pool from Nexus networking.",
+      confirmLabel: "Delete Network",
+      danger: true
+    });
+    if (!ok) return;
     try {
       await api.deleteNetwork(name);
       await refreshNetworking();
@@ -66,8 +75,12 @@ export function SdnTab() {
                                 {n.builtin ? <span class="badge badge-accent">default</span> : null}
                               </div>
                             </td>
-                            <td class="mono">{n.cidr}</td>
-                            <td class="mono">{n.gateway}</td>
+                            <td class="mono">
+                              <CopyChip value={n.cidr} />
+                            </td>
+                            <td class="mono">
+                              <CopyChip value={n.gateway} />
+                            </td>
                             <td>
                               <div class="meter-label mono">
                                 <span>{`${n.allocated_count} / ${n.capacity} IPs`}</span>
