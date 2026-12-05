@@ -1,0 +1,226 @@
+use super::{DnsmasqManager, DnsmasqStatus, WorkloadDnsHost};
+use std::fs;
+use std::net::Ipv4Addr;
+use std::path::{Path, PathBuf};
+use tokio::process::Command;
+use tracing::{info, warn};
+
+impl DnsmasqManager {
+    /// Writes `resolv.conf`, `hosts`, `dhcp-hosts`, and `dnsmasq.conf`, ensures `nxbr0` is up,
+    /// and either sends `SIGHUP` (zero-downtime reload) or spawns/restarts `dnsmasq`.
+    pub async fn sync(&self, workloads: &[WorkloadDnsHost]) -> DnsmasqStatus {
+        if let Err(e) = fs::create_dir_all(&self.run_dir) {
+            self.set_error(Some(format!("create dns run dir failed: {e}")));
+            return self.status();
+        }
+
+        let resolv_body = self.render_resolv_conf();
+        let hosts_body = self.render_hosts(workloads);
+        let dhcp_hosts_body = self.render_dhcp_hosts(workloads);
+        let conf_body = self.render_conf();
+
+        let _ = write_atomic(&self.resolv_conf_path(), &resolv_body);
+        let _ = write_atomic(&self.hosts_path(), &hosts_body);
+        let _ = write_atomic(&self.dhcp_hosts_path(), &dhcp_hosts_body);
+
+        let Some(bin) = find_dnsmasq_binary() else {
+            self.set_error(Some(
+                "dnsmasq binary not installed (install 'dnsmasq-base' from Settings → Appliance Stack or Networking)".into(),
+            ));
+            return self.status();
+        };
+
+        let prev_conf = fs::read_to_string(self.conf_path()).ok();
+        let conf_changed = prev_conf.as_deref() != Some(conf_body.as_str());
+        if conf_changed
+            && let Err(e) = write_atomic(&self.conf_path(), &conf_body)
+        {
+            self.set_error(Some(format!("failed to write dnsmasq.conf: {e}")));
+            return self.status();
+        }
+
+        let current_pid = self.running_pid();
+
+        // Fast path: dnsmasq is alive and only hosts/dhcp-hosts changed -> SIGHUP!
+        if let Some(pid) = current_pid
+            && !conf_changed
+        {
+            let res = Command::new("kill")
+                .args(["-HUP", &pid.to_string()])
+                .status()
+                .await;
+            if let Ok(st) = res
+                && st.success()
+            {
+                self.set_error(None);
+                return self.status();
+            }
+        }
+
+        // Stop old instance if running and config changed.
+        if let Some(pid) = current_pid {
+            let _ = Command::new("kill")
+                .args(["-TERM", &pid.to_string()])
+                .status()
+                .await;
+            tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+            if process_is_dnsmasq(pid) {
+                let _ = Command::new("kill")
+                    .args(["-KILL", &pid.to_string()])
+                    .status()
+                    .await;
+            }
+            let _ = fs::remove_file(self.pid_path());
+        }
+
+        // Ensure the SDN bridge (`nxbr0`) exists with its gateway IP before binding port 53.
+        if let Err(e) = ensure_sdn_bridge(&self.bridge, self.gateway, self.prefix_len).await {
+            self.set_error(Some(e));
+            return self.status();
+        }
+
+        let conf_arg = format!("--conf-file={}", self.conf_path().display());
+        match Command::new(&bin).arg(&conf_arg).output().await {
+            Ok(out) if out.status.success() => {
+                tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+                if let Some(pid) = self.running_pid() {
+                    info!(
+                        "Nexus SDN dnsmasq active (pid {pid}) on {}:53 (interface {})",
+                        self.gateway, self.bridge
+                    );
+                    self.set_error(None);
+                } else {
+                    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                    let msg = if stderr.is_empty() {
+                        "dnsmasq exited immediately after startup".into()
+                    } else {
+                        stderr
+                    };
+                    warn!("dnsmasq did not stay running: {msg}");
+                    self.set_error(Some(msg));
+                }
+            }
+            Ok(out) => {
+                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                let msg = if stderr.is_empty() {
+                    format!("dnsmasq failed with exit status {}", out.status)
+                } else {
+                    stderr
+                };
+                warn!("failed to start dnsmasq: {msg}");
+                self.set_error(Some(msg));
+            }
+            Err(e) => {
+                self.set_error(Some(format!("failed to execute {}: {e}", bin.display())));
+            }
+        }
+
+        self.status()
+    }
+
+    pub fn running_pid(&self) -> Option<u32> {
+        let raw = fs::read_to_string(self.pid_path()).ok()?;
+        let pid = raw.trim().parse::<u32>().ok()?;
+        if process_is_dnsmasq(pid) {
+            Some(pid)
+        } else {
+            None
+        }
+    }
+
+    pub fn status(&self) -> DnsmasqStatus {
+        let s = self.settings();
+        let installed = find_dnsmasq_binary().is_some();
+        let pid = self.running_pid();
+        let last_error = self.last_error.read().expect("dns error lock").clone();
+        DnsmasqStatus {
+            installed,
+            running: pid.is_some(),
+            pid,
+            bridge: self.bridge.clone(),
+            listen_ip: self.gateway.to_string(),
+            port: 53,
+            domain: s.domain.clone(),
+            search_domains: self.search_domains(),
+            upstream_servers: s.upstream_servers,
+            dhcp_enabled: s.enable_dhcp,
+            hosts_path: self.hosts_path().display().to_string(),
+            resolv_conf_path: self.resolv_conf_path().display().to_string(),
+            last_error,
+        }
+    }
+}
+
+/// Ensures the Linux SDN bridge (`nxbr0`) exists with its gateway IPv4 address, UP state,
+/// IPv4 forwarding, and `nftables` NAT masquerade.
+pub async fn ensure_sdn_bridge(
+    bridge: &str,
+    gateway: Ipv4Addr,
+    prefix_len: u8,
+) -> Result<(), String> {
+    let subnet_mask = if prefix_len == 0 {
+        0u32
+    } else {
+        !0u32 << (32 - prefix_len)
+    };
+    let subnet_net = Ipv4Addr::from(u32::from(gateway) & subnet_mask);
+    let subnet_cidr = format!("{subnet_net}/{prefix_len}");
+    let script = format!(
+        "set -e; \
+         ip link show {bridge} >/dev/null 2>&1 || (ip link add name {bridge} type bridge && ip addr add {gateway}/{prefix_len} dev {bridge} && ip link set {bridge} up); \
+         ip addr show dev {bridge} | grep -q '{gateway}/' || ip addr add {gateway}/{prefix_len} dev {bridge}; \
+         ip link set {bridge} up; \
+         sysctl -qw net.ipv4.ip_forward=1 || true; \
+         if command -v nft >/dev/null 2>&1; then \
+           nft list table ip nexus_nat >/dev/null 2>&1 || (nft add table ip nexus_nat && nft 'add chain ip nexus_nat postrouting {{ type nat hook postrouting priority srcnat; policy accept; }}' && nft add rule ip nexus_nat postrouting ip saddr {subnet_cidr} oifname != \"{bridge}\" masquerade); \
+         fi"
+    );
+    let out = Command::new("sh")
+        .args(["-c", &script])
+        .output()
+        .await
+        .map_err(|e| format!("failed to configure SDN bridge '{bridge}': {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "failed to bring up SDN bridge '{bridge}': {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(())
+}
+
+pub fn find_dnsmasq_binary() -> Option<PathBuf> {
+    for candidate in ["/usr/sbin/dnsmasq", "/usr/bin/dnsmasq", "/sbin/dnsmasq"] {
+        let p = Path::new(candidate);
+        if p.exists() {
+            return Some(p.to_path_buf());
+        }
+    }
+    if let Ok(path_var) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let p = dir.join("dnsmasq");
+            if p.exists() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+fn process_is_dnsmasq(pid: u32) -> bool {
+    let comm_path = format!("/proc/{pid}/comm");
+    if let Ok(comm) = fs::read_to_string(comm_path) {
+        return comm.trim() == "dnsmasq";
+    }
+    false
+}
+
+fn write_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("part");
+    fs::write(&tmp, contents)?;
+    fs::rename(&tmp, path)?;
+    Ok(())
+}

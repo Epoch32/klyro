@@ -74,6 +74,7 @@ pub struct CloudInitNet {
     pub ip: Ipv4Addr,
     pub prefix_len: u8,
     pub gateway: Ipv4Addr,
+    pub search_domains: Vec<String>,
 }
 
 /// Renders NoCloud `meta-data`, `user-data`, and `network-config` and writes a
@@ -225,9 +226,21 @@ pub fn render_network_config(cfg: &CloudInitConfig, net: &CloudInitNet) -> Strin
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())
             .collect();
-        out.push_str("    nameservers:\n      addresses:\n");
+        out.push_str("    nameservers:\n");
+        let searches: Vec<&str> = if net.search_domains.is_empty() {
+            vec!["nexus", "vm.nexus", "lxc.nexus", "oci.nexus"]
+        } else {
+            net.search_domains.iter().map(|s| s.as_str()).collect()
+        };
+        out.push_str("      search:\n");
+        for dom in searches {
+            out.push_str(&format!("        - {}\n", yaml_quote(dom)));
+        }
+        out.push_str("      addresses:\n");
         if dns.is_empty() {
-            out.push_str("        - 1.1.1.1\n        - 8.8.8.8\n");
+            // Point guests at the Nexus SDN gateway (`dnsmasq` on `nxbr0:53`) for
+            // internal hostname resolution + upstream recursive forwarding.
+            out.push_str(&format!("        - {}\n", net.gateway));
         } else {
             for ns in dns {
                 out.push_str(&format!("        - {}\n", yaml_quote(ns)));

@@ -1,0 +1,25 @@
+mod console;
+mod host;
+mod images;
+mod installer;
+mod sso;
+mod tasks;
+
+pub use console::{ConsoleEvent, ConsoleManager, ConsoleSessionInfo, CreateConsoleRequest};
+pub use host::{
+    HostInterfaceInfo, HostServiceInfo, HostSnapshot, StoragePoolInfo, probe_host_interfaces,
+    probe_storage_pools,
+};
+pub use images::{CatalogImage, LocalImageInfo, catalog_templates, scan_local_images, spawn_image_pull};
+pub use installer::spawn_component_install;
+pub use sso::{configure_sso_files_and_start, control_host_service};
+pub use tasks::{SystemEvent, TaskHub, TaskRecord};
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub(crate) fn now_unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}

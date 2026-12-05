@@ -19,6 +19,7 @@ pub struct LxcNetConfig {
     pub ip: Ipv4Addr,
     pub prefix_len: u8,
     pub gateway: Ipv4Addr,
+    pub resolv_conf: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -78,6 +79,14 @@ pub fn render_lxc_config(
     let _ = writeln!(cfg, "lxc.net.0.flags = up");
     let _ = writeln!(cfg, "lxc.net.0.ipv4.address = {}/{}", net.ip, net.prefix_len);
     let _ = writeln!(cfg, "lxc.net.0.ipv4.gateway = {}", net.gateway);
+
+    if let Some(resolv) = &net.resolv_conf {
+        let _ = writeln!(
+            cfg,
+            "lxc.mount.entry = {} etc/resolv.conf none bind,ro,create=file 0 0",
+            resolv.display()
+        );
+    }
 
     for (guest_path, mount) in spec.mounts.iter() {
         let host_src = resolve_mount_source(&mount.source, paths)?;
@@ -170,6 +179,7 @@ mod tests {
             ip: Ipv4Addr::new(10, 88, 0, 12),
             prefix_len: 24,
             gateway: Ipv4Addr::new(10, 88, 0, 1),
+            resolv_conf: Some(PathBuf::from("/var/lib/nexus/run/dns/resolv.conf")),
         };
 
         let cfg = render_lxc_config("media_ct", &spec, &net, &LxcHostPaths::default()).unwrap();
@@ -178,5 +188,6 @@ mod tests {
         assert!(cfg.contains("/run/nexus/fuse/tiered_media_fs media none bind,ro,create=dir"));
         assert!(cfg.contains("usr/local/bin/ffmpeg none bind,ro,create=file"));
         assert!(cfg.contains("NEXUS_FFMPEG_ROUTE=video_transcode"));
+        assert!(cfg.contains("/var/lib/nexus/run/dns/resolv.conf etc/resolv.conf none bind,ro,create=file"));
     }
 }

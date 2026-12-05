@@ -1,10 +1,6 @@
-use crate::system::{ConsoleManager, TaskHub};
-use crate::workloads::{WorkloadSummary, WorkloadSupervisor};
-use nexus_auth::AuthState;
-use nexus_core::manifest::{OffloadRoute, Provider, WriteMode};
+use super::{ControlService, is_valid_secret_path};
+use crate::workloads::WorkloadSummary;
 use nexus_core::validate::{ConfigBundle, Severity};
-use nexus_engine_s3::{BucketConfig, HttpS3Backend, ObjectBackend, S3Credentials, S3GatewayState};
-use nexus_offload_router::OffloadRouter;
 use nexus_proto::api::nexus_control_server::NexusControl;
 use nexus_proto::api::{
     ApplyRequest, ApplyResponse, ApplyUpdatesRequest, ApplyUpdatesResponse, CheckUpdatesRequest,
@@ -18,134 +14,11 @@ use nexus_proto::api::{
     SetUpdateChannelRequest, SetUpdateChannelResponse, SnapshotRecord, StartWorkloadRequest,
     StatusRequest, StatusResponse, StopWorkloadRequest, WorkloadActionResponse, WorkloadInfo,
 };
-use nexus_raft::{ClusterState, NexusRaft, StateCommand, StateResponse};
-use nexus_sdn::SplitDnsZone;
-use nexus_updater::{ApplyOptions, QuorumContext, UpdateChannel, UpdateManager, UpdaterError};
-use nexus_vault::Vault;
+use nexus_raft::{StateCommand, StateResponse};
+use nexus_updater::{ApplyOptions, QuorumContext, UpdateChannel, UpdaterError};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Arc;
 use tonic::{Request, Response, Status};
-use tracing::warn;
-
-#[derive(Clone)]
-pub struct ControlService {
-    pub raft: NexusRaft,
-    pub vault: Arc<Vault>,
-    pub router: OffloadRouter,
-    pub s3_state: S3GatewayState,
-    pub dns_zone: SplitDnsZone,
-    pub updater: UpdateManager,
-    pub workloads: WorkloadSupervisor,
-    pub auth: AuthState,
-    pub tasks: TaskHub,
-    pub console: ConsoleManager,
-    pub data_dir: PathBuf,
-    pub grpc_addr: String,
-    pub demo_nodes: u64,
-}
-
-impl ControlService {
-    /// Returns live Raft cluster members plus any dev-mode `--demo-nodes` peers for UI testing.
-    pub fn cluster_members(&self) -> (Option<u64>, Vec<nexus_raft::ClusterMember>) {
-        let (leader, mut members) = self.raft.members();
-        if self.demo_nodes > 1 {
-            let existing: std::collections::BTreeSet<u64> =
-                members.iter().map(|m| m.node_id).collect();
-            for id in 2..=self.demo_nodes {
-                if existing.contains(&id) {
-                    continue;
-                }
-                let rack = ((id - 1) / 40) + 1;
-                let host = ((id - 1) % 40) + 10;
-                members.push(nexus_raft::ClusterMember {
-                    node_id: id,
-                    addr: format!("10.20.{rack}.{host}:50051"),
-                    is_voter: id <= 5,
-                    is_leader: false,
-                });
-            }
-        }
-        (leader, members)
-    }
-
-    /// Hot-reloads router tables, S3 buckets/SigV4 upstreams, and split-DNS from committed Raft state.
-    pub fn sync_live_engines(&self, state: &ClusterState) -> Result<(), String> {
-        self.router
-            .reload(state.providers.clone(), state.offloads.clone())
-            .map_err(|e| e.to_string())?;
-
-        let mut buckets = BTreeMap::new();
-        for (route_id, route) in &state.offloads {
-            if let OffloadRoute::S3(s3) = route {
-                buckets.insert(
-                    s3.bucket.clone(),
-                    BucketConfig {
-                        route_id: route_id.clone(),
-                        client_encryption: s3.client_encryption,
-                        write_mode: s3
-                            .cache
-                            .as_ref()
-                            .map(|c| c.write_mode)
-                            .unwrap_or(WriteMode::WriteBack),
-                    },
-                );
-            }
-        }
-
-        let mut backends: BTreeMap<String, Arc<dyn ObjectBackend>> = BTreeMap::new();
-        for (prov_id, prov) in &state.providers {
-            if let Provider::S3(s3) = prov {
-                let secret_path = s3
-                    .credentials
-                    .as_str()
-                    .strip_prefix("vault://")
-                    .unwrap_or(s3.credentials.as_str());
-                if let Some(sealed) = state.secrets.get(secret_path) {
-                    match self
-                        .vault
-                        .unseal(secret_path, sealed)
-                        .map_err(|e| e.to_string())
-                        .and_then(|raw| S3Credentials::parse_vault_bytes(&raw).map_err(|e| e.to_string()))
-                        .and_then(|creds| {
-                            HttpS3Backend::new(
-                                &s3.endpoint,
-                                &s3.region,
-                                creds,
-                                s3.force_path_style,
-                            )
-                            .map_err(|e| e.to_string())
-                        }) {
-                        Ok(client) => {
-                            backends.insert(format!("provider.{prov_id}"), Arc::new(client));
-                        }
-                        Err(e) => warn!("skipping S3 backend provider.{prov_id}: {e}"),
-                    }
-                }
-            }
-        }
-        self.s3_state.reload(buckets, backends);
-
-        // Register workload DNS entries on the split-DNS zone using IPAM-allocated SDN IPs.
-        for (id, wk) in &state.workloads {
-            if let Ok(plan) = self.workloads.plan(id, wk)
-                && !plan.dns_name.is_empty()
-            {
-                self.dns_zone.register(&plan.dns_name, plan.ip);
-            }
-        }
-        Ok(())
-    }
-}
-
-fn is_valid_secret_path(path: &str) -> bool {
-    !path.is_empty()
-        && !path.starts_with('/')
-        && !path.contains("..")
-        && path
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'-'))
-}
 
 #[tonic::async_trait]
 impl NexusControl for ControlService {

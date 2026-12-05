@@ -1,7 +1,14 @@
+pub mod repo;
+pub mod snapshot;
+
+pub use repo::{PendingPackage, RepoConfig, UpdateChannel, parse_apt_upgradable};
+pub use snapshot::{
+    CommandSpec, QuorumContext, RollbackResult, SnapshotBackend, SnapshotInfo,
+    check_quorum_safety, validate_snapshot_name,
+};
+
 use serde::{Deserialize, Serialize};
-use std::fs;
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
 use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 use tokio::process::Command;
@@ -17,7 +24,9 @@ pub const SNAPSHOT_PREFIX: &str = "nexus-pre-upgrade-";
 pub enum UpdaterError {
     #[error("invalid update channel '{0}' (expected stable, testing, or nightly)")]
     InvalidChannel(String),
-    #[error("invalid repository URL '{0}' (must start with https:// or http:// and contain no whitespace)")]
+    #[error(
+        "invalid repository URL '{0}' (must start with https:// or http:// and contain no whitespace)"
+    )]
     InvalidRepoUrl(String),
     #[error("invalid snapshot name '{0}'")]
     InvalidSnapshotName(String),
@@ -31,373 +40,6 @@ pub enum UpdaterError {
     CommandFailed { program: String, stderr: String },
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum UpdateChannel {
-    Stable,
-    Testing,
-    Nightly,
-}
-
-impl UpdateChannel {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Stable => "stable",
-            Self::Testing => "testing",
-            Self::Nightly => "nightly",
-        }
-    }
-}
-
-impl FromStr for UpdateChannel {
-    type Err = UpdaterError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "stable" | "main" => Ok(Self::Stable),
-            "testing" | "rc" => Ok(Self::Testing),
-            "nightly" | "unstable" => Ok(Self::Nightly),
-            other => Err(UpdaterError::InvalidChannel(other.to_string())),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RepoConfig {
-    pub channel: UpdateChannel,
-    pub repo_url: String,
-    pub suite: String,
-    pub keyring_path: PathBuf,
-    pub sources_path: PathBuf,
-}
-
-impl Default for RepoConfig {
-    fn default() -> Self {
-        Self {
-            channel: UpdateChannel::Stable,
-            repo_url: DEFAULT_REPO_URL.into(),
-            suite: DEFAULT_SUITE.into(),
-            keyring_path: PathBuf::from(DEFAULT_KEYRING_PATH),
-            sources_path: PathBuf::from(DEFAULT_SOURCES_PATH),
-        }
-    }
-}
-
-impl RepoConfig {
-    pub fn validate(&self) -> Result<(), UpdaterError> {
-        let url = self.repo_url.trim();
-        let valid_scheme = url.starts_with("https://") || url.starts_with("http://");
-        if !valid_scheme || url.chars().any(char::is_whitespace) {
-            return Err(UpdaterError::InvalidRepoUrl(self.repo_url.clone()));
-        }
-        Ok(())
-    }
-
-    pub fn render_deb822(&self) -> Result<String, UpdaterError> {
-        self.validate()?;
-        Ok(format!(
-            "Types: deb\n\
-             URIs: {}\n\
-             Suites: {}\n\
-             Components: {}\n\
-             Architectures: amd64\n\
-             Signed-By: {}\n",
-            self.repo_url.trim().trim_end_matches('/'),
-            self.suite,
-            self.channel.as_str(),
-            self.keyring_path.display()
-        ))
-    }
-
-    pub fn parse_deb822(content: &str, sources_path: PathBuf) -> Option<Self> {
-        let mut repo_url = None;
-        let mut suite = None;
-        let mut channel = None;
-        let mut keyring_path = None;
-
-        for line in content.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            if let Some((key, val)) = line.split_once(':') {
-                let val = val.trim();
-                match key.trim() {
-                    "URIs" => repo_url = Some(val.to_string()),
-                    "Suites" => suite = Some(val.to_string()),
-                    "Components" => channel = val.split_whitespace().next().and_then(|c| c.parse().ok()),
-                    "Signed-By" => keyring_path = Some(PathBuf::from(val)),
-                    _ => {}
-                }
-            }
-        }
-
-        Some(Self {
-            channel: channel.unwrap_or(UpdateChannel::Stable),
-            repo_url: repo_url?,
-            suite: suite.unwrap_or_else(|| DEFAULT_SUITE.into()),
-            keyring_path: keyring_path.unwrap_or_else(|| PathBuf::from(DEFAULT_KEYRING_PATH)),
-            sources_path,
-        })
-    }
-
-    pub fn load_or_default(sources_path: &Path) -> Self {
-        fs::read_to_string(sources_path)
-            .ok()
-            .and_then(|raw| Self::parse_deb822(&raw, sources_path.to_path_buf()))
-            .unwrap_or_else(|| Self {
-                sources_path: sources_path.to_path_buf(),
-                ..Self::default()
-            })
-    }
-
-    pub fn write_atomic(&self) -> Result<(), UpdaterError> {
-        let rendered = self.render_deb822()?;
-        if let Some(parent) = self.sources_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let tmp = self.sources_path.with_extension("sources.tmp");
-        fs::write(&tmp, rendered)?;
-        fs::rename(&tmp, &self.sources_path)?;
-        Ok(())
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommandSpec {
-    pub program: String,
-    pub args: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SnapshotBackend {
-    Zfs { root_dataset: String },
-    LvmThin { vg: String, lv: String },
-    None,
-}
-
-impl SnapshotBackend {
-    pub fn label(&self) -> &'static str {
-        match self {
-            Self::Zfs { .. } => "zfs",
-            Self::LvmThin { .. } => "lvm-thin",
-            Self::None => "none",
-        }
-    }
-
-    /// Detects the root filesystem snapshot capability from `/proc/mounts` lines.
-    pub fn detect_from_mounts(mounts: &str) -> Self {
-        for line in mounts.lines() {
-            let mut parts = line.split_whitespace();
-            let (Some(device), Some(mountpoint), Some(fstype)) =
-                (parts.next(), parts.next(), parts.next())
-            else {
-                continue;
-            };
-            if mountpoint != "/" {
-                continue;
-            }
-            if fstype == "zfs" {
-                return Self::Zfs {
-                    root_dataset: device.to_string(),
-                };
-            }
-            if let Some(mapper) = device.strip_prefix("/dev/mapper/")
-                && let Some((vg, lv)) = split_lvm_mapper_name(mapper)
-            {
-                return Self::LvmThin { vg, lv };
-            }
-        }
-        Self::None
-    }
-
-    pub fn detect_host() -> Self {
-        fs::read_to_string("/proc/mounts")
-            .map(|m| Self::detect_from_mounts(&m))
-            .unwrap_or(Self::None)
-    }
-
-    pub fn plan_create(&self, snapshot_name: &str) -> Result<Option<CommandSpec>, UpdaterError> {
-        validate_snapshot_name(snapshot_name)?;
-        Ok(match self {
-            Self::Zfs { root_dataset } => Some(CommandSpec {
-                program: "zfs".into(),
-                args: vec!["snapshot".into(), format!("{root_dataset}@{snapshot_name}")],
-            }),
-            Self::LvmThin { vg, lv } => Some(CommandSpec {
-                program: "lvcreate".into(),
-                args: vec![
-                    "-s".into(),
-                    "-n".into(),
-                    snapshot_name.into(),
-                    format!("/dev/{vg}/{lv}"),
-                ],
-            }),
-            Self::None => None,
-        })
-    }
-
-    pub fn plan_rollback(&self, snapshot_name: &str) -> Result<Option<CommandSpec>, UpdaterError> {
-        validate_snapshot_name(snapshot_name)?;
-        Ok(match self {
-            Self::Zfs { root_dataset } => Some(CommandSpec {
-                program: "zfs".into(),
-                args: vec![
-                    "rollback".into(),
-                    "-r".into(),
-                    format!("{root_dataset}@{snapshot_name}"),
-                ],
-            }),
-            Self::LvmThin { vg, .. } => Some(CommandSpec {
-                program: "lvconvert".into(),
-                args: vec!["--merge".into(), format!("/dev/{vg}/{snapshot_name}")],
-            }),
-            Self::None => None,
-        })
-    }
-
-    pub fn plan_list(&self) -> Option<CommandSpec> {
-        match self {
-            Self::Zfs { root_dataset } => Some(CommandSpec {
-                program: "zfs".into(),
-                args: vec![
-                    "list".into(),
-                    "-H".into(),
-                    "-t".into(),
-                    "snapshot".into(),
-                    "-o".into(),
-                    "name,creation".into(),
-                    "-r".into(),
-                    root_dataset.clone(),
-                ],
-            }),
-            Self::LvmThin { vg, .. } => Some(CommandSpec {
-                program: "lvs".into(),
-                args: vec![
-                    "--noheadings".into(),
-                    "-o".into(),
-                    "lv_name,lv_time".into(),
-                    vg.clone(),
-                ],
-            }),
-            Self::None => None,
-        }
-    }
-}
-
-/// Splits `/dev/mapper/vg--name-lv--root` into `("vg-name", "lv-root")` per device-mapper escaping rules.
-fn split_lvm_mapper_name(mapper: &str) -> Option<(String, String)> {
-    let bytes = mapper.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'-' {
-            if i + 1 < bytes.len() && bytes[i + 1] == b'-' {
-                i += 2;
-                continue;
-            }
-            let vg = mapper[..i].replace("--", "-");
-            let lv = mapper[i + 1..].replace("--", "-");
-            if !vg.is_empty() && !lv.is_empty() {
-                return Some((vg, lv));
-            }
-            return None;
-        }
-        i += 1;
-    }
-    None
-}
-
-pub fn validate_snapshot_name(name: &str) -> Result<(), UpdaterError> {
-    let valid = !name.is_empty()
-        && name.len() <= 96
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-        && !name.contains("..");
-    if valid {
-        Ok(())
-    } else {
-        Err(UpdaterError::InvalidSnapshotName(name.to_string()))
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PendingPackage {
-    pub name: String,
-    pub current_version: String,
-    pub candidate_version: String,
-    pub is_nexus_package: bool,
-    pub requires_reboot: bool,
-}
-
-/// Parses `apt list --upgradable` stdout into structured pending package entries.
-pub fn parse_apt_upgradable(output: &str) -> Vec<PendingPackage> {
-    let mut pkgs = Vec::new();
-    for line in output.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with("Listing") || line.starts_with("WARNING:") {
-            continue;
-        }
-        let Some((pkg_repo, rest)) = line.split_once(' ') else {
-            continue;
-        };
-        let Some((name, _repo)) = pkg_repo.split_once('/') else {
-            continue;
-        };
-        let candidate = rest.split_whitespace().next().unwrap_or_default();
-        let current = rest
-            .split("upgradable from: ")
-            .nth(1)
-            .and_then(|s| s.strip_suffix(']'))
-            .unwrap_or("unknown");
-
-        let is_nexus = name.starts_with("nexus-");
-        let requires_reboot = name.starts_with("linux-image-")
-            || name.starts_with("systemd")
-            || name == "libc6"
-            || name.starts_with("zfs-dkms");
-
-        pkgs.push(PendingPackage {
-            name: name.to_string(),
-            current_version: current.to_string(),
-            candidate_version: candidate.to_string(),
-            is_nexus_package: is_nexus,
-            requires_reboot,
-        });
-    }
-    pkgs
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct QuorumContext {
-    pub total_voters: usize,
-    pub is_leader: bool,
-}
-
-/// Prevents taking down a Raft quorum during disruptive/rebooting updates unless `--force` is passed.
-pub fn check_quorum_safety(
-    quorum: QuorumContext,
-    reboot_expected: bool,
-    force: bool,
-) -> Result<(), UpdaterError> {
-    if force || !reboot_expected || quorum.total_voters <= 1 {
-        return Ok(());
-    }
-    if quorum.total_voters == 2 {
-        return Err(UpdaterError::QuorumBlocked(
-            "2-node Raft cluster would lose majority during reboot; add a 3rd voter or pass --force"
-                .into(),
-        ));
-    }
-    if quorum.is_leader {
-        return Err(UpdaterError::QuorumBlocked(
-            "this node is the active Raft leader; upgrade follower nodes first or pass --force"
-                .into(),
-        ));
-    }
-    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -427,20 +69,6 @@ pub struct ApplyResult {
     pub message: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SnapshotInfo {
-    pub id: String,
-    pub backend: String,
-    pub created: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RollbackResult {
-    pub snapshot_id: String,
-    pub reboot_required: bool,
-    pub message: String,
-}
-
 #[derive(Clone)]
 pub struct UpdateManager {
     sources_path: PathBuf,
@@ -449,7 +77,10 @@ pub struct UpdateManager {
 
 impl Default for UpdateManager {
     fn default() -> Self {
-        Self::new(PathBuf::from(DEFAULT_SOURCES_PATH), SnapshotBackend::detect_host())
+        Self::new(
+            PathBuf::from(DEFAULT_SOURCES_PATH),
+            SnapshotBackend::detect_host(),
+        )
     }
 }
 
@@ -482,12 +113,14 @@ impl UpdateManager {
 
     pub async fn check_updates(&self) -> Result<UpdateCheckResult, UpdaterError> {
         let cfg = self.repo_config();
-        run_cmd("apt-get", &["update", "-q"]).await.map_err(|e| match e {
-            UpdaterError::Io(io) if io.kind() == std::io::ErrorKind::NotFound => {
-                UpdaterError::AptUnavailable("apt-get not found in PATH".into())
-            }
-            other => other,
-        })?;
+        run_cmd("apt-get", &["update", "-q"])
+            .await
+            .map_err(|e| match e {
+                UpdaterError::Io(io) if io.kind() == std::io::ErrorKind::NotFound => {
+                    UpdaterError::AptUnavailable("apt-get not found in PATH".into())
+                }
+                other => other,
+            })?;
         let out = run_cmd("apt", &["list", "--upgradable"]).await?;
         let pending = parse_apt_upgradable(&out);
         let reboot_flag = Path::new("/var/run/reboot-required").exists();
@@ -556,7 +189,9 @@ impl UpdateManager {
                 run_spec(&spec).await?;
                 snapshot_id = Some(snap_name);
             } else {
-                warn!("root filesystem does not support atomic snapshots; continuing without snapshot");
+                warn!(
+                    "root filesystem does not support atomic snapshots; continuing without snapshot"
+                );
             }
         }
 
@@ -577,7 +212,12 @@ impl UpdateManager {
         }
 
         let arg_refs: Vec<&str> = apt_args.iter().map(String::as_str).collect();
-        run_cmd_env("apt-get", &arg_refs, &[("DEBIAN_FRONTEND", "noninteractive")]).await?;
+        run_cmd_env(
+            "apt-get",
+            &arg_refs,
+            &[("DEBIAN_FRONTEND", "noninteractive")],
+        )
+        .await?;
 
         let reboot_now = Path::new("/var/run/reboot-required").exists() || reboot_expected;
         Ok(ApplyResult {
@@ -623,7 +263,10 @@ impl UpdateManager {
         Ok(snaps)
     }
 
-    pub async fn rollback_snapshot(&self, snapshot_id: &str) -> Result<RollbackResult, UpdaterError> {
+    pub async fn rollback_snapshot(
+        &self,
+        snapshot_id: &str,
+    ) -> Result<RollbackResult, UpdaterError> {
         let Some(spec) = self.snapshot_backend.plan_rollback(snapshot_id)? else {
             return Err(UpdaterError::SnapshotUnavailable);
         };
@@ -739,37 +382,53 @@ linux-image-6.1.0-28-amd64/bookworm-security 6.1.119-1 amd64 [upgradable from: 6
 
     #[test]
     fn quorum_safety_protects_ha_clusters_on_reboot() {
-        // Single node always allowed
         assert!(check_quorum_safety(
-            QuorumContext { total_voters: 1, is_leader: true },
+            QuorumContext {
+                total_voters: 1,
+                is_leader: true
+            },
             true,
             false
-        ).is_ok());
+        )
+        .is_ok());
 
-        // 2-node cluster blocked on reboot unless forced
         assert!(check_quorum_safety(
-            QuorumContext { total_voters: 2, is_leader: false },
+            QuorumContext {
+                total_voters: 2,
+                is_leader: false
+            },
             true,
             false
-        ).is_err());
+        )
+        .is_err());
 
-        // 3-node leader blocked on reboot unless forced, follower allowed
         assert!(check_quorum_safety(
-            QuorumContext { total_voters: 3, is_leader: true },
+            QuorumContext {
+                total_voters: 3,
+                is_leader: true
+            },
             true,
             false
-        ).is_err());
+        )
+        .is_err());
         assert!(check_quorum_safety(
-            QuorumContext { total_voters: 3, is_leader: false },
+            QuorumContext {
+                total_voters: 3,
+                is_leader: false
+            },
             true,
             false
-        ).is_ok());
+        )
+        .is_ok());
 
-        // Non-rebooting nexus-only upgrade always allowed on leader
         assert!(check_quorum_safety(
-            QuorumContext { total_voters: 3, is_leader: true },
+            QuorumContext {
+                total_voters: 3,
+                is_leader: true
+            },
             false,
             false
-        ).is_ok());
+        )
+        .is_ok());
     }
 }

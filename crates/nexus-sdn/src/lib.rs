@@ -1,9 +1,14 @@
 pub mod bridge;
 pub mod dns;
+pub mod dnsmasq;
 pub mod ipam;
 
 pub use bridge::{BridgeSpec, SystemCmd, execute_cmds, plan_bridge_setup, plan_tap_attach};
 pub use dns::{SplitDnsServer, SplitDnsZone, build_a_query, handle_dns_packet};
+pub use dnsmasq::{
+    DnsSettings, DnsmasqManager, DnsmasqStatus, WorkloadDnsHost, ensure_sdn_bridge,
+    find_dnsmasq_binary, normalize_fqdn,
+};
 pub use ipam::{Ipam, SubnetPool};
 
 use thiserror::Error;

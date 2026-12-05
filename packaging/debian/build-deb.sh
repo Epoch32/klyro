@@ -45,7 +45,7 @@ PKG="${STAGE_DIR}/nexus-daemon_${VERSION}_${ARCH}"
 build_pkg "nexus-daemon" \
   "Nexus control-plane, offload daemon, and first-boot TUI wizard" \
   "ca-certificates, curl, iproute2, nftables" \
-  "caddy, avahi-daemon, libnss-mdns, bridge-utils, qemu-system-x86, qemu-utils, ovmf, lxc, containerd, lvm2, fuse3"
+  "dnsmasq-base, caddy, avahi-daemon, libnss-mdns, bridge-utils, qemu-system-x86, qemu-utils, ovmf, lxc, containerd, lvm2, fuse3"
 install -Dm755 "${ROOT_DIR}/target/release/nexusd" "${PKG}/usr/bin/nexusd"
 install -Dm755 "${ROOT_DIR}/target/release/nexus-setup" "${PKG}/usr/bin/nexus-setup"
 install -Dm755 "${ROOT_DIR}/packaging/debian/scripts/nexus-issue-banner.sh" "${PKG}/usr/local/libexec/nexus/nexus-issue-banner.sh"

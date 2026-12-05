@@ -141,10 +141,10 @@ export function CloudInitFields(props: { draft: CloudInitDraft; alwaysExpanded?:
                 </select>
               </div>
               <div class="field">
-                <label class="field-label">DNS Nameservers (comma-separated)</label>
+                <label class="field-label">DNS Nameservers (leave blank for SDN DNS)</label>
                 <input
                   class="input mono"
-                  placeholder="1.1.1.1, 8.8.8.8"
+                  placeholder="Auto (SDN Gateway 10.88.0.1)"
                   value={d.nameserversText}
                   onInput={(e: Event) =>
                     d.nameserversText.set((e.target as HTMLInputElement).value)

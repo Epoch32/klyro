@@ -356,6 +356,29 @@ export const api = {
     apiFetch<{ deleted: string }>(`/v1/networks/${encodeURIComponent(name)}`, {
       method: "DELETE"
     }),
+  upsertDnsRecord: (fqdn: string, ip: string) =>
+    apiFetch<{ fqdn: string; ip: string; dnsmasq: DnsmasqStatus }>("/v1/networks/dns/records", {
+      method: "POST",
+      body: JSON.stringify({ fqdn, ip })
+    }),
+  deleteDnsRecord: (fqdn: string) =>
+    apiFetch<{ deleted: string; dnsmasq: DnsmasqStatus }>(
+      `/v1/networks/dns/records/${encodeURIComponent(fqdn)}`,
+      { method: "DELETE" }
+    ),
+  updateDnsConfig: (payload: {
+    domain?: string;
+    upstream_servers?: string[];
+    enable_dhcp?: boolean;
+  }) =>
+    apiFetch<{ dnsmasq: DnsmasqStatus }>("/v1/networks/dns/config", {
+      method: "PUT",
+      body: JSON.stringify(payload)
+    }),
+  reloadDns: () =>
+    apiFetch<{ dnsmasq: DnsmasqStatus }>("/v1/networks/dns/reload", {
+      method: "POST"
+    }),
   storage: () => apiFetch<StorageResponse>("/v1/storage"),
   pullImage: (catalogId: string, url = "") =>
     apiFetch<{ task_id: string }>("/v1/images/pull", {
@@ -459,12 +482,30 @@ export interface DnsRecordInfo {
   fqdn: string;
   ip: string;
   kind: string;
+  source?: "workload" | "custom" | string;
+}
+
+export interface DnsmasqStatus {
+  installed: boolean;
+  running: boolean;
+  pid: number | null;
+  bridge: string;
+  listen_ip: string;
+  port: number;
+  domain: string;
+  search_domains: string[];
+  upstream_servers: string[];
+  dhcp_enabled: boolean;
+  hosts_path: string;
+  resolv_conf_path: string;
+  last_error: string | null;
 }
 
 export interface NetworksResponse {
   networks: SdnNetworkInfo[];
   dns_records: DnsRecordInfo[];
   offload_gateway: string;
+  dnsmasq?: DnsmasqStatus;
   interfaces: HostInterfaceInfo[];
 }
 

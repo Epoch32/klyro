@@ -9,6 +9,7 @@ description = "Linux SDN (bridges, VLANs, nftables), subnet IPAM, and embedded s
 
 [dependencies]
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true

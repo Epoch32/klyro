@@ -1,19 +1,25 @@
-import { For, Show, signal } from "@epoch32/visage";
-import { Dialog, toast } from "@epoch32/visage/ui";
-import { Globe, Network as NetworkIcon, Plus, Trash2, Wifi } from "lucide-react";
-import {
-  api,
-  type DnsRecordInfo,
-  type HostInterfaceInfo,
-  type SdnNetworkInfo
-} from "../api";
-import { fmtMem, isAdmin, networks, refreshNetworking } from "../store";
+import { computed, Show, signal } from "@epoch32/visage";
+import { Dialog, Tabs, toast } from "@epoch32/visage/ui";
+import { Globe, Network as NetworkIcon, Plus, Wifi } from "lucide-react";
+import { api } from "../api";
+import { isAdmin, networks, refreshNetworking } from "../store";
+import { InterfacesTab } from "./networking/InterfacesTab";
+import { SdnTab } from "./networking/SdnTab";
+import { SplitDnsTab } from "./networking/SplitDnsTab";
 
 export function NetworkingPage() {
+  const activeTab = signal("sdn");
   const createOpen = signal(false);
   const netName = signal("");
   const netCidr = signal("10.89.0.0/24");
   const busy = signal(false);
+
+  const totalLeases = computed(() =>
+    networks().networks.reduce((sum, n) => sum + n.allocated_count, 0)
+  );
+  const upInterfacesCount = computed(
+    () => networks().interfaces.filter((i) => i.state === "up").length
+  );
 
   async function handleCreateNetwork(e: Event) {
     e.preventDefault();
@@ -37,15 +43,6 @@ export function NetworkingPage() {
     }
   }
 
-  async function handleDeleteNetwork(name: string) {
-    try {
-      await api.deleteNetwork(name);
-      await refreshNetworking();
-      toast.info(`Removed network '${name}'`);
-    } catch (err: any) {
-      toast.error(err?.message || `Failed to delete '${name}'`);
-    }
-  }
 
   return (
     <>
@@ -53,7 +50,7 @@ export function NetworkingPage() {
         <div>
           <h1 class="page-title">Networking</h1>
           <p class="page-subtitle">
-            SDN virtual subnets, IPAM allocations, internal split-DNS, and physical host interfaces.
+            SDN virtual subnets, IPAM leases, host interfaces, and internal split-DNS.
           </p>
         </div>
         <Show when={isAdmin}>
@@ -70,215 +67,85 @@ export function NetworkingPage() {
         </Show>
       </header>
 
-      {/* SDN Virtual Networks */}
-      <section class="table-shell">
-        <div class="table-bar">
-          <div class="row" style="gap: 8px">
-            <NetworkIcon size={15} />
-            <span class="panel-title">SDN Virtual Networks</span>
+      {/* Spacious 3-Tile Network Summary */}
+      <section class="stat-strip" style="grid-template-columns: repeat(3, minmax(0, 1fr))">
+        <button
+          type="button"
+          class="stat-tile"
+          style="text-align: left; cursor: pointer"
+          onClick={() => activeTab.set("sdn")}
+        >
+          <div class="row" style="justify-content: space-between">
+            <span class="stat-label">SDN Subnets</span>
+            <NetworkIcon size={14} color="#b4a7e8" />
           </div>
-          <span class="panel-sub mono">
-            {() => `${networks().networks.length} subnet pool(s)`}
-          </span>
-        </div>
+          <span class="stat-val mono">{() => networks().networks.length}</span>
+          <span class="stat-hint mono">{() => `${totalLeases()} active IP lease(s)`}</span>
+        </button>
 
-        <table>
-          <thead>
-            <tr>
-              <th>Network</th>
-              <th>CIDR Subnet</th>
-              <th>Gateway / DNS</th>
-              <th>IPAM Utilization</th>
-              <th>Active Leases</th>
-              <th style="width: 72px" />
-            </tr>
-          </thead>
-          <tbody>
-            <For<SdnNetworkInfo>
-              each={() => networks().networks}
-              by={(n) => n.name}
-              fallback={
-                <tr>
-                  <td colSpan={6}>
-                    <div class="empty">No SDN networks registered.</div>
-                  </td>
-                </tr>
-              }
-            >
-              {(n) => {
-                const pct = n.capacity > 0 ? Math.round((n.allocated_count / n.capacity) * 100) : 0;
-                return (
-                  <tr>
-                    <td>
-                      <div class="row" style="gap: 8px">
-                        <span class="mono" style="font-weight: 700">
-                          {n.name}
-                        </span>
-                        {n.builtin ? <span class="badge badge-accent">default</span> : null}
-                      </div>
-                    </td>
-                    <td class="mono">{n.cidr}</td>
-                    <td class="mono">{n.gateway}</td>
-                    <td style="min-width: 170px">
-                      <div class="meter-label mono">
-                        <span>{`${n.allocated_count} / ${n.capacity} IPs`}</span>
-                        <span>{`${pct}%`}</span>
-                      </div>
-                      <div class="meter">
-                        <div
-                          class="meter-fill accent"
-                          style={`width: ${Math.max(pct, n.allocated_count > 0 ? 4 : 0)}%`}
-                        />
-                      </div>
-                    </td>
-                    <td class="mono">
-                      {n.allocations.length > 0
-                        ? n.allocations.map((a) => `${a.owner} (${a.ip})`).join(", ")
-                        : "none"}
-                    </td>
-                    <td>
-                      {!n.builtin && isAdmin() ? (
-                        <button
-                          type="button"
-                          class="btn btn-ghost btn-sm"
-                          style="color: var(--rose)"
-                          title="Delete network"
-                          onClick={() => void handleDeleteNetwork(n.name)}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      ) : null}
-                    </td>
-                  </tr>
-                );
-              }}
-            </For>
-          </tbody>
-        </table>
+        <button
+          type="button"
+          class="stat-tile"
+          style="text-align: left; cursor: pointer"
+          onClick={() => activeTab.set("interfaces")}
+        >
+          <div class="row" style="justify-content: space-between">
+            <span class="stat-label">Host Interfaces</span>
+            <Wifi size={14} color="#9ed1b2" />
+          </div>
+          <span class="stat-val mono">
+            {() => `${upInterfacesCount()} / ${networks().interfaces.length}`}
+          </span>
+          <span class="stat-hint">Physical NICs, bridges &amp; VM TAPs</span>
+        </button>
+
+        <button
+          type="button"
+          class="stat-tile"
+          style="text-align: left; cursor: pointer"
+          onClick={() => activeTab.set("dns")}
+        >
+          <div class="row" style="justify-content: space-between">
+            <span class="stat-label">Split-DNS Zone</span>
+            <Globe size={14} color="#e8c49e" />
+          </div>
+          <span class="stat-val mono">{() => networks().dns_records.length + 1}</span>
+          <span class="stat-hint mono">
+            {() => {
+              const d = networks().dnsmasq;
+              if (d?.running) return `dnsmasq active · ${d.listen_ip}:${d.port} (.${d.domain})`;
+              if (d && !d.installed) return "Install dnsmasq-base to enable guest DNS";
+              return `*.offload.nexus → ${networks().offload_gateway}`;
+            }}
+          </span>
+        </button>
       </section>
 
-      <div class="two-col">
-        {/* Split-DNS Zone */}
-        <section class="table-shell">
-          <div class="table-bar">
-            <div class="row" style="gap: 8px">
-              <Globe size={15} />
-              <span class="panel-title">Split-DNS Zone</span>
-            </div>
-            <span class="badge badge-sage mono">
-              {() => `*.offload.nexus → ${networks().offload_gateway}`}
-            </span>
-          </div>
-          <table>
-            <thead>
-              <tr>
-                <th>FQDN</th>
-                <th>Type</th>
-                <th>Resolves To</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td class="mono" style="font-weight: 700">
-                  *.offload.nexus
-                </td>
-                <td>
-                  <span class="badge badge-accent">WILDCARD</span>
-                </td>
-                <td class="mono">{() => networks().offload_gateway}</td>
-              </tr>
-              <For<DnsRecordInfo>
-                each={() => networks().dns_records}
-                by={(r) => r.fqdn}
-              >
-                {(r) => (
-                  <tr>
-                    <td class="mono">{r.fqdn}</td>
-                    <td>
-                      <span class="badge badge-muted">{r.kind}</span>
-                    </td>
-                    <td class="mono">{r.ip}</td>
-                  </tr>
-                )}
-              </For>
-            </tbody>
-          </table>
-        </section>
-
-        {/* Physical & Bridge Host NICs */}
-        <section class="table-shell">
-          <div class="table-bar">
-            <div class="row" style="gap: 8px">
-              <Wifi size={15} />
-              <span class="panel-title">Host Network Interfaces</span>
-            </div>
-            <span class="panel-sub mono">
-              {() => `${networks().interfaces.length} interface(s)`}
-            </span>
-          </div>
-          <table>
-            <thead>
-              <tr>
-                <th>Interface</th>
-                <th>Link</th>
-                <th>IPv4</th>
-                <th>RX / TX</th>
-              </tr>
-            </thead>
-            <tbody>
-              <For<HostInterfaceInfo>
-                each={() => networks().interfaces}
-                by={(i) => i.name}
-                fallback={
-                  <tr>
-                    <td colSpan={4}>
-                      <div class="empty">No network interfaces detected.</div>
-                    </td>
-                  </tr>
-                }
-              >
-                {(i) => (
-                  <tr>
-                    <td>
-                      <div class="row" style="gap: 6px">
-                        <span class="mono" style="font-weight: 700">
-                          {i.name}
-                        </span>
-                        {i.is_bridge ? <span class="badge badge-peach">bridge</span> : null}
-                      </div>
-                      <div class="panel-sub mono">{i.mac || "—"}</div>
-                    </td>
-                    <td>
-                      <span
-                        class={
-                          i.state === "up"
-                            ? "badge badge-sage"
-                            : i.state === "unknown"
-                              ? "badge badge-accent"
-                              : "badge badge-muted"
-                        }
-                      >
-                        <span
-                          class={
-                            i.state === "up"
-                              ? "dot dot-sage"
-                              : i.state === "unknown"
-                                ? "dot dot-accent"
-                                : "dot dot-dim"
-                          }
-                        />
-                        <span>{i.state}</span>
-                      </span>
-                    </td>
-                    <td class="mono">{i.ipv4.length > 0 ? i.ipv4.join(", ") : "—"}</td>
-                    <td class="mono">{`${fmtMem(i.rx_bytes)} / ${fmtMem(i.tx_bytes)}`}</td>
-                  </tr>
-                )}
-              </For>
-            </tbody>
-          </table>
-        </section>
-      </div>
+      {/* Clean Full-Width Tabs (no cramped side-by-side tables) */}
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => activeTab.set(v)}
+        listClass="v-tabs-list"
+        triggerClass="v-tab-trigger"
+        contentClass="v-tab-content"
+        items={[
+          {
+            value: "sdn",
+            label: "Virtual Networks (SDN)",
+            content: () => <SdnTab />
+          },
+          {
+            value: "interfaces",
+            label: "Host Interfaces",
+            content: () => <InterfacesTab />
+          },
+          {
+            value: "dns",
+            label: "Split-DNS",
+            content: () => <SplitDnsTab />
+          }
+        ]}
+      />
 
       {/* Create Network Dialog */}
       <Dialog
@@ -308,7 +175,7 @@ export function NetworkingPage() {
             <div class="field">
               <label class="field-label">Network Name</label>
               <input
-                class="input"
+                class="input mono"
                 placeholder="sdn.lab"
                 value={netName}
                 onInput={(e: Event) => netName.set((e.target as HTMLInputElement).value)}

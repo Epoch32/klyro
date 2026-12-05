@@ -99,7 +99,7 @@ async fn main() -> Result<()> {
         }
     });
 
-    // 4. Embedded Split-DNS Responder (*.offload.nexus + workloads)
+    // 4. Embedded Split-DNS Responder (*.offload.nexus + workloads) + per-bridge dnsmasq on nxbr0:53
     let dns_zone = svc.dns_zone.clone();
     let dns_addr = args.dns_listen;
     tokio::spawn(async move {
@@ -109,6 +109,19 @@ async fn main() -> Result<()> {
                 server.run().await;
             }
             Err(e) => warn!("failed to bind split-DNS on {dns_addr}: {e}"),
+        }
+    });
+
+    let svc_for_dns = svc.clone();
+    tokio::spawn(async move {
+        let st = svc_for_dns.sync_dnsmasq().await;
+        if st.running {
+            info!(
+                "SDN dnsmasq resolver active on {}:{} (bridge {}, domain .{})",
+                st.listen_ip, st.port, st.bridge, st.domain
+            );
+        } else if let Some(err) = st.last_error {
+            warn!("SDN dnsmasq not started: {err}");
         }
     });
 

@@ -166,6 +166,7 @@ mod tests {
             ip: std::net::Ipv4Addr::new(10, 88, 0, 2),
             prefix_len: 24,
             gateway: std::net::Ipv4Addr::new(10, 88, 0, 1),
+            search_domains: vec!["nexus".into(), "vm.nexus".into()],
         };
         cloud_init::write_nocloud_seed_iso(&iso_path, "web_01", &cfg, &net).unwrap();
         let bytes = std::fs::read(&iso_path).unwrap();

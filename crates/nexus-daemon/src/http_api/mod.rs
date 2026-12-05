@@ -1,0 +1,179 @@
+mod cluster;
+mod console;
+mod host;
+mod networking;
+mod offload;
+mod workload_actions;
+mod workloads;
+
+use self::cluster::*;
+use self::console::*;
+use self::host::*;
+use self::networking::*;
+use self::offload::*;
+use self::workload_actions::*;
+use self::workloads::*;
+
+use crate::service::ControlService;
+use axum::body::Body;
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use axum::http::{HeaderValue, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post, put};
+use axum::{Json, Router};
+use nexus_auth::{AuthErrorBody, auth_router};
+use std::path::PathBuf;
+
+pub(crate) type ApiErr = (StatusCode, Json<AuthErrorBody>);
+
+pub(crate) fn api_err(status: StatusCode, msg: impl Into<String>) -> ApiErr {
+    (status, Json(AuthErrorBody { error: msg.into() }))
+}
+
+async fn http_health() -> &'static str {
+    "ok\n"
+}
+
+fn resolve_web_root() -> Option<PathBuf> {
+    let candidates = [
+        std::env::var_os("NEXUS_WEB_DIR").map(PathBuf::from),
+        Some(PathBuf::from("web/dist")),
+        Some(PathBuf::from("/usr/share/nexus/web")),
+    ];
+    candidates
+        .into_iter()
+        .flatten()
+        .find(|p| p.join("index.html").is_file())
+}
+
+fn content_type_for(path: &std::path::Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js" | "mjs") => "application/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("svg") => "image/svg+xml",
+        Some("json") => "application/json",
+        Some("png") => "image/png",
+        Some("ico") => "image/x-icon",
+        Some("woff") => "font/woff",
+        Some("woff2") => "font/woff2",
+        _ => "application/octet-stream",
+    }
+}
+
+async fn serve_web_ui(uri: Uri) -> Response {
+    let req_path = uri.path();
+    if req_path.starts_with("/v1/") || req_path.starts_with("/auth/") {
+        return api_err(StatusCode::NOT_FOUND, "endpoint not found").into_response();
+    }
+    let Some(root) = resolve_web_root() else {
+        return (
+            StatusCode::OK,
+            [(CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"))],
+            "Nexus daemon is running. Build web UI with: npm run build --prefix web\n",
+        )
+            .into_response();
+    };
+
+    let rel = req_path.trim_start_matches('/');
+    if rel.contains("..") || rel.contains('\\') {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+
+    let candidate = if rel.is_empty() {
+        root.join("index.html")
+    } else {
+        let p = root.join(rel);
+        if p.is_file() { p } else { root.join("index.html") }
+    };
+
+    match tokio::fs::read(&candidate).await {
+        Ok(bytes) => {
+            let mut resp = Response::new(Body::from(bytes));
+            resp.headers_mut().insert(
+                CONTENT_TYPE,
+                HeaderValue::from_static(content_type_for(&candidate)),
+            );
+            let cache = if rel.starts_with("assets/") {
+                "public, max-age=31536000, immutable"
+            } else {
+                "no-cache"
+            };
+            resp.headers_mut()
+                .insert(CACHE_CONTROL, HeaderValue::from_static(cache));
+            resp
+        }
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+pub(crate) fn sse_no_buffer_headers() -> [(axum::http::header::HeaderName, HeaderValue); 2] {
+    [
+        (
+            CACHE_CONTROL,
+            HeaderValue::from_static("no-cache, no-transform"),
+        ),
+        (
+            axum::http::header::HeaderName::from_static("x-accel-buffering"),
+            HeaderValue::from_static("no"),
+        ),
+    ]
+}
+
+pub fn build_http_router(svc: ControlService) -> Router {
+    let auth_routes = auth_router(svc.auth.clone());
+    let api_routes = Router::new()
+        .route("/healthz", get(http_health))
+        .route("/v1/status", get(http_status))
+        .route("/v1/host", get(http_host))
+        .route("/v1/host/components/install", post(http_install_component))
+        .route("/v1/host/services/{name}/{action}", post(http_control_service))
+        .route("/v1/host/bootstrap-sso", post(http_bootstrap_sso))
+        .route("/v1/tasks", get(http_list_tasks))
+        .route("/v1/events", get(http_events_sse))
+        .route("/v1/telemetry", get(http_telemetry))
+        .route("/v1/networks", get(http_list_networks).post(http_create_network))
+        .route("/v1/networks/{name}", delete(http_delete_network))
+        .route("/v1/networks/dns/records", post(http_upsert_dns_record))
+        .route("/v1/networks/dns/records/{fqdn}", delete(http_delete_dns_record))
+        .route("/v1/networks/dns/config", put(http_update_dns_config))
+        .route("/v1/networks/dns/reload", post(http_reload_dns))
+        .route("/v1/storage", get(http_storage))
+        .route("/v1/images/pull", post(http_pull_image))
+        .route("/v1/images/{name}", delete(http_delete_image))
+        .route("/v1/offloads", get(http_offloads).post(http_create_offload))
+        .route("/v1/offloads/{id}", delete(http_delete_offload))
+        .route("/v1/providers", post(http_create_provider))
+        .route("/v1/providers/{id}", delete(http_delete_provider))
+        .route("/v1/cluster/nodes", get(http_cluster_nodes))
+        .route("/v1/cluster/join", post(http_join_cluster))
+        .route("/v1/cluster/join-token", post(http_join_token))
+        .route("/v1/workloads", get(http_list_workloads).post(http_create_workload))
+        .route("/v1/workloads/import-compose", post(http_import_compose))
+        .route("/v1/workloads/{id}", delete(http_delete_workload))
+        .route("/v1/workloads/{id}/inspect", get(http_inspect_workload))
+        .route("/v1/workloads/{id}/cloud-init", put(http_update_cloud_init))
+        .route("/v1/workloads/{id}/logs", get(http_workload_logs))
+        .route("/v1/workloads/{id}/logs/stream", get(http_workload_logs_stream))
+        .route("/v1/workloads/{id}/start", post(http_start_workload))
+        .route("/v1/workloads/{id}/stop", post(http_stop_workload))
+        .route("/v1/workloads/{id}/restart", post(http_restart_workload))
+        .route("/v1/console/sessions", get(http_list_console_sessions).post(http_create_console_session))
+        .route("/v1/console/sessions/{id}/stream", get(http_console_stream))
+        .route("/v1/console/sessions/{id}/ws", get(http_console_ws))
+        .route("/v1/console/sessions/{id}/input", post(http_console_input))
+        .route("/v1/console/sessions/{id}", delete(http_close_console_session))
+        .route("/v1/secrets", get(http_list_secrets).post(http_put_secret))
+        .route("/v1/secrets/{*path}", delete(http_delete_secret))
+        .route("/v1/manifests/apply", post(http_apply_manifests))
+        .route("/v1/updates/check", get(http_check_updates))
+        .route("/v1/updates/apply", post(http_apply_updates))
+        .route("/v1/updates/channel", post(http_set_channel))
+        .route("/v1/updates/snapshots", get(http_list_snapshots))
+        .route("/v1/updates/rollback", post(http_rollback_update))
+        .route("/v1/tokens", get(http_list_tokens).post(http_create_token))
+        .route("/v1/tokens/{id}", delete(http_delete_token))
+        .with_state(svc);
+
+    api_routes.merge(auth_routes).fallback(serve_web_ui)
+}
