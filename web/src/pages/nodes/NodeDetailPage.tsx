@@ -4,9 +4,7 @@ import { Tabs, toast } from "@epoch32/visage/ui";
 import { Cpu, Power, RotateCw } from "lucide-react";
 import {
   api,
-  type HostServiceInfo,
-  type PendingPackage,
-  type SnapshotItem
+  type HostServiceInfo
 } from "../../api";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { WebTerminal } from "../../components/WebTerminal";
@@ -17,14 +15,8 @@ import {
   isAdmin,
   nodes,
   pinnedNodeIds,
-  runApplyUpdates,
-  runCheckUpdates,
-  runRollback,
-  snapshots,
   status,
-  togglePinNode,
-  updateBusy,
-  updateInfo
+  togglePinNode
 } from "../../store";
 import { createUrlTab } from "../../utils/urlTab";
 import { NodeDisksTab } from "./NodeDisksTab";
@@ -32,6 +24,7 @@ import { NodeLogsTab } from "./NodeLogsTab";
 import { NodePackagesTab } from "./NodePackagesTab";
 import { NodeProcessesTab } from "./NodeProcessesTab";
 import { NodeServicesTab } from "./NodeServicesTab";
+import { NodeSnapshotsTab } from "./NodeSnapshotsTab";
 
 export function NodeDetailPage(props: { params: { id: string } }) {
   const nodeId = Number(props.params.id);
@@ -377,140 +370,7 @@ export function NodeDetailPage(props: { params: { id: string } }) {
           {
             value: "updates",
             label: "Snapshots",
-            content: () => (
-              <div style="display: flex; flex-direction: column; gap: 18px">
-                <section class="panel">
-                  <div class="panel-header">
-                    <div>
-                      <div class="panel-title">Signed Nexus Updates</div>
-                      <div class="panel-sub">
-                        Auto-snapshots rootfs before upgrade and keeps running VMs/containers alive.
-                      </div>
-                    </div>
-                    <div class="row">
-                      <button
-                        type="button"
-                        class="btn btn-sm"
-                        disabled={updateBusy}
-                        onClick={() => void runCheckUpdates()}
-                      >
-                        Check Updates
-                      </button>
-                      <Show when={isAdmin}>
-                        {() => (
-                          <button
-                            type="button"
-                            class="btn btn-primary btn-sm"
-                            disabled={updateBusy}
-                            onClick={() => void runApplyUpdates(true)}
-                          >
-                            Apply Nexus Only
-                          </button>
-                        )}
-                      </Show>
-                    </div>
-                  </div>
-
-                  <Show
-                    when={() => (updateInfo()?.pending.length ?? 0) > 0}
-                    fallback={
-                      <div class="empty">
-                        {() =>
-                          updateInfo()
-                            ? `All packages up to date on channel '${updateInfo()!.channel}'.`
-                            : "Click Check Updates to query the signed APT repository."
-                        }
-                      </div>
-                    }
-                  >
-                    {() => (
-                      <div class="table-shell">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>Package</th>
-                              <th>Installed</th>
-                              <th>Candidate</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            <For<PendingPackage>
-                              each={() => updateInfo()?.pending ?? []}
-                              by={(p) => p.name}
-                            >
-                              {(p) => (
-                                <tr>
-                                  <td class="mono" style="font-weight: 700">
-                                    {p.name}
-                                  </td>
-                                  <td class="mono">{p.current_version}</td>
-                                  <td class="mono" style="color: var(--sage)">
-                                    {p.candidate_version}
-                                  </td>
-                                </tr>
-                              )}
-                            </For>
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </Show>
-                </section>
-
-                <section class="table-shell">
-                  <div class="table-bar">
-                    <span class="panel-title">Pre-Upgrade Snapshots</span>
-                    <span class="panel-sub mono">{() => `${snapshots().length} snapshot(s)`}</span>
-                  </div>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Snapshot ID</th>
-                        <th>Backend</th>
-                        <th>Created</th>
-                        <th style="width: 110px" />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <For<SnapshotItem>
-                        each={snapshots}
-                        by={(s) => s.id}
-                        fallback={
-                          <tr>
-                            <td colSpan={4}>
-                              <div class="empty">No rootfs snapshots recorded on this machine.</div>
-                            </td>
-                          </tr>
-                        }
-                      >
-                        {(s) => (
-                          <tr>
-                            <td class="mono" style="font-weight: 700">
-                              {s.id}
-                            </td>
-                            <td class="mono">{s.backend}</td>
-                            <td class="mono">{s.created}</td>
-                            <td>
-                              <Show when={isAdmin}>
-                                {() => (
-                                  <button
-                                    type="button"
-                                    class="btn btn-sm"
-                                    onClick={() => void runRollback(s.id)}
-                                  >
-                                    Rollback
-                                  </button>
-                                )}
-                              </Show>
-                            </td>
-                          </tr>
-                        )}
-                      </For>
-                    </tbody>
-                  </table>
-                </section>
-              </div>
-            )
+            content: () => <NodeSnapshotsTab />
           }
         ]}
       />
