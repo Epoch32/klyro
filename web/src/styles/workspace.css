@@ -11,7 +11,7 @@
   top: 0;
   z-index: 20;
   height: 52px;
-  padding: 0 44px;
+  padding: 0 clamp(24px, 2.8vw, 48px);
   background: rgba(0, 0, 0, 0.92);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--border);
@@ -143,7 +143,7 @@
 /* Overview Split (Chart + Live Activity) */
 .overview-split {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.65fr) minmax(340px, 1fr);
   gap: 18px;
 }
 
