@@ -1,5 +1,6 @@
 pub mod disks;
 pub mod logs;
+mod nvme_ioctl;
 pub mod packages;
 pub mod processes;
 pub mod services;

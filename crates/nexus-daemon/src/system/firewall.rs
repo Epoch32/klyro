@@ -1,4 +1,4 @@
-use super::host::binary_exists;
+use super::host::{binary_exists, resolve_binary};
 use super::{TaskHub, now_unix_ms};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -489,7 +489,8 @@ fn render_rule_lines(r: &FirewallRule) -> Vec<String> {
 }
 
 async fn apply_nft_script(script: &str) -> Result<(), String> {
-    let mut child = Command::new("nft")
+    let nft_bin = resolve_binary("nft").ok_or_else(|| "nft binary not found".to_string())?;
+    let mut child = Command::new(nft_bin)
         .args(["-f", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

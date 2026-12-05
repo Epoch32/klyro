@@ -223,15 +223,31 @@ pub(crate) fn systemd_active(unit: &str) -> Option<String> {
     if txt.is_empty() { None } else { Some(txt) }
 }
 
-pub(crate) fn binary_exists(bin: &str) -> bool {
-    Command::new("which")
+pub(crate) fn resolve_binary(bin: &str) -> Option<std::path::PathBuf> {
+    if let Ok(out) = Command::new("which")
         .arg(bin)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+        .output()
+    {
+        if out.status.success() {
+            let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if !p.is_empty() {
+                return Some(std::path::PathBuf::from(p));
+            }
+        }
+    }
+    for dir in ["/usr/sbin", "/sbin", "/usr/bin", "/usr/local/sbin", "/usr/local/bin"] {
+        let candidate = Path::new(dir).join(bin);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+pub(crate) fn binary_exists(bin: &str) -> bool {
+    resolve_binary(bin).is_some()
 }
 
 fn probe_host_services(kvm_available: bool) -> Vec<HostServiceInfo> {
