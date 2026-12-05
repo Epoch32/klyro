@@ -12,6 +12,7 @@ pub(crate) mod snapshots;
 mod sso;
 pub(crate) mod storage_meter;
 mod tasks;
+pub(crate) mod wireguard;
 
 pub use backups::BackupManager;
 pub use backups::engine::spawn_backup_scheduler;
@@ -19,6 +20,7 @@ pub use cloud_mounts::CloudMountManager;
 pub use console::{ConsoleEvent, ConsoleManager, ConsoleSessionInfo, CreateConsoleRequest};
 pub use snapshots::{LocalSnapshotManager, spawn_boot_orchestrator};
 pub use storage_meter::{sample_route_storage, spawn_storage_meter, storage_rate_for_route};
+pub use wireguard::WireGuardManager;
 pub use firewall::{FirewallManager, FirewallRule, PortForwardRule};
 pub use host::{
     HostInterfaceInfo, HostServiceInfo, HostSnapshot, StoragePoolInfo, probe_host_interfaces,

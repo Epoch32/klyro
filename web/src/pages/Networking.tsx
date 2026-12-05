@@ -10,11 +10,13 @@ import { InterfacesTab } from "./networking/InterfacesTab";
 import { PublishedRoutesTab } from "./networking/PublishedRoutesTab";
 import { SdnTab } from "./networking/SdnTab";
 import { SplitDnsTab } from "./networking/SplitDnsTab";
+import { WireGuardTab } from "./networking/WireGuardTab";
 
 export function NetworkingPage() {
   const { tab: activeTab, setTab: setActiveTab } = createUrlTab("sdn", [
     "sdn",
     "routes",
+    "vpn",
     "firewall",
     "interfaces",
     "dns"
@@ -164,6 +166,11 @@ export function NetworkingPage() {
             value: "routes",
             label: "Published Routes",
             content: () => <PublishedRoutesTab />
+          },
+          {
+            value: "vpn",
+            label: "VPN (WireGuard)",
+            content: () => <WireGuardTab />
           },
           {
             value: "firewall",

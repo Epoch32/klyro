@@ -124,6 +124,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
     let backups = system::BackupManager::new(&cfg.data_dir);
     let cloud_mounts = system::CloudMountManager::open(&cfg.data_dir);
     let snapshots = system::LocalSnapshotManager::new(&cfg.data_dir);
+    let wireguard = system::WireGuardManager::open(&cfg.data_dir);
     let sources_path = std::env::var_os("NEXUS_APT_SOURCES")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(DEFAULT_SOURCES_PATH));
@@ -144,6 +145,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
         backups,
         cloud_mounts,
         snapshots,
+        wireguard,
         updater,
         workloads,
         auth,

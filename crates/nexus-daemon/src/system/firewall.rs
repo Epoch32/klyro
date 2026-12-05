@@ -390,8 +390,9 @@ pub fn render_nft_ruleset(cfg: &FirewallConfig) -> String {
         out.push_str("    ip protocol icmp accept\n");
         out.push_str("    ip6 nexthdr ipv6-icmp accept\n");
         if policy == "drop" {
-            // Lockout-safety: always permit SDN bridge, SSH, HTTP/HTTPS, and Nexus gRPC
+            // Lockout-safety: always permit SDN bridge, WireGuard VPN, SSH, HTTP/HTTPS, and Nexus gRPC
             out.push_str("    iifname \"nxbr0\" accept\n");
+            out.push_str("    iifname \"wg0\" accept\n");
             out.push_str("    tcp dport { 22, 80, 443, 50051 } accept\n");
         }
         if cfg.enabled {

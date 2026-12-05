@@ -300,6 +300,11 @@ pub fn delete_local_snapshot(
 pub fn spawn_boot_orchestrator(svc: ControlService) {
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(6)).await;
+        if svc.wireguard.is_enabled()
+            && let Err(e) = svc.wireguard.apply_live().await
+        {
+            warn!(error = %e, "auto-start WireGuard VPN on boot failed");
+        }
         crate::system::cloud_mounts::mount_all_auto_cloud_mounts(&svc).await;
 
         let targets: Vec<(String, Workload)> = svc

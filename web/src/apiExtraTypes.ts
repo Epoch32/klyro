@@ -32,3 +32,44 @@ export interface LocalSnapshotRecord {
   created_at_ms: number;
   has_disk: boolean;
 }
+
+export interface WireGuardPeerView {
+  id: string;
+  name: string;
+  public_key: string;
+  assigned_ip: string;
+  tunnel_mode: "split" | "full" | string;
+  enabled: boolean;
+  created_at_ms: number;
+  latest_handshake_sec: number;
+  rx_bytes: number;
+  tx_bytes: number;
+  remote_endpoint: string;
+  online: boolean;
+}
+
+export interface WireGuardConfigView {
+  enabled: boolean;
+  interface: string;
+  listen_port: number;
+  server_ip: string;
+  subnet_cidr: string;
+  endpoint: string;
+  dns_server: string;
+  server_public_key: string;
+}
+
+export interface WireGuardSnapshot {
+  wg_installed: boolean;
+  qrencode_installed: boolean;
+  interface_up: boolean;
+  last_error: string | null;
+  config: WireGuardConfigView;
+  peers: WireGuardPeerView[];
+}
+
+export interface CreatedWireGuardPeerBundle {
+  peer: WireGuardPeerView;
+  client_config: string;
+  qr_rows: string[];
+}

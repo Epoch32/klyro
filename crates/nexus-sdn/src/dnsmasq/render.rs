@@ -13,6 +13,8 @@ impl DnsmasqManager {
         out.push_str("user=root\n");
         out.push_str("port=53\n");
         out.push_str(&format!("interface={}\n", self.bridge));
+        out.push_str("interface=wg0\n");
+        out.push_str("no-dhcp-interface=wg0\n");
         out.push_str(&format!("listen-address={}\n", self.gateway));
         out.push_str("bind-interfaces\n");
         out.push_str("except-interface=lo\n");

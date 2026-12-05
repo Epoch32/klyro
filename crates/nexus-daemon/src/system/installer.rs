@@ -34,10 +34,11 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
             | "nftables"
             | "disk-tools"
             | "rclone"
+            | "wireguard"
     );
     if !valid {
         return Err(format!(
-            "unknown component '{component}' (expected all, cloud-hypervisor, authelia, caddy, avahi-daemon, qemu, lxc, containerd, dnsmasq, nftables, disk-tools, or rclone)"
+            "unknown component '{component}' (expected all, cloud-hypervisor, authelia, caddy, avahi-daemon, qemu, lxc, containerd, dnsmasq, nftables, disk-tools, rclone, or wireguard)"
         ));
     }
 
@@ -95,6 +96,7 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
                 }
                 "disk-tools" => apt_pkgs.extend(["nvme-cli".into(), "smartmontools".into()]),
                 "rclone" => apt_pkgs.extend(["rclone".into(), "fuse3".into()]),
+                "wireguard" => apt_pkgs.extend(["wireguard-tools".into(), "qrencode".into()]),
                 "containerd" => {
                     apt_pkgs.push("containerd".into());
                     enable_units.push("containerd");

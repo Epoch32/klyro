@@ -105,6 +105,14 @@ impl PublishedRoutesManager {
         }
     }
 
+    pub fn default_base_domain(&self) -> Option<String> {
+        self.config
+            .read()
+            .expect("routes config read")
+            .default_base_domain
+            .clone()
+    }
+
     /// Sets or clears the custom default base domain used to suggest workload route hostnames.
     pub fn set_default_base_domain(&self, raw: Option<String>) -> Result<Option<String>, String> {
         let cleaned = match raw {

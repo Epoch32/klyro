@@ -1,7 +1,9 @@
 import type {
   CloudMountsResponse,
   CloudMountStatus,
+  CreatedWireGuardPeerBundle,
   LocalSnapshotRecord,
+  WireGuardSnapshot,
   WorkloadMount
 } from "./apiExtraTypes";
 
@@ -74,6 +76,32 @@ export function createExtraApi(apiFetch: FetchFn) {
     deleteWorkloadSnapshot: (id: string, snapId: string) =>
       apiFetch<{ deleted: boolean }>(
         `/v1/workloads/${encodeURIComponent(id)}/snapshots/${encodeURIComponent(snapId)}`,
+        { method: "DELETE" }
+      ),
+    getWireGuard: () => apiFetch<WireGuardSnapshot>("/v1/vpn/wireguard"),
+    updateWireGuardConfig: (payload: {
+      enabled: boolean;
+      endpoint: string;
+      listen_port: number;
+      dns_server: string;
+    }) =>
+      apiFetch<WireGuardSnapshot>("/v1/vpn/wireguard/config", {
+        method: "PUT",
+        body: JSON.stringify(payload)
+      }),
+    createWireGuardPeer: (payload: { name: string; tunnel_mode: "split" | "full" }) =>
+      apiFetch<CreatedWireGuardPeerBundle>("/v1/vpn/wireguard/peers", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      }),
+    toggleWireGuardPeer: (id: string) =>
+      apiFetch<{ id: string; enabled: boolean }>(
+        `/v1/vpn/wireguard/peers/${encodeURIComponent(id)}/toggle`,
+        { method: "POST" }
+      ),
+    deleteWireGuardPeer: (id: string) =>
+      apiFetch<{ deleted: boolean; id: string }>(
+        `/v1/vpn/wireguard/peers/${encodeURIComponent(id)}`,
         { method: "DELETE" }
       )
   };

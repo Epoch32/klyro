@@ -9,6 +9,7 @@ mod networking;
 mod offload;
 pub(crate) mod offload_ops;
 mod routes;
+mod wireguard;
 mod workload_actions;
 mod workload_edit;
 mod workloads;
@@ -24,6 +25,7 @@ use self::networking::*;
 use self::offload::*;
 use self::offload_ops::*;
 use self::routes::*;
+use self::wireguard::*;
 use self::workload_actions::*;
 use self::workload_edit::*;
 use self::workloads::*;
@@ -164,6 +166,11 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/firewall/forwards", post(http_add_port_forward))
         .route("/v1/firewall/forwards/{id}", delete(http_delete_port_forward))
         .route("/v1/firewall/apply", post(http_apply_firewall))
+        .route("/v1/vpn/wireguard", get(http_get_wireguard))
+        .route("/v1/vpn/wireguard/config", put(http_update_wireguard_config))
+        .route("/v1/vpn/wireguard/peers", post(http_create_wireguard_peer))
+        .route("/v1/vpn/wireguard/peers/{id}", delete(http_delete_wireguard_peer))
+        .route("/v1/vpn/wireguard/peers/{id}/toggle", post(http_toggle_wireguard_peer))
         .route("/v1/host/bootstrap-sso", post(http_bootstrap_sso))
         .route("/v1/tasks", get(http_list_tasks))
         .route("/v1/events", get(http_events_sse))
