@@ -156,6 +156,38 @@ export interface BucketObjectEntry {
   in_cache: boolean;
 }
 
+export interface BackupRecord {
+  id: string;
+  workload_id: string;
+  workload_kind: string;
+  route_id: string;
+  bucket: string;
+  object_prefix: string;
+  chunk_count: number;
+  uncompressed_bytes: number;
+  stored_bytes: number;
+  encrypted: boolean;
+  created_at_ms: number;
+  status: string;
+  note: string;
+}
+
+export interface BackupSchedule {
+  id: string;
+  workload_id: string;
+  route_id: string;
+  interval_hours: number;
+  keep_last: number;
+  enabled: boolean;
+  last_run_ms: number | null;
+  next_run_ms: number;
+}
+
+export interface BackupsResponse {
+  backups: BackupRecord[];
+  schedules: BackupSchedule[];
+}
+
 export interface PendingPackage {
   name: string;
   current_version: string;

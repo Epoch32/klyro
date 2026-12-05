@@ -1,6 +1,8 @@
 import type {
   ApiTokenItem,
   AuthMeResponse,
+  BackupSchedule,
+  BackupsResponse,
   BucketObjectEntry,
   CaddyRoutesStatus,
   CloudInitConfig,
@@ -184,6 +186,39 @@ export const api = {
       `/v1/offloads/${encodeURIComponent(id)}/spend/reset`,
       { method: "POST" }
     ),
+  listBackups: (workloadId?: string) =>
+    apiFetch<BackupsResponse>(
+      `/v1/backups${workloadId ? `?workload_id=${encodeURIComponent(workloadId)}` : ""}`
+    ),
+  createBackup: (payload: { workload_id: string; route_id: string; note?: string }) =>
+    apiFetch<{ task_id: string }>("/v1/backups", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  restoreBackup: (id: string, targetWorkloadId?: string) =>
+    apiFetch<{ task_id: string }>(`/v1/backups/${encodeURIComponent(id)}/restore`, {
+      method: "POST",
+      body: JSON.stringify({ target_workload_id: targetWorkloadId || null })
+    }),
+  deleteBackup: (id: string) =>
+    apiFetch<{ deleted: boolean }>(`/v1/backups/${encodeURIComponent(id)}`, {
+      method: "DELETE"
+    }),
+  createBackupSchedule: (payload: {
+    workload_id: string;
+    route_id: string;
+    interval_hours: number;
+    keep_last: number;
+    enabled: boolean;
+  }) =>
+    apiFetch<BackupSchedule>("/v1/backups/schedules", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  deleteBackupSchedule: (id: string) =>
+    apiFetch<{ deleted: boolean }>(`/v1/backups/schedules/${encodeURIComponent(id)}`, {
+      method: "DELETE"
+    }),
   createOffload: (payload: {
     id: string;
     engine: string;

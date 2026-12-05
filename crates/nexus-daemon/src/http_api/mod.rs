@@ -1,3 +1,4 @@
+mod backups;
 mod cluster;
 mod console;
 mod firewall;
@@ -10,6 +11,7 @@ mod routes;
 mod workload_actions;
 mod workloads;
 
+use self::backups::*;
 use self::cluster::*;
 use self::console::*;
 use self::firewall::*;
@@ -192,6 +194,11 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/providers", post(http_create_provider))
         .route("/v1/providers/{id}", delete(http_delete_provider))
         .route("/v1/providers/{id}/test", post(http_test_provider))
+        .route("/v1/backups", get(http_list_backups).post(http_create_backup))
+        .route("/v1/backups/{id}", delete(http_delete_backup))
+        .route("/v1/backups/{id}/restore", post(http_restore_backup))
+        .route("/v1/backups/schedules", post(http_create_backup_schedule))
+        .route("/v1/backups/schedules/{id}", delete(http_delete_backup_schedule))
         .route("/v1/cluster/nodes", get(http_cluster_nodes))
         .route("/v1/cluster/join", post(http_join_cluster))
         .route("/v1/cluster/join-token", post(http_join_token))

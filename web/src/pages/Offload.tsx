@@ -1,5 +1,5 @@
 import { computed, For, Show, signal } from "@epoch32/visage";
-import { toast } from "@epoch32/visage/ui";
+import { Tabs, toast } from "@epoch32/visage/ui";
 import {
   Cloud,
   Database,
@@ -23,11 +23,14 @@ import {
   totalMonthlyCap,
   totalMonthlySpend
 } from "../store";
+import { createUrlTab } from "../utils/urlTab";
+import { BackupsPanel } from "./offload/BackupsPanel";
 import { BucketBrowserModal } from "./offload/BucketBrowserModal";
 import { AddOffloadRouteModal, AddProviderModal } from "./offload/OffloadCreateModals";
 import { RouteKeysModal } from "./offload/RouteKeysModal";
 
 export function OffloadPage() {
+  const { tab: activeTab, setTab: setActiveTab } = createUrlTab("routes", ["routes", "backups"]);
   const provOpen = signal(false);
   const routeOpen = signal(false);
   const keysRouteId = signal<string | null>(null);
@@ -195,7 +198,19 @@ export function OffloadPage() {
         </div>
       </section>
 
-      <section class="table-shell">
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => setActiveTab(v)}
+        listClass="v-tabs-list"
+        triggerClass="v-tab-trigger"
+        contentClass="v-tab-content"
+        items={[
+          {
+            value: "routes",
+            label: "Routes & Providers",
+            content: () => (
+              <div style="display: flex; flex-direction: column; gap: 18px">
+                <section class="table-shell">
         <div class="table-bar">
           <div class="row" style="gap: 8px">
             <Cloud size={15} />
@@ -422,6 +437,16 @@ export function OffloadPage() {
           </tbody>
         </table>
       </section>
+              </div>
+            )
+          },
+          {
+            value: "backups",
+            label: "Backups & Schedules",
+            content: () => <BackupsPanel />
+          }
+        ]}
+      />
 
       <AddProviderModal open={provOpen} />
       <AddOffloadRouteModal open={routeOpen} />

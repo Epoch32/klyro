@@ -1,3 +1,4 @@
+pub(crate) mod backups;
 mod console;
 mod firewall;
 mod host;
@@ -9,6 +10,8 @@ mod routes;
 mod sso;
 mod tasks;
 
+pub use backups::BackupManager;
+pub use backups::engine::spawn_backup_scheduler;
 pub use console::{ConsoleEvent, ConsoleManager, ConsoleSessionInfo, CreateConsoleRequest};
 pub use firewall::{FirewallManager, FirewallRule, PortForwardRule};
 pub use host::{

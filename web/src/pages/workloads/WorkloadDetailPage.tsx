@@ -32,6 +32,7 @@ import {
   workloadBusy
 } from "../../store";
 import { createUrlTab } from "../../utils/urlTab";
+import { BackupsPanel } from "../offload/BackupsPanel";
 import { stateBadge, stateDot } from "./stateHelpers";
 
 export function WorkloadDetailPage(props: { params: { id: string } }) {
@@ -44,6 +45,7 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
     "summary",
     "console",
     "logs",
+    "backups",
     "cloud-init",
     "config"
   ]);
@@ -447,6 +449,11 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
                 </pre>
               </section>
             )
+          },
+          {
+            value: "backups",
+            label: "Backups",
+            content: () => <BackupsPanel workloadId={id} />
           },
           {
             value: "cloud-init",

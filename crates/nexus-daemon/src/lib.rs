@@ -121,6 +121,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
     let dnsmasq = DnsmasqManager::new(&cfg.data_dir, "nxbr0", sdn_gateway, 24);
     let routes = system::PublishedRoutesManager::new(&cfg.data_dir);
     let firewall = system::FirewallManager::new(&cfg.data_dir);
+    let backups = system::BackupManager::new(&cfg.data_dir);
     let sources_path = std::env::var_os("NEXUS_APT_SOURCES")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(DEFAULT_SOURCES_PATH));
@@ -138,6 +139,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
         dnsmasq,
         routes,
         firewall,
+        backups,
         updater,
         workloads,
         auth,
