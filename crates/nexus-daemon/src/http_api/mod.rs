@@ -1,5 +1,6 @@
 mod cluster;
 mod console;
+mod firewall;
 mod host;
 mod host_manage;
 mod networking;
@@ -10,6 +11,7 @@ mod workloads;
 
 use self::cluster::*;
 use self::console::*;
+use self::firewall::*;
 use self::host::*;
 use self::host_manage::*;
 use self::networking::*;
@@ -142,6 +144,18 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/host/processes", get(http_list_processes))
         .route("/v1/host/processes/{pid}/signal", post(http_signal_process))
         .route("/v1/host/power", post(http_host_power))
+        .route("/v1/host/disks", get(http_list_disks))
+        .route("/v1/host/disks/mount", post(http_mount_disk))
+        .route("/v1/host/disks/unmount", post(http_unmount_disk))
+        .route("/v1/host/logs", get(http_host_logs))
+        .route("/v1/host/logs/stream", get(http_host_logs_stream))
+        .route("/v1/firewall", get(http_get_firewall))
+        .route("/v1/firewall/config", put(http_update_firewall_config))
+        .route("/v1/firewall/rules", post(http_add_firewall_rule))
+        .route("/v1/firewall/rules/{id}", delete(http_delete_firewall_rule))
+        .route("/v1/firewall/forwards", post(http_add_port_forward))
+        .route("/v1/firewall/forwards/{id}", delete(http_delete_port_forward))
+        .route("/v1/firewall/apply", post(http_apply_firewall))
         .route("/v1/host/bootstrap-sso", post(http_bootstrap_sso))
         .route("/v1/tasks", get(http_list_tasks))
         .route("/v1/events", get(http_events_sse))

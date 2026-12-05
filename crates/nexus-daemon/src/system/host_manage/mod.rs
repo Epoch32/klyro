@@ -1,7 +1,13 @@
+pub mod disks;
+pub mod logs;
 pub mod packages;
 pub mod processes;
 pub mod services;
 
+pub use disks::{list_host_disks, mount_host_device, unmount_host_path};
+pub use logs::{
+    HostJournalQuery, build_journalctl_args, parse_journal_json_line, query_host_journal,
+};
 pub use packages::{
     list_host_packages, spawn_apt_manage, spawn_apt_refresh, spawn_apt_upgrade,
 };

@@ -6,10 +6,13 @@ import type {
   ClusterNode,
   ConsoleSessionInfo,
   DnsmasqStatus,
+  FirewallSnapshot,
+  HostDisksSnapshot,
   HostPackagesSnapshot,
   HostProcessInfo,
   HostSnapshot,
   JoinTokenResponse,
+  JournalEntry,
   NetworksResponse,
   NodeStatus,
   OffloadsResponse,
@@ -263,6 +266,72 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ action })
     }),
+  listDisks: () => apiFetch<HostDisksSnapshot>("/v1/host/disks"),
+  mountDisk: (device: string, mountpoint: string) =>
+    apiFetch<{ ok: boolean; message: string }>("/v1/host/disks/mount", {
+      method: "POST",
+      body: JSON.stringify({ device, mountpoint })
+    }),
+  unmountDisk: (mountpoint: string) =>
+    apiFetch<{ ok: boolean; message: string }>("/v1/host/disks/unmount", {
+      method: "POST",
+      body: JSON.stringify({ mountpoint })
+    }),
+  hostLogs: (params: {
+    boot?: string;
+    priority?: number | null;
+    unit?: string;
+    search?: string;
+    lines?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params.boot) qs.set("boot", params.boot);
+    if (typeof params.priority === "number") qs.set("priority", String(params.priority));
+    if (params.unit) qs.set("unit", params.unit);
+    if (params.search) qs.set("search", params.search);
+    if (params.lines) qs.set("lines", String(params.lines));
+    return apiFetch<{ entries: JournalEntry[] }>(`/v1/host/logs?${qs.toString()}`);
+  },
+  getFirewall: () => apiFetch<FirewallSnapshot>("/v1/firewall"),
+  updateFirewallConfig: (enabled: boolean, default_input_policy: string) =>
+    apiFetch<FirewallSnapshot>("/v1/firewall/config", {
+      method: "PUT",
+      body: JSON.stringify({ enabled, default_input_policy })
+    }),
+  addFirewallRule: (payload: {
+    direction: string;
+    action: string;
+    protocol: string;
+    port: string;
+    source_cidr: string;
+    comment: string;
+  }) =>
+    apiFetch<FirewallSnapshot>("/v1/firewall/rules", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  deleteFirewallRule: (id: string) =>
+    apiFetch<FirewallSnapshot>(`/v1/firewall/rules/${encodeURIComponent(id)}`, {
+      method: "DELETE"
+    }),
+  addPortForward: (payload: {
+    protocol: string;
+    external_port: number;
+    target_ip: string;
+    target_port: number;
+    workload_id?: string | null;
+    comment: string;
+  }) =>
+    apiFetch<FirewallSnapshot>("/v1/firewall/forwards", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  deletePortForward: (id: string) =>
+    apiFetch<FirewallSnapshot>(`/v1/firewall/forwards/${encodeURIComponent(id)}`, {
+      method: "DELETE"
+    }),
+  applyFirewall: () =>
+    apiFetch<FirewallSnapshot>("/v1/firewall/apply", { method: "POST" }),
   bootstrapSso: (payload: {
     domain: string;
     admin_username: string;

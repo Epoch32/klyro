@@ -1,5 +1,5 @@
 import { computed, For, Show, signal } from "@epoch32/visage";
-import { toast } from "@epoch32/visage/ui";
+import { Tabs, toast } from "@epoch32/visage/ui";
 import { Modal } from "../components/Modal";
 import { Check, Download, HardDrive, Layers, Plus, Trash2 } from "lucide-react";
 import {
@@ -18,8 +18,11 @@ import {
   storage,
   taskDrawerOpen
 } from "../store";
+import { createUrlTab } from "../utils/urlTab";
+import { NodeDisksTab } from "./nodes/NodeDisksTab";
 
 export function StoragePage() {
+  const { tab: activeTab, setTab: setActiveTab } = createUrlTab("pools", ["pools", "disks"]);
   const kindFilter = signal<"all" | "vm" | "lxc" | "oci">("all");
   const customOpen = signal(false);
   const customName = signal("");
@@ -99,6 +102,18 @@ export function StoragePage() {
         </Show>
       </header>
 
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => setActiveTab(v)}
+        listClass="v-tabs-list"
+        triggerClass="v-tab-trigger"
+        contentClass="v-tab-content"
+        items={[
+          {
+            value: "pools",
+            label: "Pools & Images",
+            content: () => (
+              <div style="display: flex; flex-direction: column; gap: 18px">
       {/* Host Storage Pools */}
       <section class="panel">
         <div class="panel-header">
@@ -304,6 +319,16 @@ export function StoragePage() {
           </For>
         </div>
       </section>
+              </div>
+            )
+          },
+          {
+            value: "disks",
+            label: "Disks & NVMe",
+            content: () => <NodeDisksTab />
+          }
+        ]}
+      />
 
       {/* Custom URL Pull Dialog */}
       <Modal open={customOpen} onOpenChange={(v) => customOpen.set(v)}>

@@ -1,4 +1,5 @@
 mod console;
+mod firewall;
 mod host;
 pub(crate) mod host_manage;
 mod images;
@@ -9,6 +10,7 @@ mod sso;
 mod tasks;
 
 pub use console::{ConsoleEvent, ConsoleManager, ConsoleSessionInfo, CreateConsoleRequest};
+pub use firewall::{FirewallManager, FirewallRule, PortForwardRule};
 pub use host::{
     HostInterfaceInfo, HostServiceInfo, HostSnapshot, StoragePoolInfo, probe_host_interfaces,
     probe_storage_pools,

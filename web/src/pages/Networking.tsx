@@ -5,6 +5,7 @@ import { api } from "../api";
 import { Modal } from "../components/Modal";
 import { isAdmin, networks, publishedRoutes, refreshNetworking } from "../store";
 import { createUrlTab } from "../utils/urlTab";
+import { FirewallTab } from "./networking/FirewallTab";
 import { InterfacesTab } from "./networking/InterfacesTab";
 import { PublishedRoutesTab } from "./networking/PublishedRoutesTab";
 import { SdnTab } from "./networking/SdnTab";
@@ -14,6 +15,7 @@ export function NetworkingPage() {
   const { tab: activeTab, setTab: setActiveTab } = createUrlTab("sdn", [
     "sdn",
     "routes",
+    "firewall",
     "interfaces",
     "dns"
   ]);
@@ -162,6 +164,11 @@ export function NetworkingPage() {
             value: "routes",
             label: "Published Routes",
             content: () => <PublishedRoutesTab />
+          },
+          {
+            value: "firewall",
+            label: "Firewall & Ports",
+            content: () => <FirewallTab />
           },
           {
             value: "interfaces",

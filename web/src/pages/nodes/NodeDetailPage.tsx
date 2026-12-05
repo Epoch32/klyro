@@ -27,6 +27,8 @@ import {
   updateInfo
 } from "../../store";
 import { createUrlTab } from "../../utils/urlTab";
+import { NodeDisksTab } from "./NodeDisksTab";
+import { NodeLogsTab } from "./NodeLogsTab";
 import { NodePackagesTab } from "./NodePackagesTab";
 import { NodeProcessesTab } from "./NodeProcessesTab";
 import { NodeServicesTab } from "./NodeServicesTab";
@@ -37,7 +39,9 @@ export function NodeDetailPage(props: { params: { id: string } }) {
     "overview",
     "services",
     "packages",
+    "disks",
     "processes",
+    "logs",
     "terminal",
     "updates"
   ]);
@@ -285,6 +289,25 @@ export function NodeDetailPage(props: { params: { id: string } }) {
             )
           },
           {
+            value: "disks",
+            label: "Disks & NVMe",
+            content: () => (
+              <Show
+                when={isLocal}
+                fallback={
+                  <div class="panel">
+                    <div class="panel-title">Physical Disks &amp; NVMe</div>
+                    <p class="panel-sub">
+                      Direct disk and NVMe SMART inspection is currently active for the local node.
+                    </p>
+                  </div>
+                }
+              >
+                {() => <NodeDisksTab />}
+              </Show>
+            )
+          },
+          {
             value: "processes",
             label: "Processes",
             content: () => (
@@ -300,6 +323,25 @@ export function NodeDetailPage(props: { params: { id: string } }) {
                 }
               >
                 {() => <NodeProcessesTab />}
+              </Show>
+            )
+          },
+          {
+            value: "logs",
+            label: "System Logs",
+            content: () => (
+              <Show
+                when={isLocal}
+                fallback={
+                  <div class="panel">
+                    <div class="panel-title">Host System Logs</div>
+                    <p class="panel-sub">
+                      Direct journald inspection is currently active for the local node.
+                    </p>
+                  </div>
+                }
+              >
+                {() => <NodeLogsTab />}
               </Show>
             )
           },

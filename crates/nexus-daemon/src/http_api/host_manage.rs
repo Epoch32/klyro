@@ -1,15 +1,25 @@
-use super::{ApiErr, api_err};
+use super::{ApiErr, api_err, sse_no_buffer_headers};
 use crate::service::ControlService;
 use crate::system::host_manage::{
-    control_systemd_unit, list_host_packages, list_host_processes, list_systemd_services,
-    signal_host_process, spawn_apt_manage, spawn_apt_refresh, spawn_apt_upgrade,
-    trigger_host_power, unit_journal_logs,
+    HostJournalQuery, build_journalctl_args, control_systemd_unit, list_host_disks,
+    list_host_packages, list_host_processes, list_systemd_services, mount_host_device,
+    parse_journal_json_line, query_host_journal, signal_host_process, spawn_apt_manage,
+    spawn_apt_refresh, spawn_apt_upgrade, trigger_host_power, unit_journal_logs,
+    unmount_host_path,
 };
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::response::IntoResponse;
+use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use nexus_auth::Role;
 use serde::Deserialize;
+use std::convert::Infallible;
+use std::process::Stdio;
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::Command;
+use tokio_stream::wrappers::ReceiverStream;
 
 #[derive(Deserialize)]
 pub(crate) struct JournalQuery {
@@ -49,6 +59,17 @@ fn default_signal() -> String {
 #[derive(Deserialize)]
 pub(crate) struct HostPowerBody {
     action: String,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct MountDiskBody {
+    device: String,
+    mountpoint: String,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct UnmountDiskBody {
+    mountpoint: String,
 }
 
 pub(crate) async fn http_list_systemd(
@@ -162,4 +183,110 @@ pub(crate) async fn http_host_power(
     let message = trigger_host_power(&svc.tasks, &body.action)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     Ok(Json(serde_json::json!({ "ok": true, "message": message })))
+}
+
+pub(crate) async fn http_list_disks(
+    State(svc): State<ControlService>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    svc.auth.authorize(&headers, Role::Viewer)?;
+    let snap = list_host_disks()
+        .await
+        .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
+    Ok(Json(serde_json::to_value(snap).unwrap_or_default()))
+}
+
+pub(crate) async fn http_mount_disk(
+    State(svc): State<ControlService>,
+    headers: HeaderMap,
+    Json(body): Json<MountDiskBody>,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    svc.auth.authorize(&headers, Role::Admin)?;
+    let message = mount_host_device(&svc.tasks, &body.device, &body.mountpoint)
+        .await
+        .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
+    Ok(Json(serde_json::json!({ "ok": true, "message": message })))
+}
+
+pub(crate) async fn http_unmount_disk(
+    State(svc): State<ControlService>,
+    headers: HeaderMap,
+    Json(body): Json<UnmountDiskBody>,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    svc.auth.authorize(&headers, Role::Admin)?;
+    let message = unmount_host_path(&svc.tasks, &body.mountpoint)
+        .await
+        .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
+    Ok(Json(serde_json::json!({ "ok": true, "message": message })))
+}
+
+pub(crate) async fn http_host_logs(
+    State(svc): State<ControlService>,
+    Query(q): Query<HostJournalQuery>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    svc.auth.authorize(&headers, Role::Viewer)?;
+    let entries = query_host_journal(&q)
+        .await
+        .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
+    Ok(Json(serde_json::json!({ "entries": entries })))
+}
+
+pub(crate) async fn http_host_logs_stream(
+    State(svc): State<ControlService>,
+    Query(q): Query<HostJournalQuery>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, ApiErr> {
+    svc.auth.authorize(&headers, Role::Viewer)?;
+    let args = build_journalctl_args(&q, true)
+        .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
+    let search_lc = q
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_ascii_lowercase());
+
+    let mut child = Command::new("journalctl")
+        .args(&args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, format!("journalctl unavailable: {e}")))?;
+
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| api_err(StatusCode::INTERNAL_SERVER_ERROR, "journalctl stdout unavailable"))?;
+
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<SseEvent, Infallible>>(128);
+    tokio::spawn(async move {
+        let _keep_child = child;
+        let mut lines = BufReader::new(stdout).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            if let Some(entry) = parse_journal_json_line(&line) {
+                if let Some(ref needle) = search_lc {
+                    if !entry.message.to_ascii_lowercase().contains(needle)
+                        && !entry.unit.to_ascii_lowercase().contains(needle)
+                    {
+                        continue;
+                    }
+                }
+                if let Ok(json) = serde_json::to_string(&entry) {
+                    if tx.send(Ok(SseEvent::default().event("entry").data(json))).await.is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+
+    let stream = ReceiverStream::new(rx);
+    let sse = Sse::new(stream).keep_alive(
+        KeepAlive::new()
+            .interval(Duration::from_secs(15))
+            .text("ping"),
+    );
+    Ok((sse_no_buffer_headers(), sse))
 }

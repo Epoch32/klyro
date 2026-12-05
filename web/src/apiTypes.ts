@@ -361,3 +361,104 @@ export interface HostProcessInfo {
   name: string;
   command: string;
 }
+
+export interface FirewallRule {
+  id: string;
+  direction: "input" | "forward" | string;
+  action: "accept" | "drop" | "reject" | string;
+  protocol: "tcp" | "udp" | "both" | "icmp" | string;
+  port: string;
+  source_cidr: string;
+  comment: string;
+  enabled: boolean;
+  created_at_ms: number;
+}
+
+export interface PortForwardRule {
+  id: string;
+  protocol: "tcp" | "udp" | "both" | string;
+  external_port: number;
+  target_ip: string;
+  target_port: number;
+  workload_id: string | null;
+  comment: string;
+  enabled: boolean;
+  created_at_ms: number;
+}
+
+export interface FirewallSnapshot {
+  config: {
+    enabled: boolean;
+    default_input_policy: "accept" | "drop" | string;
+    rules: FirewallRule[];
+    port_forwards: PortForwardRule[];
+  };
+  status: {
+    nft_installed: boolean;
+    ufw_active: boolean;
+    applied: boolean;
+    last_error: string | null;
+  };
+}
+
+export interface DiskPartitionInfo {
+  name: string;
+  path: string;
+  size_bytes: number;
+  fstype: string;
+  mountpoint: string;
+  label: string;
+  uuid: string;
+}
+
+export interface NvmeSmartInfo {
+  controller: string;
+  pcie_address: string | null;
+  pcie_link: string | null;
+  firmware: string | null;
+  controller_state: string | null;
+  smart_healthy: boolean | null;
+  critical_warning: number | null;
+  temperature_c: number | null;
+  percentage_used: number | null;
+  available_spare: number | null;
+  available_spare_threshold: number | null;
+  data_read_bytes: number | null;
+  data_written_bytes: number | null;
+  power_on_hours: number | null;
+  power_cycles: number | null;
+  unsafe_shutdowns: number | null;
+  media_errors: number | null;
+}
+
+export interface HostDiskInfo {
+  name: string;
+  path: string;
+  model: string;
+  serial: string;
+  firmware: string;
+  transport: string;
+  rotational: boolean;
+  is_nvme: boolean;
+  size_bytes: number;
+  smart_healthy: boolean | null;
+  temperature_c: number | null;
+  wear_pct: number | null;
+  power_on_hours: number | null;
+  nvme: NvmeSmartInfo | null;
+  partitions: DiskPartitionInfo[];
+}
+
+export interface HostDisksSnapshot {
+  disks: HostDiskInfo[];
+  nvme_cli_installed: boolean;
+  smartctl_installed: boolean;
+}
+
+export interface JournalEntry {
+  ts_ms: number;
+  priority: number;
+  unit: string;
+  pid: string;
+  message: string;
+}

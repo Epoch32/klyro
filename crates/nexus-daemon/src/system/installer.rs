@@ -31,10 +31,12 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
             | "lxc"
             | "containerd"
             | "dnsmasq"
+            | "nftables"
+            | "disk-tools"
     );
     if !valid {
         return Err(format!(
-            "unknown component '{component}' (expected all, cloud-hypervisor, authelia, caddy, avahi-daemon, qemu, lxc, containerd, or dnsmasq)"
+            "unknown component '{component}' (expected all, cloud-hypervisor, authelia, caddy, avahi-daemon, qemu, lxc, containerd, dnsmasq, nftables, or disk-tools)"
         ));
     }
 
@@ -86,6 +88,11 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
                 ]),
                 "lxc" => apt_pkgs.push("lxc".into()),
                 "dnsmasq" => apt_pkgs.push("dnsmasq-base".into()),
+                "nftables" => {
+                    apt_pkgs.push("nftables".into());
+                    enable_units.push("nftables");
+                }
+                "disk-tools" => apt_pkgs.extend(["nvme-cli".into(), "smartmontools".into()]),
                 "containerd" => {
                     apt_pkgs.push("containerd".into());
                     enable_units.push("containerd");
