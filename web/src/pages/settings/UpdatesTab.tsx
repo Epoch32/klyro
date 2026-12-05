@@ -34,12 +34,8 @@ export function UpdatesTab() {
                   <div class="panel-header">
                     <div>
                       <div class="panel-title">Signed APT Repository</div>
-                      <div class="panel-sub mono">
-                        {() =>
-                          updateInfo()
-                            ? `${updateInfo()!.channel} · ${updateInfo()!.repo_url} · snapshots: ${updateInfo()!.snapshot_backend}`
-                            : "Check for pending Nexus daemon and Debian security packages."
-                        }
+                      <div class="panel-sub">
+                        Check for pending Nexus daemon and Debian security packages.
                       </div>
                     </div>
                     <div class="row">
@@ -75,6 +71,25 @@ export function UpdatesTab() {
                       </Show>
                     </div>
                   </div>
+
+                  <Show when={() => updateInfo() !== null}>
+                    {() => (
+                      <div class="kv-grid">
+                        <div class="kv-item">
+                          <span class="kv-key">Channel</span>
+                          <span class="kv-val mono">{() => updateInfo()!.channel}</span>
+                        </div>
+                        <div class="kv-item">
+                          <span class="kv-key">Repository URL</span>
+                          <span class="kv-val mono">{() => updateInfo()!.repo_url}</span>
+                        </div>
+                        <div class="kv-item">
+                          <span class="kv-key">Snapshot Backend</span>
+                          <span class="kv-val mono">{() => updateInfo()!.snapshot_backend}</span>
+                        </div>
+                      </div>
+                    )}
+                  </Show>
 
                   <Show when={isAdmin}>
                     {() => (
@@ -149,39 +164,57 @@ export function UpdatesTab() {
                   </table>
                 </section>
 
-                <section class="panel">
-                  <div class="panel-header">
+                <section class="table-shell">
+                  <div class="table-bar">
                     <div class="panel-title">Pre-Upgrade Root Snapshots</div>
                     <span class="panel-sub mono">zfs / lvm-thin</span>
                   </div>
-                  <For<SnapshotItem>
-                    each={snapshots}
-                    by={(s) => s.id}
-                    fallback={<div class="empty">No pre-upgrade snapshots recorded yet.</div>}
-                  >
-                    {(s) => (
-                      <div
-                        class="panel-header"
-                        style="padding: 10px 0; border-bottom: 1px solid var(--border)"
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Snapshot ID</th>
+                        <th>Backend</th>
+                        <th>Created</th>
+                        <th style="width: 110px" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <For<SnapshotItem>
+                        each={snapshots}
+                        by={(s) => s.id}
+                        fallback={
+                          <tr>
+                            <td colSpan={4}>
+                              <div class="empty">No pre-upgrade snapshots recorded yet.</div>
+                            </td>
+                          </tr>
+                        }
                       >
-                        <div>
-                          <div class="mono">{s.id}</div>
-                          <div class="panel-sub">{`${s.backend} · ${s.created}`}</div>
-                        </div>
-                        <Show when={isAdmin}>
-                          {() => (
-                            <button
-                              type="button"
-                              class="btn btn-danger btn-sm"
-                              onClick={() => void runRollback(s.id)}
-                            >
-                              Rollback
-                            </button>
-                          )}
-                        </Show>
-                      </div>
-                    )}
-                  </For>
+                        {(s) => (
+                          <tr>
+                            <td class="mono" style="font-weight: 700">
+                              {s.id}
+                            </td>
+                            <td class="mono">{s.backend}</td>
+                            <td class="mono">{s.created}</td>
+                            <td>
+                              <Show when={isAdmin}>
+                                {() => (
+                                  <button
+                                    type="button"
+                                    class="btn btn-danger btn-sm"
+                                    onClick={() => void runRollback(s.id)}
+                                  >
+                                    Rollback
+                                  </button>
+                                )}
+                              </Show>
+                            </td>
+                          </tr>
+                        )}
+                      </For>
+                    </tbody>
+                  </table>
                 </section>
               </div>
   );

@@ -1,12 +1,14 @@
 import { computed, For, Show } from "@epoch32/visage";
 import { Link } from "@epoch32/visage/router";
-import { Tabs } from "@epoch32/visage/ui";
-import { Cpu, Terminal } from "lucide-react";
+import { Tabs, toast } from "@epoch32/visage/ui";
+import { Cpu, Power, RotateCw } from "lucide-react";
 import {
+  api,
   type HostServiceInfo,
   type PendingPackage,
   type SnapshotItem
 } from "../../api";
+import { askConfirm } from "../../components/ConfirmDialog";
 import { WebTerminal } from "../../components/WebTerminal";
 import {
   fmtMem,
@@ -25,16 +27,43 @@ import {
   updateInfo
 } from "../../store";
 import { createUrlTab } from "../../utils/urlTab";
+import { NodePackagesTab } from "./NodePackagesTab";
+import { NodeProcessesTab } from "./NodeProcessesTab";
+import { NodeServicesTab } from "./NodeServicesTab";
 
 export function NodeDetailPage(props: { params: { id: string } }) {
   const nodeId = Number(props.params.id);
   const { tab: activeTab, setTab: setActiveTab } = createUrlTab("overview", [
     "overview",
+    "services",
+    "packages",
+    "processes",
     "terminal",
     "updates"
   ]);
   const node = computed(() => nodes().find((n) => n.node_id === nodeId) ?? null);
   const isLocal = computed(() => status()?.node_id === nodeId);
+
+  async function handlePower(action: "reboot" | "poweroff") {
+    const label = host()?.hostname ?? `node-${nodeId}`;
+    const ok = await askConfirm({
+      title: action === "reboot" ? `Reboot ${label}?` : `Shut down ${label}?`,
+      description:
+        action === "reboot"
+          ? "Reboots the physical machine immediately. Running VMs, containers, and this web panel will temporarily disconnect."
+          : "Powers off the physical machine completely. Physical or IPMI access will be required to turn it back on.",
+      confirmLabel: action === "reboot" ? "Reboot Host" : "Power Off Host",
+      danger: true,
+      requireText: label
+    });
+    if (!ok) return;
+    try {
+      const res = await api.hostPower(action);
+      toast.info(res.message);
+    } catch (err: any) {
+      toast.error(err?.message || `Failed to ${action} host`);
+    }
+  }
 
   return (
     <>
@@ -50,14 +79,6 @@ export function NodeDetailPage(props: { params: { id: string } }) {
           <h1 class="page-title">
             {() => (isLocal() && host() ? host()!.hostname : `node-${nodeId}`)}
           </h1>
-          <p class="page-subtitle mono">
-            {() => {
-              const n = node();
-              const h = isLocal() ? host() : null;
-              if (h && n) return `${n.addr} · ${h.os_name} (${h.kernel}) · up ${fmtUptime(h.uptime_secs)}`;
-              return n ? n.addr : "Cluster machine";
-            }}
-          </p>
         </div>
 
         <div class="row">
@@ -68,16 +89,26 @@ export function NodeDetailPage(props: { params: { id: string } }) {
           >
             {() => (pinnedNodeIds().includes(nodeId) ? "★ Pinned" : "☆ Pin Machine")}
           </button>
-          <Show when={isLocal}>
+          <Show when={() => isLocal() && isAdmin()}>
             {() => (
-              <button
-                type="button"
-                class="btn btn-primary btn-sm"
-                onClick={() => setActiveTab("terminal")}
-              >
-                <Terminal size={13} />
-                <span>Open Terminal</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  onClick={() => void handlePower("reboot")}
+                >
+                  <RotateCw size={12} />
+                  <span>Reboot</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-danger btn-sm"
+                  onClick={() => void handlePower("poweroff")}
+                >
+                  <Power size={12} />
+                  <span>Power Off</span>
+                </button>
+              </>
             )}
           </Show>
         </div>
@@ -106,19 +137,23 @@ export function NodeDetailPage(props: { params: { id: string } }) {
                             <div class="panel-sub">{() => host()!.cpu_model}</div>
                           </div>
                         </div>
-                        <span class={() => (host()!.kvm_available ? "badge badge-sage" : "badge badge-muted")}>
+                        <span
+                          class={() =>
+                            host()!.kvm_available ? "badge badge-sage" : "badge badge-muted"
+                          }
+                        >
                           {() => (host()!.kvm_available ? "KVM Ready" : "No /dev/kvm")}
                         </span>
                       </div>
 
                       <div class="kv-grid">
                         <div class="kv-item">
-                          <span class="kv-key">CPU Cores &amp; Load</span>
-                          <span class="kv-val mono">
-                            {() =>
-                              `${host()!.cpu_cores} cores · load ${host()!.load_avg[0].toFixed(2)}`
-                            }
-                          </span>
+                          <span class="kv-key">CPU Cores</span>
+                          <span class="kv-val mono">{() => `${host()!.cpu_cores}`}</span>
+                        </div>
+                        <div class="kv-item">
+                          <span class="kv-key">Load Average (1m)</span>
+                          <span class="kv-val mono">{() => host()!.load_avg[0].toFixed(2)}</span>
                         </div>
                         <div class="kv-item">
                           <span class="kv-key">Memory</span>
@@ -129,10 +164,16 @@ export function NodeDetailPage(props: { params: { id: string } }) {
                           </span>
                         </div>
                         <div class="kv-item">
-                          <span class="kv-key">Kernel &amp; Arch</span>
-                          <span class="kv-val mono">
-                            {() => `${host()!.kernel} (${host()!.arch})`}
-                          </span>
+                          <span class="kv-key">Operating System</span>
+                          <span class="kv-val">{() => host()!.os_name}</span>
+                        </div>
+                        <div class="kv-item">
+                          <span class="kv-key">Kernel</span>
+                          <span class="kv-val mono">{() => host()!.kernel}</span>
+                        </div>
+                        <div class="kv-item">
+                          <span class="kv-key">Architecture</span>
+                          <span class="kv-val mono">{() => host()!.arch}</span>
                         </div>
                         <div class="kv-item">
                           <span class="kv-key">Uptime</span>
@@ -157,7 +198,7 @@ export function NodeDetailPage(props: { params: { id: string } }) {
                                     : "dot dot-dim"
                                 }
                               />
-                              <span class="mono">{`${s.name}: ${s.state}`}</span>
+                              <span class="mono">{s.name}</span>
                             </span>
                           )}
                         </For>
@@ -193,16 +234,73 @@ export function NodeDetailPage(props: { params: { id: string } }) {
                       <span class="kv-val mono">{() => node()?.addr ?? "—"}</span>
                     </div>
                     <div class="kv-item">
-                      <span class="kv-key">Raft Term / Index</span>
-                      <span class="kv-val mono">
-                        {() =>
-                          `Term ${status()?.raft_term ?? 0} · #${status()?.last_applied_index ?? 0}`
-                        }
-                      </span>
+                      <span class="kv-key">Raft Term</span>
+                      <span class="kv-val mono">{() => String(status()?.raft_term ?? 0)}</span>
+                    </div>
+                    <div class="kv-item">
+                      <span class="kv-key">Applied Index</span>
+                      <span class="kv-val mono">{() => `#${status()?.last_applied_index ?? 0}`}</span>
                     </div>
                   </div>
                 </section>
               </div>
+            )
+          },
+          {
+            value: "services",
+            label: "Services",
+            content: () => (
+              <Show
+                when={isLocal}
+                fallback={
+                  <div class="panel">
+                    <div class="panel-title">Systemd Services</div>
+                    <p class="panel-sub">
+                      Direct systemd management is currently active for the local node.
+                    </p>
+                  </div>
+                }
+              >
+                {() => <NodeServicesTab />}
+              </Show>
+            )
+          },
+          {
+            value: "packages",
+            label: "Packages",
+            content: () => (
+              <Show
+                when={isLocal}
+                fallback={
+                  <div class="panel">
+                    <div class="panel-title">APT Packages</div>
+                    <p class="panel-sub">
+                      Direct Debian package management is currently active for the local node.
+                    </p>
+                  </div>
+                }
+              >
+                {() => <NodePackagesTab />}
+              </Show>
+            )
+          },
+          {
+            value: "processes",
+            label: "Processes",
+            content: () => (
+              <Show
+                when={isLocal}
+                fallback={
+                  <div class="panel">
+                    <div class="panel-title">Host Processes</div>
+                    <p class="panel-sub">
+                      Live process inspection is currently active for the local node.
+                    </p>
+                  </div>
+                }
+              >
+                {() => <NodeProcessesTab />}
+              </Show>
             )
           },
           {
@@ -227,7 +325,7 @@ export function NodeDetailPage(props: { params: { id: string } }) {
                 {() => (
                   <WebTerminal
                     target="host"
-                    title={`Host Shell · ${host()?.hostname ?? `node-${nodeId}`}`}
+                    title={`Host Shell (${host()?.hostname ?? `node-${nodeId}`})`}
                     height="460px"
                   />
                 )}
@@ -236,13 +334,13 @@ export function NodeDetailPage(props: { params: { id: string } }) {
           },
           {
             value: "updates",
-            label: "Updates & Snapshots",
+            label: "Snapshots",
             content: () => (
               <div style="display: flex; flex-direction: column; gap: 18px">
                 <section class="panel">
                   <div class="panel-header">
                     <div>
-                      <div class="panel-title">Signed APT Updates</div>
+                      <div class="panel-title">Signed Nexus Updates</div>
                       <div class="panel-sub">
                         Auto-snapshots rootfs before upgrade and keeps running VMs/containers alive.
                       </div>
@@ -277,7 +375,7 @@ export function NodeDetailPage(props: { params: { id: string } }) {
                       <div class="empty">
                         {() =>
                           updateInfo()
-                            ? `Channel ${updateInfo()!.channel} · All packages up to date.`
+                            ? `All packages up to date on channel '${updateInfo()!.channel}'.`
                             : "Click Check Updates to query the signed APT repository."
                         }
                       </div>

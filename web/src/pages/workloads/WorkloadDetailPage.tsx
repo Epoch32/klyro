@@ -9,7 +9,6 @@ import {
   RotateCw,
   ShieldCheck,
   Square,
-  Terminal,
   Trash2
 } from "lucide-react";
 import { api, type PublishedRoute, type WorkloadInspect } from "../../api";
@@ -33,6 +32,7 @@ import {
   workloadBusy
 } from "../../store";
 import { createUrlTab } from "../../utils/urlTab";
+import { stateBadge, stateDot } from "./stateHelpers";
 
 export function WorkloadDetailPage(props: { params: { id: string } }) {
   const navigate = useNavigate();
@@ -183,13 +183,20 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
             <span>/</span>
             <span class="mono">{id}</span>
           </div>
-          <h1 class="page-title">{id}</h1>
-          <p class="page-subtitle mono">
-            {() => {
-              const w = inspected()?.workload;
-              return w ? `${w.kind} · ${w.ip || "unassigned"} · ${w.dns_name || "no dns"}` : "Loading…";
-            }}
-          </p>
+          <div class="row" style="gap: 10px; align-items: center">
+            <h1 class="page-title">{id}</h1>
+            <Show when={() => Boolean(inspected()?.workload)}>
+              {() => {
+                const st = inspected()!.workload.state;
+                return (
+                  <span class={stateBadge(st)}>
+                    <span class={stateDot(st)} />
+                    <span>{st}</span>
+                  </span>
+                );
+              }}
+            </Show>
+          </div>
         </div>
 
         <Show when={canOperate}>
@@ -240,14 +247,6 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
                 }
                 <span>{() => (workloadBusy()[id] === "stop" ? "Stopping…" : "Stop")}</span>
               </button>
-              <button
-                type="button"
-                class="btn btn-sm"
-                onClick={() => setActiveTab("console")}
-              >
-                <Terminal size={12} />
-                <span>Console</span>
-              </button>
               <Show when={isAdmin}>
                 {() => (
                   <button
@@ -279,10 +278,6 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
               <section class="panel">
                 <div class="kv-grid">
                   <div class="kv-item">
-                    <span class="kv-key">State</span>
-                    <span class="kv-val">{() => inspected()?.workload.state ?? "—"}</span>
-                  </div>
-                  <div class="kv-item">
                     <span class="kv-key">Runtime</span>
                     <span class="kv-val mono">{() => inspected()?.workload.kind ?? "—"}</span>
                   </div>
@@ -296,19 +291,6 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
                     </span>
                   </div>
                   <div class="kv-item">
-                    <span class="kv-key">Compute</span>
-                    <span class="kv-val mono">
-                      {() => {
-                        const w = inspected()?.workload;
-                        return w ? `${w.vcpus} vCPU · ${fmtMem(w.memory_bytes)}` : "—";
-                      }}
-                    </span>
-                  </div>
-                  <div class="kv-item">
-                    <span class="kv-key">PID</span>
-                    <span class="kv-val mono">{() => inspected()?.workload.pid || "—"}</span>
-                  </div>
-                  <div class="kv-item">
                     <span class="kv-key">Split-DNS</span>
                     <span class="kv-val mono">
                       {() => {
@@ -316,6 +298,26 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
                         return dns ? <CopyChip value={dns} /> : "—";
                       }}
                     </span>
+                  </div>
+                  <div class="kv-item">
+                    <span class="kv-key">vCPUs</span>
+                    <span class="kv-val mono">
+                      {() => (inspected()?.workload ? String(inspected()!.workload.vcpus) : "—")}
+                    </span>
+                  </div>
+                  <div class="kv-item">
+                    <span class="kv-key">Memory</span>
+                    <span class="kv-val mono">
+                      {() =>
+                        inspected()?.workload
+                          ? fmtMem(inspected()!.workload.memory_bytes)
+                          : "—"
+                      }
+                    </span>
+                  </div>
+                  <div class="kv-item">
+                    <span class="kv-key">PID</span>
+                    <span class="kv-val mono">{() => inspected()?.workload.pid || "—"}</span>
                   </div>
                 </div>
                 <div class="kv-item">
@@ -354,22 +356,43 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
                     }
                   >
                     {() => (
-                      <div class="row" style="gap: 8px; flex-wrap: wrap">
-                        <For<PublishedRoute> each={workloadRoutes} by={(r) => r.hostname}>
-                          {(r) => (
-                            <a
-                              href={`https://${r.hostname}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              class="badge badge-accent mono"
-                              style="text-decoration: none"
-                            >
-                              {r.protect_sso ? <ShieldCheck size={12} /> : null}
-                              <span>{`https://${r.hostname} → :${r.upstream_port}`}</span>
-                              <ExternalLink size={11} />
-                            </a>
-                          )}
-                        </For>
+                      <div class="table-shell">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Public URL</th>
+                              <th>Upstream Port</th>
+                              <th>Access Policy</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <For<PublishedRoute> each={workloadRoutes} by={(r) => r.hostname}>
+                              {(r) => (
+                                <tr>
+                                  <td>
+                                    <a
+                                      href={`https://${r.hostname}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      class="mono"
+                                      style="font-weight: 700; color: var(--text); text-decoration: none; display: inline-flex; align-items: center; gap: 6px"
+                                    >
+                                      <span>{`https://${r.hostname}`}</span>
+                                      <ExternalLink size={12} color="#b4a7e8" />
+                                    </a>
+                                  </td>
+                                  <td class="mono">{`${r.upstream_scheme}://:${r.upstream_port}`}</td>
+                                  <td>
+                                    <span class={r.protect_sso ? "badge badge-accent" : "badge badge-sage"}>
+                                      {r.protect_sso ? <ShieldCheck size={12} /> : null}
+                                      <span>{r.protect_sso ? "Authelia SSO" : "Public"}</span>
+                                    </span>
+                                  </td>
+                                </tr>
+                              )}
+                            </For>
+                          </tbody>
+                        </table>
                       </div>
                     )}
                   </Show>

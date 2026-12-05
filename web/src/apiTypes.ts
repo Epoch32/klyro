@@ -190,6 +190,11 @@ export interface TaskRecord {
   target: string;
   status: "running" | "succeeded" | "failed" | string;
   progress_pct?: number | null;
+  stage?: string | null;
+  bytes_done?: number | null;
+  bytes_total?: number | null;
+  speed_bps?: number | null;
+  eta_secs?: number | null;
   started_at_ms: number;
   finished_at_ms?: number | null;
   summary: string;
@@ -308,4 +313,51 @@ export interface CaddyRoutesStatus {
 export interface RoutesResponse {
   routes: PublishedRoute[];
   status: CaddyRoutesStatus;
+}
+
+export interface SystemdUnitInfo {
+  unit: string;
+  load_state: string;
+  active_state: string;
+  sub_state: string;
+  enabled_state: string;
+  description: string;
+}
+
+export interface AptUpgradablePkg {
+  name: string;
+  installed_version: string;
+  candidate_version: string;
+  arch: string;
+  origin: string;
+  security: boolean;
+}
+
+export interface AptInstalledPkg {
+  name: string;
+  version: string;
+  arch: string;
+  size_kib: number;
+}
+
+export interface HostPackagesSnapshot {
+  upgradable: AptUpgradablePkg[];
+  installed: AptInstalledPkg[];
+  installed_count: number;
+  security_count: number;
+  reboot_required: boolean;
+  reboot_packages: string[];
+}
+
+export interface HostProcessInfo {
+  pid: number;
+  ppid: number;
+  user: string;
+  cpu_pct: number;
+  mem_pct: number;
+  rss_bytes: number;
+  state: string;
+  elapsed: string;
+  name: string;
+  command: string;
 }

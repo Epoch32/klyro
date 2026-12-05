@@ -34,9 +34,6 @@ export function SdnTab() {
                       Bridge `nxbr0` with automatic NAT masquerade and per-workload static leases.
                     </div>
                   </div>
-                  <span class="panel-sub mono">
-                    {() => `${networks().networks.length} subnet pool(s)`}
-                  </span>
                 </div>
 
                 <table>
@@ -101,8 +98,9 @@ export function SdnTab() {
                                       href={`/workloads/${encodeURIComponent(a.owner)}`}
                                       class="badge badge-muted mono"
                                       style="text-decoration: none"
+                                      title={a.ip}
                                     >
-                                      <span>{`${a.owner} · ${a.ip}`}</span>
+                                      <span>{a.owner}</span>
                                     </Link>
                                   ))}
                                 </div>

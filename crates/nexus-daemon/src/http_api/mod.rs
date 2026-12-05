@@ -1,6 +1,7 @@
 mod cluster;
 mod console;
 mod host;
+mod host_manage;
 mod networking;
 mod offload;
 mod routes;
@@ -10,6 +11,7 @@ mod workloads;
 use self::cluster::*;
 use self::console::*;
 use self::host::*;
+use self::host_manage::*;
 use self::networking::*;
 use self::offload::*;
 use self::routes::*;
@@ -130,6 +132,16 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/host", get(http_host))
         .route("/v1/host/components/install", post(http_install_component))
         .route("/v1/host/services/{name}/{action}", post(http_control_service))
+        .route("/v1/host/systemd", get(http_list_systemd))
+        .route("/v1/host/systemd/{unit}/logs", get(http_systemd_logs))
+        .route("/v1/host/systemd/{unit}/{action}", post(http_control_systemd))
+        .route("/v1/host/packages", get(http_list_packages))
+        .route("/v1/host/packages/refresh", post(http_refresh_packages))
+        .route("/v1/host/packages/upgrade", post(http_upgrade_packages))
+        .route("/v1/host/packages/manage", post(http_manage_packages))
+        .route("/v1/host/processes", get(http_list_processes))
+        .route("/v1/host/processes/{pid}/signal", post(http_signal_process))
+        .route("/v1/host/power", post(http_host_power))
         .route("/v1/host/bootstrap-sso", post(http_bootstrap_sso))
         .route("/v1/tasks", get(http_list_tasks))
         .route("/v1/events", get(http_events_sse))

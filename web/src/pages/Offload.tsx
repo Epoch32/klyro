@@ -218,7 +218,9 @@ export function OffloadPage() {
           <thead>
             <tr>
               <th>Route</th>
-              <th>Engine &amp; Policy</th>
+              <th>Engine</th>
+              <th>Mode</th>
+              <th>Requests</th>
               <th>Budget Utilization</th>
               <th>Egress</th>
               <th>Cap Policy</th>
@@ -231,7 +233,7 @@ export function OffloadPage() {
               by={(r) => r.id}
               fallback={
                 <tr>
-                  <td colSpan={6}>
+                  <td colSpan={8}>
                     <div class="empty">
                       No cloud offload routes configured — add a provider first, then create a
                       cost-capped route.
@@ -246,18 +248,14 @@ export function OffloadPage() {
                 const tone = pct >= 90 ? "rose" : pct >= 70 ? "peach" : "accent";
                 return (
                   <tr>
-                    <td>
-                      <div class="mono" style="font-weight: 700">
-                        {r.id}
-                      </div>
-                      <div class="panel-sub mono">{`${r.requests} req(s)`}</div>
+                    <td class="mono" style="font-weight: 700">
+                      {r.id}
                     </td>
                     <td>
                       <span class="badge badge-accent">{r.engine}</span>
-                      <span class="panel-sub mono" style="margin-left: 8px">
-                        {r.mode}
-                      </span>
                     </td>
+                    <td class="mono">{r.mode}</td>
+                    <td class="mono">{r.requests}</td>
                     <td style="min-width: 190px">
                       <div class="meter-label mono">
                         <span>{`$${r.monthly_spend_usd.toFixed(2)}`}</span>

@@ -5,6 +5,22 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use tokio::sync::broadcast;
 
+#[derive(Debug, Clone, Default)]
+pub struct TaskProgress {
+    /// Known completion percentage (0..=100), or None when genuinely indeterminate.
+    pub progress_pct: Option<u8>,
+    /// Short active stage label (e.g. "Downloading", "Unpacking dnsmasq-base").
+    pub stage: Option<String>,
+    /// Real bytes transferred so far, when applicable.
+    pub bytes_done: Option<u64>,
+    /// Total expected bytes (e.g. from Content-Length), when known.
+    pub bytes_total: Option<u64>,
+    /// Smoothed transfer rate in bytes/sec, when applicable.
+    pub speed_bps: Option<u64>,
+    /// Estimated remaining seconds, when both total and speed are known.
+    pub eta_secs: Option<u64>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct TaskRecord {
     pub id: String,
@@ -13,6 +29,11 @@ pub struct TaskRecord {
     pub target: String,
     pub status: String, // "running" | "succeeded" | "failed"
     pub progress_pct: Option<u8>,
+    pub stage: Option<String>,
+    pub bytes_done: Option<u64>,
+    pub bytes_total: Option<u64>,
+    pub speed_bps: Option<u64>,
+    pub eta_secs: Option<u64>,
     pub started_at_ms: u64,
     pub finished_at_ms: Option<u64>,
     pub summary: String,
@@ -22,7 +43,7 @@ pub struct TaskRecord {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SystemEvent {
-    TaskUpdated { task: TaskRecord },
+    TaskUpdated { task: Box<TaskRecord> },
     StateChanged { scope: String },
     Heartbeat { ts_ms: u64 },
 }
@@ -90,14 +111,43 @@ impl TaskHub {
             title: title.into(),
             target: target.into(),
             status: "running".into(),
-            progress_pct: Some(5),
+            progress_pct: None,
+            stage: Some("Starting…".into()),
+            bytes_done: None,
+            bytes_total: None,
+            speed_bps: None,
+            eta_secs: None,
             started_at_ms: now_unix_ms(),
             finished_at_ms: None,
-            summary: "In progress…".into(),
+            summary: "Starting…".into(),
             lines: Vec::new(),
         };
         self.push_or_update(rec);
         id
+    }
+
+    pub fn update_progress(&self, id: &str, p: TaskProgress, summary: Option<String>) {
+        let mut updated = None;
+        {
+            let mut guard = self.tasks.write().expect("task hub write");
+            if let Some(t) = guard.iter_mut().find(|t| t.id == id) {
+                t.progress_pct = p.progress_pct.map(|v| v.min(100));
+                t.stage = p.stage;
+                t.bytes_done = p.bytes_done;
+                t.bytes_total = p.bytes_total;
+                t.speed_bps = p.speed_bps;
+                t.eta_secs = p.eta_secs;
+                if let Some(s) = summary {
+                    t.summary = s;
+                }
+                updated = Some(t.clone());
+            }
+        }
+        if let Some(task) = updated {
+            let _ = self.tx.send(SystemEvent::TaskUpdated {
+                task: Box::new(task),
+            });
+        }
     }
 
     pub fn append_log(&self, id: &str, line: impl Into<String>, progress_pct: Option<u8>) {
@@ -116,7 +166,9 @@ impl TaskHub {
             }
         }
         if let Some(task) = updated {
-            let _ = self.tx.send(SystemEvent::TaskUpdated { task });
+            let _ = self.tx.send(SystemEvent::TaskUpdated {
+                task: Box::new(task),
+            });
         }
     }
 
@@ -126,14 +178,21 @@ impl TaskHub {
             let mut guard = self.tasks.write().expect("task hub write");
             if let Some(t) = guard.iter_mut().find(|t| t.id == id) {
                 t.status = if ok { "succeeded".into() } else { "failed".into() };
-                t.progress_pct = Some(100);
+                if ok {
+                    t.progress_pct = Some(100);
+                }
+                t.stage = None;
+                t.speed_bps = None;
+                t.eta_secs = None;
                 t.finished_at_ms = Some(now_unix_ms());
                 t.summary = summary.into();
                 updated = Some(t.clone());
             }
         }
         if let Some(task) = updated {
-            let _ = self.tx.send(SystemEvent::TaskUpdated { task });
+            let _ = self.tx.send(SystemEvent::TaskUpdated {
+                task: Box::new(task),
+            });
         }
     }
 
@@ -154,6 +213,11 @@ impl TaskHub {
             target: target.into(),
             status: if ok { "succeeded".into() } else { "failed".into() },
             progress_pct: Some(100),
+            stage: None,
+            bytes_done: None,
+            bytes_total: None,
+            speed_bps: None,
+            eta_secs: None,
             started_at_ms: ts,
             finished_at_ms: Some(ts),
             summary: summary.into(),
@@ -175,7 +239,9 @@ impl TaskHub {
                 }
             }
         }
-        let _ = self.tx.send(SystemEvent::TaskUpdated { task: rec });
+        let _ = self.tx.send(SystemEvent::TaskUpdated {
+            task: Box::new(rec),
+        });
     }
 }
 

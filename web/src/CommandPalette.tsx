@@ -272,7 +272,10 @@ export function CommandPalette() {
                                   keywords={[w.ip, w.dns_name, w.state, w.kind]}
                                   onSelect={() => go(`/workloads/${encodeURIComponent(w.id)}`)}
                                 >
-                                  <span class="mono">{`${w.id}  ·  ${w.ip || w.kind}`}</span>
+                                  <span class="row" style="gap: 8px">
+                                    <span class="mono">{w.id}</span>
+                                    <span class="panel-sub mono">{w.ip || w.kind}</span>
+                                  </span>
                                 </CommandItem>
                                 <CommandItem
                                   class="v-cmd-item"
@@ -313,10 +316,13 @@ export function CommandPalette() {
                                 keywords={[n.addr, n.is_leader ? "leader" : n.is_voter ? "voter" : "learner"]}
                                 onSelect={() => go(`/nodes/${n.node_id}`)}
                               >
-                                <span class="mono">
-                                  {() =>
-                                    `${pinnedNodeIds().includes(n.node_id) ? "★ " : ""}node-${n.node_id}  ·  ${n.addr}`
-                                  }
+                                <span class="row" style="gap: 8px">
+                                  <span class="mono">
+                                    {() =>
+                                      `${pinnedNodeIds().includes(n.node_id) ? "★ " : ""}node-${n.node_id}`
+                                    }
+                                  </span>
+                                  <span class="panel-sub mono">{n.addr}</span>
                                 </span>
                               </CommandItem>
                             )}
@@ -339,7 +345,10 @@ export function CommandPalette() {
                                 keywords={[r.mode, r.engine, r.on_budget_exceeded]}
                                 onSelect={() => go("/offload")}
                               >
-                                <span class="mono">{`${r.id}  ·  ${r.engine}`}</span>
+                                <span class="row" style="gap: 8px">
+                                  <span class="mono">{r.id}</span>
+                                  <span class="panel-sub mono">{r.engine}</span>
+                                </span>
                               </CommandItem>
                             )}
                           </For>

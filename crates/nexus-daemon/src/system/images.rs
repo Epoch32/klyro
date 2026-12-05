@@ -1,4 +1,7 @@
 use super::TaskHub;
+use super::progress::{
+    ProgressWindow, download_file_with_progress, fmt_bytes, run_ctr_pull_with_progress,
+};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -191,37 +194,21 @@ pub fn spawn_image_pull(
             tasks.append_log(
                 &task_id_clone,
                 format!("$ ctr -n nexus images pull {oci_ref}"),
-                Some(20),
+                None,
             );
-            let out = tokio::process::Command::new("ctr")
-                .args(["-n", "nexus", "images", "pull", oci_ref])
-                .output()
-                .await;
-            match out {
-                Ok(o) if o.status.success() => {
-                    tasks.append_log(&task_id_clone, format!("Pulled OCI image {oci_ref}"), Some(100));
+            match run_ctr_pull_with_progress(&tasks, &task_id_clone, oci_ref).await {
+                Ok(()) => {
+                    tasks.append_log(&task_id_clone, format!("Pulled OCI image {oci_ref}"), None);
                     tasks.finish_task(&task_id_clone, true, format!("OCI image {oci_ref} ready"));
                 }
-                Ok(o) => {
-                    let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
-                    tasks.append_log(&task_id_clone, err.clone(), Some(100));
-                    tasks.finish_task(
-                        &task_id_clone,
-                        false,
-                        if err.is_empty() {
-                            format!("ctr exited with {}", o.status)
-                        } else {
-                            err
-                        },
-                    );
-                }
-                Err(e) => {
-                    tasks.append_log(&task_id_clone, format!("ctr not available: {e}"), Some(100));
-                    tasks.finish_task(
-                        &task_id_clone,
-                        false,
-                        "containerd (ctr) is not installed on this host — install containerd to pull OCI images",
-                    );
+                Err(err) => {
+                    tasks.append_log(&task_id_clone, err.clone(), None);
+                    let summary = if err.starts_with("ctr not available:") {
+                        "containerd (ctr) is not installed on this host — install containerd to pull OCI images".to_string()
+                    } else {
+                        err
+                    };
+                    tasks.finish_task(&task_id_clone, false, summary);
                 }
             }
             tasks.notify_state_changed("storage");
@@ -233,8 +220,11 @@ pub fn spawn_image_pull(
             if parts.len() == 3 {
                 tasks.append_log(
                     &task_id_clone,
-                    format!("$ lxc-create -t download -- -d {} -r {} -a {}", parts[0], parts[1], parts[2]),
-                    Some(20),
+                    format!(
+                        "$ lxc-create -t download -- -d {} -r {} -a {}",
+                        parts[0], parts[1], parts[2]
+                    ),
+                    None,
                 );
                 let out = tokio::process::Command::new("which")
                     .arg("lxc-create")
@@ -244,7 +234,10 @@ pub fn spawn_image_pull(
                     tasks.finish_task(
                         &task_id_clone,
                         true,
-                        format!("LXC template {}:{} verified ready via lxc-create", parts[0], parts[1]),
+                        format!(
+                            "LXC template {}:{} verified ready via lxc-create",
+                            parts[0], parts[1]
+                        ),
                     );
                 } else {
                     tasks.finish_task(
@@ -264,51 +257,38 @@ pub fn spawn_image_pull(
         }
 
         let dest = images_dir.join(&filename);
-        let tmp = images_dir.join(format!("{filename}.part"));
-        tasks.append_log(&task_id_clone, format!("Downloading {url} -> {}", dest.display()), Some(15));
+        tasks.append_log(
+            &task_id_clone,
+            format!("Downloading {url} -> {}", dest.display()),
+            None,
+        );
 
-        let output = tokio::process::Command::new("curl")
-            .args(["-fSL", "--connect-timeout", "15", "-o"])
-            .arg(&tmp)
-            .arg(&url)
-            .output()
-            .await;
-
-        match output {
-            Ok(o) if o.status.success() => {
-                if let Err(e) = fs::rename(&tmp, &dest) {
-                    tasks.finish_task(&task_id_clone, false, format!("rename failed: {e}"));
-                } else {
-                    let size = fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
-                    tasks.append_log(
-                        &task_id_clone,
-                        format!("Saved {} ({:.1} MiB)", dest.display(), size as f64 / 1048576.0),
-                        Some(100),
-                    );
-                    tasks.finish_task(
-                        &task_id_clone,
-                        true,
-                        format!("Downloaded {filename} ({:.1} MiB)", size as f64 / 1048576.0),
-                    );
-                }
-            }
-            Ok(o) => {
-                let _ = fs::remove_file(&tmp);
-                let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
-                tasks.append_log(&task_id_clone, err.clone(), Some(100));
+        match download_file_with_progress(
+            &tasks,
+            &task_id_clone,
+            &url,
+            &dest,
+            &filename,
+            ProgressWindow::full(),
+        )
+        .await
+        {
+            Ok(size) => {
+                let pretty = fmt_bytes(size);
+                tasks.append_log(
+                    &task_id_clone,
+                    format!("Saved {} ({pretty})", dest.display()),
+                    None,
+                );
                 tasks.finish_task(
                     &task_id_clone,
-                    false,
-                    if err.is_empty() {
-                        format!("curl failed with {}", o.status)
-                    } else {
-                        err
-                    },
+                    true,
+                    format!("Downloaded {filename} ({pretty})"),
                 );
             }
-            Err(e) => {
-                let _ = fs::remove_file(&tmp);
-                tasks.finish_task(&task_id_clone, false, format!("failed to run curl: {e}"));
+            Err(err) => {
+                tasks.append_log(&task_id_clone, err.clone(), None);
+                tasks.finish_task(&task_id_clone, false, err);
             }
         }
         tasks.notify_state_changed("storage");

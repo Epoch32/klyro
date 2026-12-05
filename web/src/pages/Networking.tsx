@@ -75,7 +75,7 @@ export function NetworkingPage() {
         </Show>
       </header>
 
-      {/* Spacious 4-Tile Network Summary */}
+      {/* Top-Level Network Counts */}
       <section class="stat-strip">
         <button
           type="button"
@@ -88,7 +88,7 @@ export function NetworkingPage() {
             <NetworkIcon size={14} color="#b4a7e8" />
           </div>
           <span class="stat-val mono">{() => networks().networks.length}</span>
-          <span class="stat-hint mono">{() => `${totalLeases()} active IP lease(s)`}</span>
+          <span class="stat-hint mono">{() => `${totalLeases()} IP lease(s)`}</span>
         </button>
 
         <button
@@ -102,12 +102,8 @@ export function NetworkingPage() {
             <ShieldCheck size={14} color="#b4a7e8" />
           </div>
           <span class="stat-val mono">{() => publishedRoutes().routes.length}</span>
-          <span class="stat-hint mono">
-            {() =>
-              publishedRoutes().status.caddy_active
-                ? "Caddy HTTPS + Authelia SSO"
-                : "Caddy reverse proxy ingress"
-            }
+          <span class="stat-hint">
+            {() => (publishedRoutes().status.caddy_active ? "Ingress active" : "Ingress stopped")}
           </span>
         </button>
 
@@ -124,7 +120,7 @@ export function NetworkingPage() {
           <span class="stat-val mono">
             {() => `${upInterfacesCount()} / ${networks().interfaces.length}`}
           </span>
-          <span class="stat-hint">Physical NICs, bridges &amp; VM TAPs</span>
+          <span class="stat-hint">Links up</span>
         </button>
 
         <button
@@ -134,16 +130,16 @@ export function NetworkingPage() {
           onClick={() => setActiveTab("dns")}
         >
           <div class="row" style="justify-content: space-between">
-            <span class="stat-label">Split-DNS Zone</span>
+            <span class="stat-label">Split-DNS Records</span>
             <Globe size={14} color="#e8c49e" />
           </div>
           <span class="stat-val mono">{() => networks().dns_records.length + 1}</span>
-          <span class="stat-hint mono">
+          <span class="stat-hint">
             {() => {
               const d = networks().dnsmasq;
-              if (d?.running) return `dnsmasq active · ${d.listen_ip}:${d.port} (.${d.domain})`;
-              if (d && !d.installed) return "Install dnsmasq-base to enable guest DNS";
-              return `*.offload.nexus → ${networks().offload_gateway}`;
+              if (d?.running) return "Resolver active";
+              if (d && !d.installed) return "Not installed";
+              return "Resolver stopped";
             }}
           </span>
         </button>

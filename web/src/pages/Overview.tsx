@@ -36,7 +36,6 @@ import {
   canOperate,
   fmtAgo,
   fmtMem,
-  fmtUptime,
   host,
   installHostComponent,
   isAdmin,
@@ -92,18 +91,10 @@ export function OverviewPage() {
         <div>
           <h1 class="page-title">Overview</h1>
           <p class="page-subtitle">
-            {() =>
-              host()
-                ? `${host()!.hostname} · ${host()!.os_name} (${host()!.kernel}) · up ${fmtUptime(host()!.uptime_secs)}`
-                : "Fleet telemetry, hardware health, and live control-plane activity."
-            }
+            Fleet telemetry, hardware health, and live control-plane activity.
           </p>
         </div>
         <div class="row">
-          <Link href="/console" class="btn btn-sm">
-            <Terminal size={13} />
-            <span>Host Shell</span>
-          </Link>
           <Link href="/workloads" class="btn btn-primary btn-sm">
             <Box size={13} />
             <span>Deploy Workload</span>
@@ -115,19 +106,28 @@ export function OverviewPage() {
       <section class="stat-strip">
         <Link href="/nodes" class="stat-tile">
           <div class="row" style="justify-content: space-between">
-            <span class="stat-label">Host Compute</span>
+            <span class="stat-label">Host Memory</span>
             <Cpu size={14} color="#b4a7e8" />
           </div>
           <span class="stat-val mono">
-            {() => (host() ? `${memPct()}% RAM` : `${nodes().length} node`)}
+            {() => (host() ? `${memPct()}%` : `${nodes().length} node`)}
           </span>
-          <span class="stat-hint mono truncate">
-            {() =>
-              host()
-                ? `${host()!.cpu_cores}c · ${fmtMem(host()!.mem_used_bytes)}/${fmtMem(host()!.mem_total_bytes)} · load ${host()!.load_avg[0].toFixed(2)}`
-                : `${voterCount()} voters · quorum ${quorumSize()}`
-            }
-          </span>
+          <div class="meta-row mono">
+            <span>
+              {() =>
+                host()
+                  ? `${fmtMem(host()!.mem_used_bytes)} / ${fmtMem(host()!.mem_total_bytes)}`
+                  : `${voterCount()} voters`
+              }
+            </span>
+            <span>
+              {() =>
+                host()
+                  ? `${host()!.cpu_cores} cores`
+                  : `quorum ${quorumSize()}`
+              }
+            </span>
+          </div>
           <div class="meter" style="margin-top: 6px">
             <div class="meter-fill sage" style={() => `width: ${Math.min(100, memPct())}%`} />
           </div>
@@ -141,21 +141,17 @@ export function OverviewPage() {
           <span class="stat-val mono">
             {() => `${runningWorkloadsCount()} / ${workloads().length}`}
           </span>
-          <span class="stat-hint">Active VMs, LXC 5 &amp; OCI apps</span>
+          <span class="stat-hint">Running VMs, LXC &amp; OCI</span>
         </Link>
 
         <Link href="/networking" class="stat-tile">
           <div class="row" style="justify-content: space-between">
-            <span class="stat-label">SDN &amp; Split-DNS</span>
+            <span class="stat-label">Virtual Networks</span>
             <Network size={14} color="#e8c49e" />
           </div>
-          <span class="stat-val mono">{() => `${networks().networks.length} net`}</span>
-          <span class="stat-hint mono truncate">
-            {() => {
-              const d = networks().dnsmasq;
-              if (d?.running) return `dnsmasq · ${d.listen_ip}:53 (.${d.domain})`;
-              return `${networks().interfaces.length} NICs · ${networks().dns_records.length + 1} DNS`;
-            }}
+          <span class="stat-val mono">{() => networks().networks.length}</span>
+          <span class="stat-hint">
+            {() => (networks().dnsmasq?.running ? "Split-DNS active" : "Split-DNS inactive")}
           </span>
         </Link>
 
@@ -168,7 +164,7 @@ export function OverviewPage() {
           <span class="stat-hint mono truncate">
             {() =>
               totalMonthlyCap() > 0
-                ? `of $${totalMonthlyCap().toFixed(2)} hard cap`
+                ? `Monthly cap $${totalMonthlyCap().toFixed(2)}`
                 : `${offloads().routes.length} offload route(s)`
             }
           </span>
@@ -296,8 +292,10 @@ export function OverviewPage() {
                         style="min-width: 0; flex: 1; text-decoration: none; color: inherit"
                       >
                         <div class="activity-title truncate">{w.id}</div>
-                        <div class="panel-sub mono truncate">
-                          {`${w.ip || w.kind} · ${w.vcpus}c · ${fmtMem(w.memory_bytes)}`}
+                        <div class="meta-chips mono">
+                          {w.ip ? <span class="meta-chip">{w.ip}</span> : null}
+                          <span class="meta-chip">{`${w.vcpus} vCPU`}</span>
+                          <span class="meta-chip">{fmtMem(w.memory_bytes)}</span>
                         </div>
                       </Link>
                       <div class="row" style="gap: 4px; flex-wrap: nowrap">
@@ -350,32 +348,51 @@ export function OverviewPage() {
                   by={(t) => t.id}
                   fallback={<div class="empty">Waiting for cluster events…</div>}
                 >
-                  {(t) => (
-                    <div class="activity-item" onClick={() => taskDrawerOpen.set(true)}>
-                      <span
-                        class={
-                          t.status === "running"
-                            ? "task-icon accent"
-                            : t.status === "succeeded"
-                              ? "task-icon sage"
-                              : "task-icon rose"
-                        }
-                      >
-                        {t.status === "running" ? (
-                          <Loader2 size={13} class="spin" />
-                        ) : t.status === "succeeded" ? (
-                          <CheckCircle2 size={13} />
-                        ) : (
-                          <XCircle size={13} />
-                        )}
-                      </span>
-                      <div style="min-width: 0; flex: 1">
-                        <div class="activity-title truncate">{t.title}</div>
-                        <div class="panel-sub mono truncate">{t.summary}</div>
+                  {(initial) => {
+                    const live = computed<TaskRecord>(
+                      () => tasks().find((x) => x.id === initial.id) ?? initial
+                    );
+                    const isRunning = computed(() => live().status === "running");
+                    const isSucceeded = computed(() => live().status === "succeeded");
+                    return (
+                      <div class="activity-item" onClick={() => taskDrawerOpen.set(true)}>
+                        <span
+                          class={() =>
+                            isRunning()
+                              ? "task-icon accent"
+                              : isSucceeded()
+                                ? "task-icon sage"
+                                : "task-icon rose"
+                          }
+                        >
+                          <Show when={isRunning}>
+                            {() => <Loader2 size={13} class="spin" />}
+                          </Show>
+                          <Show when={isSucceeded}>
+                            {() => <CheckCircle2 size={13} />}
+                          </Show>
+                          <Show when={() => !isRunning() && !isSucceeded()}>
+                            {() => <XCircle size={13} />}
+                          </Show>
+                        </span>
+                        <div style="min-width: 0; flex: 1">
+                          <div class="activity-title truncate">{() => live().title}</div>
+                          <div class="panel-sub mono truncate">
+                            {() => (isRunning() ? live().stage || "Working…" : live().summary)}
+                          </div>
+                        </div>
+                        <span class="panel-sub mono">
+                          {() =>
+                            isRunning()
+                              ? typeof live().progress_pct === "number"
+                                ? `${live().progress_pct}%`
+                                : "live"
+                              : fmtAgo(live().started_at_ms)
+                          }
+                        </span>
                       </div>
-                      <span class="panel-sub mono">{fmtAgo(t.started_at_ms)}</span>
-                    </div>
-                  )}
+                    );
+                  }}
                 </For>
               </div>
             )}
@@ -401,7 +418,10 @@ export function OverviewPage() {
                   {() => `${readyServicesCount()} / ${host()!.services.length} ready`}
                 </span>
                 <span class="badge badge-muted mono">
-                  {() => `Disk ${latestDisk()}% · ${storage().local_images.length} images`}
+                  {() => `Disk ${latestDisk()}%`}
+                </span>
+                <span class="badge badge-muted mono">
+                  {() => `${storage().local_images.length} images`}
                 </span>
               </button>
               <Link href="/settings" class="btn btn-ghost btn-sm">

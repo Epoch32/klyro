@@ -90,6 +90,7 @@ export function ApplianceStackTab() {
                     <thead>
                       <tr>
                         <th>Component</th>
+                        <th>Unit / Binary</th>
                         <th>Status</th>
                         <th>Detail</th>
                         <th style="width: 140px" />
@@ -109,10 +110,8 @@ export function ApplianceStackTab() {
                             s.name === "containerd";
                           return (
                             <tr>
-                              <td>
-                                <div style="font-weight: 700">{s.label}</div>
-                                <div class="panel-sub mono">{s.name}</div>
-                              </td>
+                              <td style="font-weight: 700">{s.label}</td>
+                              <td class="mono panel-sub">{s.name}</td>
                               <td>
                                 <span
                                   class={

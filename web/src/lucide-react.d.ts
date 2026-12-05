@@ -16,6 +16,7 @@ declare module "lucide-react" {
   export const Download: LucideIcon;
   export const ExternalLink: LucideIcon;
   export const FileCode2: LucideIcon;
+  export const FileText: LucideIcon;
   export const Globe: LucideIcon;
   export const HardDrive: LucideIcon;
   export const Keyboard: LucideIcon;
@@ -29,9 +30,11 @@ declare module "lucide-react" {
   export const Minimize2: LucideIcon;
   export const MoreHorizontal: LucideIcon;
   export const Network: LucideIcon;
+  export const Package: LucideIcon;
   export const Pin: LucideIcon;
   export const Play: LucideIcon;
   export const Plus: LucideIcon;
+  export const Power: LucideIcon;
   export const RefreshCw: LucideIcon;
   export const RotateCw: LucideIcon;
   export const Search: LucideIcon;

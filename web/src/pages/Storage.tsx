@@ -181,11 +181,8 @@ export function StoragePage() {
             >
               {(img) => (
                 <tr>
-                  <td>
-                    <div class="mono" style="font-weight: 700">
-                      {img.name}
-                    </div>
-                    <div class="panel-sub mono">{img.path}</div>
+                  <td class="mono" style="font-weight: 700">
+                    {img.name}
                   </td>
                   <td>
                     <span class="badge badge-accent">{img.kind}</span>
@@ -260,10 +257,7 @@ export function StoragePage() {
             {(c) => (
               <div class="catalog-card">
                 <div class="row" style="justify-content: space-between; align-items: flex-start">
-                  <div>
-                    <div style="font-weight: 700">{c.label}</div>
-                    <div class="panel-sub mono">{c.id}</div>
-                  </div>
+                  <div style="font-weight: 700">{c.label}</div>
                   <span
                     class={
                       c.kind === "vm"

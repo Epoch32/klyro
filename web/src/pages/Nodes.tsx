@@ -10,11 +10,9 @@ import {
   isAdmin,
   nodes,
   pinnedNodeIds,
-  quorumSize,
   refreshCore,
   status,
-  togglePinNode,
-  voterCount
+  togglePinNode
 } from "../store";
 
 const PAGE_SIZE = 25;
@@ -117,10 +115,8 @@ export function NodesPage() {
       <header class="page-top">
         <div>
           <h1 class="page-title">Machines</h1>
-          <p class="page-subtitle mono">
-            {() =>
-              `${nodes().length} machine(s) · ${voterCount()} Raft voters · quorum ${quorumSize()}`
-            }
+          <p class="page-subtitle">
+            Physical hosts and embedded Raft quorum membership.
           </p>
         </div>
         <Show when={isAdmin}>
@@ -209,7 +205,9 @@ export function NodesPage() {
               <th>Machine</th>
               <th>Raft Role</th>
               <th>gRPC Address</th>
-              <th>Hardware / OS</th>
+              <th>CPU</th>
+              <th>Memory</th>
+              <th>OS</th>
               <th style="width: 90px" />
             </tr>
           </thead>
@@ -219,7 +217,7 @@ export function NodesPage() {
               by={(n) => n.node_id}
               fallback={
                 <tr>
-                  <td colSpan={6}>
+                  <td colSpan={8}>
                     <div class="empty">No machines match your filter.</div>
                   </td>
                 </tr>
@@ -254,7 +252,6 @@ export function NodesPage() {
                         </span>
                         {isLocal ? <span class="badge badge-accent">local</span> : null}
                       </div>
-                      <div class="panel-sub mono">{`node-${n.node_id}`}</div>
                     </td>
                     <td>
                       <span
@@ -279,11 +276,11 @@ export function NodesPage() {
                       </span>
                     </td>
                     <td class="mono">{n.addr}</td>
+                    <td class="mono">{h ? `${h.cpu_cores} cores` : "—"}</td>
                     <td class="mono">
-                      {h
-                        ? `${h.cpu_cores} cores · ${fmtMem(h.mem_used_bytes)}/${fmtMem(h.mem_total_bytes)} · ${h.os_name}`
-                        : "peer node"}
+                      {h ? `${fmtMem(h.mem_used_bytes)} / ${fmtMem(h.mem_total_bytes)}` : "—"}
                     </td>
+                    <td>{h ? h.os_name : "Peer node"}</td>
                     <td>
                       <Link
                         href={`/nodes/${n.node_id}`}

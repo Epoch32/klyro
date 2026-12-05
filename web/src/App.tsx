@@ -322,20 +322,21 @@ function Shell() {
               <span>
                 {() =>
                   connectionState() === "live"
-                    ? `Live · ${host()?.hostname ?? "nexusd"}`
-                    : "Reconnecting to nexusd…"
+                    ? host()?.hostname ?? "nexusd"
+                    : "Reconnecting…"
                 }
               </span>
             </span>
             <Show when={isCluster}>
               {() => (
-                <span class="panel-sub mono">
-                  {() =>
-                    status()
-                      ? `Raft ${status()!.raft_role} · term ${status()!.raft_term}`
-                      : ""
-                  }
-                </span>
+                <div class="row" style="gap: 6px">
+                  <span class="badge badge-muted mono">
+                    {() => (status() ? `Raft ${status()!.raft_role}` : "")}
+                  </span>
+                  <span class="badge badge-muted mono">
+                    {() => (status() ? `Term ${status()!.raft_term}` : "")}
+                  </span>
+                </div>
               )}
             </Show>
           </div>

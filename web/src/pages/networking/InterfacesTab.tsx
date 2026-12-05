@@ -97,6 +97,7 @@ export function InterfacesTab() {
                   <thead>
                     <tr>
                       <th>Interface</th>
+                      <th>MAC Address</th>
                       <th>Type</th>
                       <th>Link State</th>
                       <th>IPv4 Addresses</th>
@@ -110,7 +111,7 @@ export function InterfacesTab() {
                       by={(i) => i.name}
                       fallback={
                         <tr>
-                          <td colSpan={6}>
+                          <td colSpan={7}>
                             <div class="empty">No host interfaces match this filter.</div>
                           </td>
                         </tr>
@@ -121,12 +122,10 @@ export function InterfacesTab() {
                         const tb = ifaceTypeBadge(kind);
                         return (
                           <tr>
-                            <td>
-                              <div class="mono" style="font-weight: 700">
-                                {i.name}
-                              </div>
-                              <div class="panel-sub mono">{i.mac || "—"}</div>
+                            <td class="mono" style="font-weight: 700">
+                              {i.name}
                             </td>
+                            <td class="mono panel-sub">{i.mac || "—"}</td>
                             <td>
                               <span class={tb.cls}>{tb.label}</span>
                             </td>

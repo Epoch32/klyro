@@ -133,43 +133,35 @@ export function SplitDnsTab() {
       <section class="panel">
         <div class="panel-header">
           <div>
-            <div class="row" style="gap: 10px">
-              <div class="panel-title">SDN Internal Resolver &amp; Bridge DHCP (dnsmasq)</div>
-              <span
-                class={() => {
-                  const d = dnsmasq();
-                  if (d?.running) return "badge badge-sage";
-                  if (d && !d.installed) return "badge badge-peach";
-                  return "badge badge-muted";
-                }}
-              >
+              <div class="row" style="gap: 10px">
+                <div class="panel-title">SDN Internal Resolver &amp; Bridge DHCP (dnsmasq)</div>
                 <span
                   class={() => {
                     const d = dnsmasq();
-                    if (d?.running) return "dot dot-sage";
-                    if (d && !d.installed) return "dot dot-peach";
-                    return "dot dot-dim";
+                    if (d?.running) return "badge badge-sage";
+                    if (d && !d.installed) return "badge badge-peach";
+                    return "badge badge-muted";
                   }}
-                />
-                <span>
-                  {() => {
-                    const d = dnsmasq();
-                    if (!d) return "checking…";
-                    if (d.running) return `Active · ${d.listen_ip}:${d.port} (PID ${d.pid})`;
-                    if (!d.installed) return "dnsmasq-base not installed";
-                    return "Stopped";
-                  }}
+                >
+                  <span
+                    class={() => {
+                      const d = dnsmasq();
+                      if (d?.running) return "dot dot-sage";
+                      if (d && !d.installed) return "dot dot-peach";
+                      return "dot dot-dim";
+                    }}
+                  />
+                  <span>
+                    {() => {
+                      const d = dnsmasq();
+                      if (!d) return "Checking…";
+                      if (d.running) return "Active";
+                      if (!d.installed) return "Not Installed";
+                      return "Stopped";
+                    }}
+                  </span>
                 </span>
-              </span>
-            </div>
-            <div class="panel-sub mono" style="margin-top: 4px">
-              {() => {
-                const d = dnsmasq();
-                if (!d) return "Loading resolver status…";
-                const up = d.upstream_servers.length > 0 ? d.upstream_servers.join(", ") : "1.1.1.1, 8.8.8.8";
-                return `Search: ${d.search_domains.join(", ")} · Upstream: ${up} · Bridge DHCP: ${d.dhcp_enabled ? "enabled" : "off"}`;
-              }}
-            </div>
+              </div>
           </div>
 
           <Show when={isAdmin}>
@@ -217,6 +209,41 @@ export function SplitDnsTab() {
           </Show>
         </div>
 
+        <Show when={() => dnsmasq() !== null}>
+          {() => (
+            <div class="kv-grid">
+              <div class="kv-item">
+                <span class="kv-key">Listen Address</span>
+                <span class="kv-val mono">
+                  {() => `${dnsmasq()!.listen_ip}:${dnsmasq()!.port}`}
+                </span>
+              </div>
+              <div class="kv-item">
+                <span class="kv-key">Search Domains</span>
+                <span class="kv-val mono">
+                  {() => dnsmasq()!.search_domains.join(", ") || "—"}
+                </span>
+              </div>
+              <div class="kv-item">
+                <span class="kv-key">Upstream Resolvers</span>
+                <span class="kv-val mono">
+                  {() =>
+                    dnsmasq()!.upstream_servers.length > 0
+                      ? dnsmasq()!.upstream_servers.join(", ")
+                      : "1.1.1.1, 8.8.8.8"
+                  }
+                </span>
+              </div>
+              <div class="kv-item">
+                <span class="kv-key">Bridge DHCP</span>
+                <span class="kv-val">
+                  {() => (dnsmasq()!.dhcp_enabled ? "Enabled" : "Disabled")}
+                </span>
+              </div>
+            </div>
+          )}
+        </Show>
+
         <Show when={() => Boolean(dnsmasq()?.last_error)}>
           {() => (
             <div class="panel-sub mono" style="color: var(--peach); margin-top: 8px">
@@ -236,9 +263,6 @@ export function SplitDnsTab() {
             value={dnsSearch}
             onInput={(e: Event) => dnsSearch.set((e.target as HTMLInputElement).value)}
           />
-          <span class="badge badge-sage mono">
-            {() => `*.offload.${dnsmasq()?.domain ?? "nexus"} → ${networks().offload_gateway}`}
-          </span>
         </div>
 
         <table>

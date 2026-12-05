@@ -36,10 +36,6 @@ export function ConsolePage() {
           </p>
         </div>
         <div class="row">
-          <span class="badge badge-muted mono">
-            <Server size={12} />
-            <span>{() => host()?.hostname ?? "local host"}</span>
-          </span>
           <button
             type="button"
             class="btn btn-sm"

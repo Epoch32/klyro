@@ -227,13 +227,6 @@ export function PublishedRoutesTab() {
                 )}
               </Show>
             </div>
-            <div class="panel-sub mono" style="margin-top: 4px">
-              {() =>
-                `Snippet: ${status().routes_file}${
-                  status().base_domain ? ` · Base domain: *.${status().base_domain}` : ""
-                }${status().cookie_domain ? ` · SSO cookie: ${status().cookie_domain}` : ""}`
-              }
-            </div>
           </div>
 
           <Show when={isAdmin}>
@@ -279,6 +272,23 @@ export function PublishedRoutesTab() {
               </div>
             )}
           </Show>
+        </div>
+
+        <div class="kv-grid">
+          <div class="kv-item">
+            <span class="kv-key">Caddy Routes File</span>
+            <span class="kv-val mono">{() => status().routes_file}</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-key">Workload Base Domain</span>
+            <span class="kv-val mono">
+              {() => (status().base_domain ? `*.${status().base_domain}` : "—")}
+            </span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-key">SSO Cookie Scope</span>
+            <span class="kv-val mono">{() => status().cookie_domain || "—"}</span>
+          </div>
         </div>
 
         <Show when={() => Boolean(status().last_error)}>
@@ -328,7 +338,8 @@ export function PublishedRoutesTab() {
           <thead>
             <tr>
               <th>Public HTTPS URL</th>
-              <th>Target / Upstream</th>
+              <th>Workload</th>
+              <th>Upstream</th>
               <th>Access Policy</th>
               <th>State</th>
               <th style="width: 150px; text-align: right">Actions</th>
@@ -340,7 +351,7 @@ export function PublishedRoutesTab() {
               by={(r) => r.hostname}
               fallback={
                 <tr>
-                  <td colSpan={5}>
+                  <td colSpan={6}>
                     <div class="empty">
                       No published HTTPS routes yet — click <strong>Publish Service</strong> to
                       expose any VM, LXC, or LAN service behind Caddy + optional Authelia SSO.
@@ -365,25 +376,22 @@ export function PublishedRoutesTab() {
                       </a>
                       <CopyChip value={`https://${r.hostname}`} label="" quiet />
                     </div>
-                    {r.tls_internal ? (
-                      <div class="panel-sub mono">tls internal (LAN CA)</div>
-                    ) : null}
                   </td>
                   <td>
-                    <div class="row" style="gap: 8px">
-                      {r.workload_id ? (
-                        <Link
-                          href={`/workloads/${encodeURIComponent(r.workload_id)}`}
-                          class="badge badge-accent mono"
-                          style="text-decoration: none"
-                        >
-                          {r.workload_id}
-                        </Link>
-                      ) : null}
-                      <span class="mono panel-sub">
-                        {`${r.upstream_scheme}://${r.upstream_host}:${r.upstream_port}`}
-                      </span>
-                    </div>
+                    {r.workload_id ? (
+                      <Link
+                        href={`/workloads/${encodeURIComponent(r.workload_id)}`}
+                        class="badge badge-accent mono"
+                        style="text-decoration: none"
+                      >
+                        {r.workload_id}
+                      </Link>
+                    ) : (
+                      <span class="panel-sub">—</span>
+                    )}
+                  </td>
+                  <td class="mono">
+                    {`${r.upstream_scheme}://${r.upstream_host}:${r.upstream_port}`}
                   </td>
                   <td>
                     <div class="row" style="gap: 6px">

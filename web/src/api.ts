@@ -6,6 +6,8 @@ import type {
   ClusterNode,
   ConsoleSessionInfo,
   DnsmasqStatus,
+  HostPackagesSnapshot,
+  HostProcessInfo,
   HostSnapshot,
   JoinTokenResponse,
   NetworksResponse,
@@ -15,6 +17,7 @@ import type {
   RoutesResponse,
   SnapshotItem,
   StorageResponse,
+  SystemdUnitInfo,
   TaskRecord,
   TelemetryResponse,
   UpdateCheckResponse,
@@ -223,6 +226,43 @@ export const api = {
       `/v1/host/services/${encodeURIComponent(name)}/${action}`,
       { method: "POST" }
     ),
+  listSystemd: () => apiFetch<{ services: SystemdUnitInfo[] }>("/v1/host/systemd"),
+  controlSystemd: (
+    unit: string,
+    action: "start" | "stop" | "restart" | "reload" | "enable" | "disable"
+  ) =>
+    apiFetch<{ ok: boolean; message: string }>(
+      `/v1/host/systemd/${encodeURIComponent(unit)}/${action}`,
+      { method: "POST" }
+    ),
+  systemdLogs: (unit: string, lines = 150) =>
+    apiFetch<{ unit: string; logs: string }>(
+      `/v1/host/systemd/${encodeURIComponent(unit)}/logs?lines=${lines}`
+    ),
+  listPackages: () => apiFetch<HostPackagesSnapshot>("/v1/host/packages"),
+  refreshPackages: () =>
+    apiFetch<{ task_id: string }>("/v1/host/packages/refresh", { method: "POST" }),
+  upgradePackages: (packages: string[] = [], fullUpgrade = false) =>
+    apiFetch<{ task_id: string }>("/v1/host/packages/upgrade", {
+      method: "POST",
+      body: JSON.stringify({ packages, full_upgrade: fullUpgrade })
+    }),
+  managePackages: (action: "install" | "remove" | "autoremove", packages: string[] = []) =>
+    apiFetch<{ task_id: string }>("/v1/host/packages/manage", {
+      method: "POST",
+      body: JSON.stringify({ action, packages })
+    }),
+  listProcesses: () => apiFetch<{ processes: HostProcessInfo[] }>("/v1/host/processes"),
+  signalProcess: (pid: number, signal: "TERM" | "KILL" | "HUP") =>
+    apiFetch<{ ok: boolean; message: string }>(`/v1/host/processes/${pid}/signal`, {
+      method: "POST",
+      body: JSON.stringify({ signal })
+    }),
+  hostPower: (action: "reboot" | "poweroff") =>
+    apiFetch<{ ok: boolean; message: string }>("/v1/host/power", {
+      method: "POST",
+      body: JSON.stringify({ action })
+    }),
   bootstrapSso: (payload: {
     domain: string;
     admin_username: string;

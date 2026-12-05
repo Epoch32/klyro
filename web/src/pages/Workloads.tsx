@@ -285,7 +285,9 @@ export function WorkloadsPage() {
               <th>Runtime</th>
               <th>State</th>
               <th>SDN IP</th>
-              <th>Compute</th>
+              <th>Split-DNS</th>
+              <th>vCPUs</th>
+              <th>Memory</th>
               <th style="width: 124px; text-align: right">Actions</th>
             </tr>
           </thead>
@@ -295,7 +297,7 @@ export function WorkloadsPage() {
               by={(w) => w.id}
               fallback={
                 <tr>
-                  <td colSpan={7}>
+                  <td colSpan={9}>
                     <div class="empty">
                       No workloads yet — click <strong>Create Workload</strong> or{" "}
                       <strong>Import Compose</strong> to launch your first VM, LXC, or container.
@@ -329,12 +331,7 @@ export function WorkloadsPage() {
                   <td>
                     <div class="row" style="gap: 8px; flex-wrap: nowrap">
                       <Box size={14} color="#b4a7e8" style="flex-shrink: 0" />
-                      <div style="min-width: 0">
-                        <div style="font-weight: 700">{w.id}</div>
-                        <div class="panel-sub mono">
-                          {w.dns_name ? <CopyChip value={w.dns_name} /> : "—"}
-                        </div>
-                      </div>
+                      <span style="font-weight: 700">{w.id}</span>
                     </div>
                   </td>
                   <td class="mono">{w.kind}</td>
@@ -345,7 +342,9 @@ export function WorkloadsPage() {
                     </span>
                   </td>
                   <td class="mono">{w.ip ? <CopyChip value={w.ip} /> : "—"}</td>
-                  <td class="mono">{`${w.vcpus} vCPU · ${fmtMem(w.memory_bytes)}`}</td>
+                  <td class="mono">{w.dns_name ? <CopyChip value={w.dns_name} /> : "—"}</td>
+                  <td class="mono">{w.vcpus}</td>
+                  <td class="mono">{fmtMem(w.memory_bytes)}</td>
                   <td
                     onClick={(e: MouseEvent) => {
                       e.stopPropagation();
@@ -406,24 +405,9 @@ export function WorkloadsPage() {
                             onSelect: () => navigate(`/workloads/${encodeURIComponent(w.id)}`)
                           },
                           {
-                            label: "Open Console",
-                            onSelect: () =>
-                              navigate(`/workloads/${encodeURIComponent(w.id)}?tab=console`)
-                          },
-                          {
-                            label: "Start",
-                            disabled: !canOperate(),
-                            onSelect: () => void runWorkloadAction(w.id, "start")
-                          },
-                          {
                             label: "Restart",
                             disabled: !canOperate(),
                             onSelect: () => void runWorkloadAction(w.id, "restart")
-                          },
-                          {
-                            label: "Stop",
-                            disabled: !canOperate(),
-                            onSelect: () => void runWorkloadAction(w.id, "stop")
                           },
                           {
                             label: "Delete Workload",

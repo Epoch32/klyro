@@ -316,9 +316,6 @@ export function WebTerminal(props: WebTerminalProps) {
           style="width: 100%; height: 100%"
         />
       </div>
-      <div class="term-hint">
-        xterm.js over full-duplex WebSocket · VT100/256-color, vim/htop, Ctrl+C/D/Z, auto-resize
-      </div>
     </div>
   );
 }
