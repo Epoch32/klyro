@@ -1,6 +1,6 @@
 import { computed, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
-import { Check, Download, RefreshCw, Search } from "lucide-react";
+import { Check, Download, Plus, RefreshCw, Search } from "lucide-react";
 import { api, type RegistryItem } from "../../api";
 import { canOperate, storage, taskDrawerOpen } from "../../store";
 
@@ -10,7 +10,11 @@ function fmtStars(n: number | null | undefined): string {
   return `${n} ★`;
 }
 
-export function RegistryBrowser() {
+export function RegistryBrowser({
+  onOpenCustom
+}: {
+  onOpenCustom?: (kind: "vm" | "lxc" | "oci") => void;
+}) {
   const kind = signal<"vm" | "lxc" | "oci">("lxc");
   const query = signal("");
   const items = signal<RegistryItem[]>([]);
@@ -142,66 +146,90 @@ export function RegistryBrowser() {
             }
           </div>
         </div>
-        <div class="pills">
-          <button
-            type="button"
-            class={() => (kind() === "vm" ? "pill active" : "pill")}
-            onClick={() => switchKind("vm")}
-          >
-            VM Cloud &amp; ISO
-          </button>
-          <button
-            type="button"
-            class={() => (kind() === "lxc" ? "pill active" : "pill")}
-            onClick={() => switchKind("lxc")}
-          >
-            LXC (Full Catalog)
-          </button>
-          <button
-            type="button"
-            class={() => (kind() === "oci" ? "pill active" : "pill")}
-            onClick={() => switchKind("oci")}
-          >
-            OCI (Docker Hub)
-          </button>
+        <div class="row" style="gap: 8px; flex-wrap: wrap">
+          <div class="pills">
+            <button
+              type="button"
+              class={() => (kind() === "vm" ? "pill active" : "pill")}
+              onClick={() => switchKind("vm")}
+            >
+              VM Cloud &amp; ISO
+            </button>
+            <button
+              type="button"
+              class={() => (kind() === "lxc" ? "pill active" : "pill")}
+              onClick={() => switchKind("lxc")}
+            >
+              LXC (Full Catalog)
+            </button>
+            <button
+              type="button"
+              class={() => (kind() === "oci" ? "pill active" : "pill")}
+              onClick={() => switchKind("oci")}
+            >
+              OCI (Docker Hub)
+            </button>
+          </div>
+          <Show when={() => canOperate() && Boolean(onOpenCustom)}>
+            {() => (
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                onClick={() => onOpenCustom?.(kind())}
+              >
+                <Plus size={13} />
+                <span>
+                  {() =>
+                    kind() === "vm"
+                      ? "Custom VM / ISO"
+                      : kind() === "lxc"
+                        ? "Custom LXC"
+                        : "Custom OCI"
+                  }
+                </span>
+              </button>
+            )}
+          </Show>
         </div>
       </div>
 
-      {/* Live Search Bar */}
-      <form
-        class="row"
-        style="gap: 8px; flex-wrap: nowrap"
-        onSubmit={(e: Event) => {
-          e.preventDefault();
-          void loadRegistry(kind(), query());
-        }}
-      >
-        <input
-          class="input mono"
-          style="flex: 1"
-          placeholder={
-            kind() === "lxc"
-              ? "Filter 100+ LXC templates (debian, ubuntu, alpine, arch, fedora, rocky…)"
-              : kind() === "oci"
-                ? "Search Docker Hub (redis, immich, ollama…) or paste ghcr.io/org/app:tag"
-                : "Filter VM cloud images (debian, ubuntu, fedora, rocky, alpine…)"
-          }
-          value={query}
-          onInput={(e: Event) => query.set((e.target as HTMLInputElement).value)}
-        />
-        <button type="submit" class="btn btn-primary btn-sm" disabled={loading}>
-          <Search size={13} />
-          <span>{() => (loading() ? "Searching…" : "Search")}</span>
-        </button>
-        <button
-          type="button"
-          class="btn btn-sm"
-          disabled={loading}
-          onClick={() => void loadRegistry(kind(), query())}
-        >
-          <RefreshCw size={12} />
-        </button>
-      </form>
+      {/* Live Search Bar (LXC full catalog & Docker Hub OCI search) */}
+      <Show when={() => kind() !== "vm"}>
+        {() => (
+          <form
+            class="row"
+            style="gap: 8px; flex-wrap: nowrap"
+            onSubmit={(e: Event) => {
+              e.preventDefault();
+              void loadRegistry(kind(), query());
+            }}
+          >
+            <input
+              class="input mono"
+              style="flex: 1"
+              placeholder={() =>
+                kind() === "lxc"
+                  ? "Filter 100+ LXC templates (debian, ubuntu, alpine, arch, fedora, rocky…)"
+                  : "Search Docker Hub (redis, immich, ollama…) or paste ghcr.io/org/app:tag"
+              }
+              value={query}
+              onInput={(e: Event) => query.set((e.target as HTMLInputElement).value)}
+            />
+            <button type="submit" class="btn btn-primary btn-sm" disabled={loading}>
+              <Search size={13} />
+              <span>{() => (loading() ? "Searching…" : "Search")}</span>
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm"
+              disabled={loading}
+              onClick={() => void loadRegistry(kind(), query())}
+            >
+              <RefreshCw size={12} />
+            </button>
+          </form>
+        )}
+      </Show>
 
       <div class="row" style="justify-content: space-between">
         <span class="panel-sub mono">

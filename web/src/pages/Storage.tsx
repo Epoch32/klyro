@@ -1,7 +1,7 @@
 import { For, Show, signal } from "@epoch32/visage";
 import { Tabs, toast } from "@epoch32/visage/ui";
 import { Modal } from "../components/Modal";
-import { HardDrive, Layers, Plus, Trash2 } from "lucide-react";
+import { HardDrive, Layers, Trash2 } from "lucide-react";
 import {
   api,
   type LocalImageInfo,
@@ -9,7 +9,6 @@ import {
 } from "../api";
 import { askConfirm } from "../components/ConfirmDialog";
 import {
-  canOperate,
   fmtAgo,
   fmtMem,
   isAdmin,
@@ -24,6 +23,7 @@ import { RegistryBrowser } from "./storage/RegistryBrowser";
 export function StoragePage() {
   const { tab: activeTab, setTab: setActiveTab } = createUrlTab("pools", ["pools", "disks"]);
   const customOpen = signal(false);
+  const customKind = signal<"vm" | "lxc" | "oci">("vm");
   const customName = signal("");
   const customUrl = signal("");
   const busy = signal(false);
@@ -41,16 +41,53 @@ export function StoragePage() {
     }
   }
 
+  function normalizeOciRef(raw: string): string {
+    const trimmed = raw.trim().replace(/^oci:/i, "");
+    const withTag = trimmed.includes(":") ? trimmed : `${trimmed}:latest`;
+    const firstSeg = withTag.split("/")[0] || "";
+    const hasRegistry = withTag.includes("/") && (firstSeg.includes(".") || firstSeg.includes(":"));
+    if (hasRegistry) return withTag;
+    if (withTag.includes("/")) return `docker.io/${withTag}`;
+    return `docker.io/library/${withTag}`;
+  }
+
   async function handleCustomPull(e: Event) {
     e.preventDefault();
-    const name = customName().trim();
-    const url = customUrl().trim();
-    if (!name || !url) {
-      toast.error("Filename and download URL are required");
+    const kind = customKind();
+    const rawUrl = customUrl().trim();
+    if (!rawUrl) {
+      toast.error(kind === "oci" ? "OCI image reference is required" : "Download URL is required");
       return;
     }
+
+    if (kind === "oci") {
+      const fullRef = normalizeOciRef(rawUrl);
+      const label = rawUrl.replace(/^oci:/i, "").trim();
+      customOpen.set(false);
+      await handlePull(label, `oci:${fullRef}`);
+      customName.set("");
+      customUrl.set("");
+      return;
+    }
+
+    let name = customName().trim();
+    if (!name) {
+      try {
+        const seg = new URL(rawUrl).pathname.split("/").filter(Boolean).pop() || "";
+        name = seg;
+      } catch {
+        name = "";
+      }
+    }
+    if (!name) {
+      toast.error("Local filename is required");
+      return;
+    }
+    if (kind === "lxc" && !name.endsWith(".tar.xz") && !name.endsWith(".tar.gz")) {
+      name = `${name}.tar.xz`;
+    }
     customOpen.set(false);
-    await handlePull(name, url);
+    await handlePull(name, rawUrl);
     customName.set("");
     customUrl.set("");
   }
@@ -79,21 +116,9 @@ export function StoragePage() {
         <div>
           <h1 class="page-title">Storage &amp; Images</h1>
           <p class="page-subtitle">
-            Local storage pools, downloaded VM images &amp; ISOs, and curated upstream templates.
+            Local storage pools, downloaded VM images &amp; ISOs, and live upstream registries.
           </p>
         </div>
-        <Show when={canOperate}>
-          {() => (
-            <button
-              type="button"
-              class="btn btn-primary"
-              onClick={() => customOpen.set(true)}
-            >
-              <Plus size={14} />
-              <span>Pull Custom URL</span>
-            </button>
-          )}
-        </Show>
       </header>
 
       <Tabs
@@ -221,7 +246,12 @@ export function StoragePage() {
       </section>
 
       {/* Live Upstream Registry & Template Catalog */}
-      <RegistryBrowser />
+      <RegistryBrowser
+        onOpenCustom={(k) => {
+          customKind.set(k);
+          customOpen.set(true);
+        }}
+      />
               </div>
             )
           },
@@ -233,15 +263,16 @@ export function StoragePage() {
         ]}
       />
 
-      {/* Custom URL Pull Dialog */}
+      {/* Custom Pull Dialog (VM/ISO, LXC rootfs tarball, or OCI image ref) */}
       <Modal open={customOpen} onOpenChange={(v) => customOpen.set(v)}>
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void handleCustomPull(e)}>
             <div class="dialog-head">
               <div>
-                <h2 class="panel-title">Pull Custom Image or ISO</h2>
+                <h2 class="panel-title">Pull Custom Image, Template, or ISO</h2>
                 <p class="panel-sub">
-                  Download any qcow2, raw, or ISO file directly into this node’s image store.
+                  Download a custom VM image/ISO, LXC rootfs tarball, or pull any OCI container
+                  reference directly onto this node.
                 </p>
               </div>
               <button
@@ -253,32 +284,76 @@ export function StoragePage() {
               </button>
             </div>
 
-            <div class="field">
-              <label class="field-label">Local Filename</label>
-              <input
-                class="input mono"
-                placeholder="fedora-41-cloud.qcow2"
-                value={customName}
-                onInput={(e: Event) => customName.set((e.target as HTMLInputElement).value)}
-              />
+            <div class="pills">
+              <button
+                type="button"
+                class={() => (customKind() === "vm" ? "pill active" : "pill")}
+                onClick={() => customKind.set("vm")}
+              >
+                VM Image / ISO
+              </button>
+              <button
+                type="button"
+                class={() => (customKind() === "lxc" ? "pill active" : "pill")}
+                onClick={() => customKind.set("lxc")}
+              >
+                LXC Template (.tar.xz / .tar.gz)
+              </button>
+              <button
+                type="button"
+                class={() => (customKind() === "oci" ? "pill active" : "pill")}
+                onClick={() => customKind.set("oci")}
+              >
+                OCI Container Image
+              </button>
             </div>
 
             <div class="field">
-              <label class="field-label">HTTPS Download URL</label>
+              <label class="field-label">
+                {() =>
+                  customKind() === "oci"
+                    ? "OCI Image Reference"
+                    : customKind() === "lxc"
+                      ? "Rootfs Tarball URL (https://…)"
+                      : "Image or ISO Download URL (https://…)"
+                }
+              </label>
               <input
                 class="input mono"
-                placeholder="https://download.fedoraproject.org/..."
+                placeholder={() =>
+                  customKind() === "oci"
+                    ? "ghcr.io/immich-app/immich-server:release or redis:7-alpine"
+                    : customKind() === "lxc"
+                      ? "https://images.linuxcontainers.org/images/.../rootfs.tar.xz"
+                      : "https://cdimage.debian.org/.../debian-13-amd64-netinst.iso"
+                }
                 value={customUrl}
                 onInput={(e: Event) => customUrl.set((e.target as HTMLInputElement).value)}
               />
             </div>
+
+            <Show when={() => customKind() !== "oci"}>
+              {() => (
+                <div class="field">
+                  <label class="field-label">Local Filename (optional — inferred from URL)</label>
+                  <input
+                    class="input mono"
+                    placeholder={() =>
+                      customKind() === "lxc" ? "my-custom-lxc.tar.xz" : "custom-os.iso"
+                    }
+                    value={customName}
+                    onInput={(e: Event) => customName.set((e.target as HTMLInputElement).value)}
+                  />
+                </div>
+              )}
+            </Show>
 
             <div class="dialog-foot">
               <button type="button" class="btn" onClick={() => customOpen.set(false)}>
                 Cancel
               </button>
               <button type="submit" class="btn btn-primary" disabled={busy}>
-                Download to Node
+                {() => (customKind() === "oci" ? "Pull OCI Image" : "Download to Node")}
               </button>
             </div>
           </form>
