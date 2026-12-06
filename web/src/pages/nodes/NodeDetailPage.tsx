@@ -343,18 +343,22 @@ export function NodeDetailPage(props: { params: { id: string } }) {
             label: "Terminal",
             content: () => (
               <Show
-                when={() => isLocal() && isAdmin()}
+                when={() => activeTab() === "terminal" && isLocal() && isAdmin()}
                 fallback={
-                  <div class="panel">
-                    <div class="panel-title">Host Terminal Unavailable</div>
-                    <p class="panel-sub">
-                      {() =>
-                        !isLocal()
-                          ? "Direct browser PTY is active for the local node you are connected to."
-                          : "Admin role is required to open an interactive host shell."
-                      }
-                    </p>
-                  </div>
+                  <Show when={() => activeTab() === "terminal"}>
+                    {() => (
+                      <div class="panel">
+                        <div class="panel-title">Host Terminal Unavailable</div>
+                        <p class="panel-sub">
+                          {() =>
+                            !isLocal()
+                              ? "Direct browser PTY is active for the local node you are connected to."
+                              : "Admin role is required to open an interactive host shell."
+                          }
+                        </p>
+                      </div>
+                    )}
+                  </Show>
                 }
               >
                 {() => (

@@ -439,11 +439,15 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
             value: "console",
             label: "Console",
             content: () => (
-              <WebTerminal
-                target={`workload:${id}`}
-                title={`Workload Console · ${id}`}
-                height="460px"
-              />
+              <Show when={() => activeTab() === "console"}>
+                {() => (
+                  <WebTerminal
+                    target={`workload:${id}`}
+                    title={`Workload Console · ${id}`}
+                    height="460px"
+                  />
+                )}
+              </Show>
             )
           },
           {

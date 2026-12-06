@@ -41,14 +41,20 @@ export function WebTerminal(props: WebTerminalProps) {
 
   let ws: WebSocket | null = null;
   let keepaliveTimer: ReturnType<typeof setInterval> | null = null;
+  let connectTimer: ReturnType<typeof setTimeout> | null = null;
   let term: XTerm | null = null;
   let fitAddon: FitAddon | null = null;
   let resizeObs: ResizeObserver | null = null;
   let mountRaf: number | null = null;
   let disposed = false;
   let initialized = false;
+  let attemptSeq = 0;
 
   function disconnectTransport() {
+    if (connectTimer !== null) {
+      clearTimeout(connectTimer);
+      connectTimer = null;
+    }
     if (keepaliveTimer !== null) {
       clearInterval(keepaliveTimer);
       keepaliveTimer = null;
@@ -132,6 +138,8 @@ export function WebTerminal(props: WebTerminalProps) {
   }
 
   async function startSession() {
+    if (disposed) return;
+    const myAttempt = ++attemptSeq;
     disconnectTransport();
     const prev = session();
     if (prev) {
@@ -147,6 +155,10 @@ export function WebTerminal(props: WebTerminalProps) {
 
     try {
       const res = await api.createConsoleSession(target, cols, rows);
+      if (disposed || myAttempt !== attemptSeq) {
+        api.closeConsoleSession(res.session.id).catch(() => {});
+        return;
+      }
       session.set(res.session);
       term?.reset();
 
@@ -163,7 +175,26 @@ export function WebTerminal(props: WebTerminalProps) {
       const sock = new WebSocket(wsUrl);
       ws = sock;
 
+      connectTimer = setTimeout(() => {
+        if (disposed || myAttempt !== attemptSeq) return;
+        if (sock.readyState !== WebSocket.OPEN) {
+          sock.close();
+          state.set("error");
+          term?.writeln(
+            `\r\n\x1b[38;2;224;160;174mWebSocket handshake timed out — click Reconnect to retry.\x1b[0m`
+          );
+        }
+      }, 10000);
+
       sock.onopen = () => {
+        if (connectTimer !== null) {
+          clearTimeout(connectTimer);
+          connectTimer = null;
+        }
+        if (disposed || myAttempt !== attemptSeq) {
+          sock.close();
+          return;
+        }
         state.set("connected");
         if (!hasInitScrollback) {
           term?.writeln(
@@ -180,22 +211,33 @@ export function WebTerminal(props: WebTerminalProps) {
       };
 
       sock.onmessage = (ev: MessageEvent) => {
+        if (disposed || myAttempt !== attemptSeq) return;
         if (typeof ev.data === "string") {
           term?.write(ev.data);
         }
       };
 
       sock.onclose = () => {
+        if (connectTimer !== null) {
+          clearTimeout(connectTimer);
+          connectTimer = null;
+        }
         if (keepaliveTimer !== null) {
           clearInterval(keepaliveTimer);
           keepaliveTimer = null;
         }
+        if (disposed || myAttempt !== attemptSeq) return;
         if (state() === "connected" || state() === "connecting") {
           state.set("exited");
         }
       };
 
       sock.onerror = () => {
+        if (connectTimer !== null) {
+          clearTimeout(connectTimer);
+          connectTimer = null;
+        }
+        if (disposed || myAttempt !== attemptSeq) return;
         if (state() !== "connected") {
           state.set("error");
           term?.writeln(
@@ -204,6 +246,7 @@ export function WebTerminal(props: WebTerminalProps) {
         }
       };
     } catch (err: any) {
+      if (disposed || myAttempt !== attemptSeq) return;
       state.set("error");
       term?.writeln(
         `\r\n\x1b[38;2;224;160;174mError: ${err?.message || "Failed to start console session"}\x1b[0m`
