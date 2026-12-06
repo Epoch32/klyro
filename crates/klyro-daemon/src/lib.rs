@@ -121,6 +121,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
     let dnsmasq = DnsmasqManager::new(&cfg.data_dir, "nxbr0", sdn_gateway, 24);
     let routes = system::PublishedRoutesManager::new(&cfg.data_dir);
     let firewall = system::FirewallManager::new(&cfg.data_dir);
+    let net_router = system::RouterManager::new(&cfg.data_dir);
     let backups = system::BackupManager::new(&cfg.data_dir);
     let cloud_mounts = system::CloudMountManager::open(&cfg.data_dir);
     let snapshots = system::LocalSnapshotManager::new(&cfg.data_dir);
@@ -142,6 +143,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
         dnsmasq,
         routes,
         firewall,
+        net_router,
         backups,
         cloud_mounts,
         snapshots,

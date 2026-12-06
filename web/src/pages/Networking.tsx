@@ -8,13 +8,19 @@ import { createUrlTab } from "../utils/urlTab";
 import { FirewallTab } from "./networking/FirewallTab";
 import { InterfacesTab } from "./networking/InterfacesTab";
 import { PublishedRoutesTab } from "./networking/PublishedRoutesTab";
+import { RoutingPbrTab } from "./networking/RoutingPbrTab";
 import { SdnTab } from "./networking/SdnTab";
 import { SplitDnsTab } from "./networking/SplitDnsTab";
+import { VlansBridgesTab } from "./networking/VlansBridgesTab";
 import { WireGuardTab } from "./networking/WireGuardTab";
+import { ZoneMatrixTab } from "./networking/ZoneMatrixTab";
 
 export function NetworkingPage() {
   const { tab: activeTab, setTab: setActiveTab } = createUrlTab("sdn", [
     "sdn",
+    "vlans",
+    "zones",
+    "routing",
     "routes",
     "vpn",
     "firewall",
@@ -76,7 +82,7 @@ export function NetworkingPage() {
         <div>
           <h1 class="page-title">Networking</h1>
           <p class="page-subtitle">
-            SDN virtual subnets, IPAM leases, host interfaces, and internal split-DNS.
+            SDN subnets, 802.1Q VLANs, zone-based firewall matrix, VPN policy routing, and split-DNS.
           </p>
         </div>
         <Show when={isAdmin}>
@@ -175,6 +181,21 @@ export function NetworkingPage() {
             value: "sdn",
             label: "Virtual Networks (SDN)",
             content: () => <SdnTab />
+          },
+          {
+            value: "vlans",
+            label: "VLANs & Bridges",
+            content: () => <VlansBridgesTab />
+          },
+          {
+            value: "zones",
+            label: "Zone Firewall Matrix",
+            content: () => <ZoneMatrixTab />
+          },
+          {
+            value: "routing",
+            label: "Routing & VPN Exits",
+            content: () => <RoutingPbrTab />
           },
           {
             value: "routes",
