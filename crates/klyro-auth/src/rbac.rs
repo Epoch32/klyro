@@ -54,15 +54,16 @@ impl Default for GroupRoleMapping {
 }
 
 impl GroupRoleMapping {
-    /// Resolves the highest granted Klyro role from OIDC `groups` claims.
+    /// Resolves the highest granted Klyro role from OIDC `groups` claims
+    /// (also accepts legacy `nexus-*` group names for seamless upgrades).
     pub fn resolve(&self, groups: &[String]) -> Option<Role> {
-        if groups.iter().any(|g| g == &self.admins) {
+        if groups.iter().any(|g| g == &self.admins || g == "nexus-admins") {
             return Some(Role::Admin);
         }
-        if groups.iter().any(|g| g == &self.operators) {
+        if groups.iter().any(|g| g == &self.operators || g == "nexus-operators") {
             return Some(Role::Operator);
         }
-        if groups.iter().any(|g| g == &self.viewers) {
+        if groups.iter().any(|g| g == &self.viewers || g == "nexus-viewers") {
             return Some(Role::Viewer);
         }
         None

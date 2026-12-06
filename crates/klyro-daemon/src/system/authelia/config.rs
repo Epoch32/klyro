@@ -130,6 +130,7 @@ pub struct ExtractedSecrets {
     pub session_secret: Option<String>,
     pub storage_key: Option<String>,
     pub oidc_hmac: Option<String>,
+    pub klyro_client_id: Option<String>,
     pub klyro_client_digest: Option<String>,
 }
 
@@ -181,7 +182,15 @@ pub fn extract_existing_secrets(raw: &str) -> ExtractedSecrets {
                 if let Some(v) = extract_yaml_scalar(trimmed, "hmac_secret:") {
                     out.oidc_hmac = Some(v);
                 } else if trimmed.contains("client_id:") {
-                    in_klyro_client = trimmed.contains("klyro-ui");
+                    if trimmed.contains("klyro-ui") {
+                        in_klyro_client = true;
+                        out.klyro_client_id = Some("klyro-ui".into());
+                    } else if trimmed.contains("nexus-ui") {
+                        in_klyro_client = true;
+                        out.klyro_client_id = Some("nexus-ui".into());
+                    } else {
+                        in_klyro_client = false;
+                    }
                 } else if in_klyro_client
                     && let Some(v) = extract_yaml_scalar(trimmed, "client_secret:")
                 {

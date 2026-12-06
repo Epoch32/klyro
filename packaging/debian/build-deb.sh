@@ -77,18 +77,30 @@ EOF
 cat > "${PKG}/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
-# One-time migration from legacy nexus-daemon -> klyro-daemon
+# One-time instant migration from legacy nexus-daemon -> klyro-daemon
 if [ -d /var/lib/nexus ] && [ ! -e /var/lib/klyro/raft.redb ] && [ ! -e /var/lib/klyro/state.redb ]; then
   if [ -d /run/systemd/system ]; then
     systemctl stop nexusd.service >/dev/null 2>&1 || true
     systemctl disable nexusd.service >/dev/null 2>&1 || true
   fi
-  mkdir -p /var/lib/klyro
-  cp -a /var/lib/nexus/. /var/lib/klyro/ 2>/dev/null || true
+  if [ ! -e /var/lib/klyro ]; then
+    mv /var/lib/nexus /var/lib/klyro
+  else
+    mv /var/lib/nexus/* /var/lib/klyro/ 2>/dev/null || true
+    rmdir /var/lib/nexus 2>/dev/null || true
+  fi
 fi
 if [ -d /etc/nexus ] && [ ! -d /etc/klyro ]; then
   mkdir -p /etc/klyro
   cp -a /etc/nexus/. /etc/klyro/ 2>/dev/null || true
+  if [ -f /etc/klyro/nexusd.env ] && [ ! -f /etc/klyro/klyrod.env ]; then
+    mv /etc/klyro/nexusd.env /etc/klyro/klyrod.env
+  fi
+  for f in /etc/klyro/oidc.env /etc/klyro/klyrod.env; do
+    if [ -f "$f" ]; then
+      sed -i 's/^NEXUS_/KLYRO_/g' "$f"
+    fi
+  done
 fi
 if [ -d /run/systemd/system ]; then
   systemctl daemon-reload >/dev/null 2>&1 || true

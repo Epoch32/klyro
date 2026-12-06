@@ -119,9 +119,13 @@ pub fn render_managed_configuration(
         .collect::<Vec<_>>()
         .join("\n");
 
+    let primary_cid = secrets
+        .klyro_client_id
+        .as_deref()
+        .unwrap_or("klyro-ui");
     let redirect = format!("{}/auth/callback", klyro_url.trim_end_matches('/'));
     let mut clients_yaml = format!(
-        "      - client_id: 'klyro-ui'\n\
+        "      - client_id: '{}'\n\
          \x20       client_name: 'Klyro Control Plane'\n\
          \x20       client_secret: {}\n\
          \x20       public: false\n\
@@ -137,13 +141,14 @@ pub fn render_managed_configuration(
          \x20         - 'groups'\n\
          \x20       userinfo_signed_response_alg: 'none'\n\
          \x20       token_endpoint_auth_method: 'client_secret_basic'\n",
+        primary_cid,
         yaml_single_quote(klyro_digest),
         default_policy,
         redirect,
     );
 
     for c in &cfg.oidc_clients {
-        if c.client_id == "klyro-ui" {
+        if c.client_id == "klyro-ui" || c.client_id == "nexus-ui" {
             continue;
         }
         let pol = if c.authorization_policy == "two_factor" {
