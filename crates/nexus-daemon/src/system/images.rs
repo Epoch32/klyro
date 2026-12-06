@@ -248,12 +248,21 @@ pub fn spawn_image_pull(
 ) -> String {
     let catalog = catalog_templates();
     let matched = catalog.into_iter().find(|c| c.id == catalog_id);
+    let vm_matched = if matched.is_none() {
+        super::registry::vm_catalog_items()
+            .into_iter()
+            .find(|c| c.id == catalog_id)
+    } else {
+        None
+    };
     let (filename, url, label) = if let Some(c) = matched {
+        (c.filename, custom_url.unwrap_or(c.download_url), c.label)
+    } else if let Some(c) = vm_matched {
         (c.filename, custom_url.unwrap_or(c.download_url), c.label)
     } else {
         let safe_name: String = catalog_id
             .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':' | '/'))
             .collect();
         let fname = if safe_name.is_empty() {
             "custom-image.img".into()

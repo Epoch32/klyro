@@ -185,6 +185,76 @@ pub(crate) async fn http_storage(
     })))
 }
 
+#[derive(Deserialize, Default)]
+pub(crate) struct RegistryQuery {
+    #[serde(default)]
+    kind: String, // "vm" | "lxc" | "oci"
+    #[serde(default)]
+    q: String,
+}
+
+#[derive(Deserialize, Default)]
+pub(crate) struct OciTagsQuery {
+    #[serde(default)]
+    repo: String,
+}
+
+pub(crate) async fn http_search_registry(
+    State(svc): State<ControlService>,
+    axum::extract::Query(query): axum::extract::Query<RegistryQuery>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    svc.auth.authorize(&headers, Role::Viewer)?;
+    let kind = query.kind.trim().to_ascii_lowercase();
+    let q = query.q.trim().to_string();
+
+    let mut items = match kind.as_str() {
+        "lxc" => crate::system::registry::fetch_lxc_catalog(&q)
+            .await
+            .map_err(|e| api_err(StatusCode::BAD_GATEWAY, e))?,
+        "oci" => crate::system::registry::search_oci_registry(&q)
+            .await
+            .map_err(|e| api_err(StatusCode::BAD_GATEWAY, e))?,
+        _ => {
+            let ql = q.to_ascii_lowercase();
+            crate::system::registry::vm_catalog_items()
+                .into_iter()
+                .filter(|i| {
+                    ql.is_empty()
+                        || i.label.to_ascii_lowercase().contains(&ql)
+                        || i.description.to_ascii_lowercase().contains(&ql)
+                        || i.id.to_ascii_lowercase().contains(&ql)
+                })
+                .collect()
+        }
+    };
+
+    let data_dir = svc.data_dir.clone();
+    let local_images = tokio::task::spawn_blocking(move || scan_local_images(&data_dir))
+        .await
+        .unwrap_or_default();
+    crate::system::registry::mark_installed(&mut items, &local_images);
+
+    Ok(Json(serde_json::json!({
+        "kind": if kind.is_empty() { "vm" } else { &kind },
+        "query": q,
+        "arch": crate::system::registry::host_lxc_arch(),
+        "items": items,
+    })))
+}
+
+pub(crate) async fn http_oci_tags(
+    State(svc): State<ControlService>,
+    axum::extract::Query(query): axum::extract::Query<OciTagsQuery>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    svc.auth.authorize(&headers, Role::Viewer)?;
+    let tags = crate::system::registry::fetch_oci_tags(&query.repo)
+        .await
+        .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(serde_json::json!({ "repo": query.repo, "tags": tags })))
+}
+
 pub(crate) async fn http_pull_image(
     State(svc): State<ControlService>,
     headers: HeaderMap,

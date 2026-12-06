@@ -3,6 +3,7 @@ import type {
   CloudMountStatus,
   CreatedWireGuardPeerBundle,
   LocalSnapshotRecord,
+  RegistrySearchResponse,
   WireGuardSnapshot,
   WorkloadMount
 } from "./apiExtraTypes";
@@ -103,6 +104,14 @@ export function createExtraApi(apiFetch: FetchFn) {
       apiFetch<{ deleted: boolean; id: string }>(
         `/v1/vpn/wireguard/peers/${encodeURIComponent(id)}`,
         { method: "DELETE" }
+      ),
+    searchImageRegistry: (kind: "vm" | "lxc" | "oci", q = "") =>
+      apiFetch<RegistrySearchResponse>(
+        `/v1/images/registry?kind=${encodeURIComponent(kind)}&q=${encodeURIComponent(q)}`
+      ),
+    getOciTags: (repo: string) =>
+      apiFetch<{ repo: string; tags: string[] }>(
+        `/v1/images/oci-tags?repo=${encodeURIComponent(repo)}`
       )
   };
 }

@@ -76,3 +76,24 @@ export interface CreatedWireGuardPeerBundle {
   client_config: string;
   qr_rows: string[];
 }
+
+export interface RegistryItem {
+  id: string;
+  label: string;
+  kind: "vm" | "lxc" | "oci" | string;
+  description: string;
+  filename: string;
+  download_url: string;
+  approx_size: string;
+  source: string;
+  stars?: number | null;
+  official: boolean;
+  installed: boolean;
+}
+
+export interface RegistrySearchResponse {
+  kind: string;
+  query: string;
+  arch: string;
+  items: RegistryItem[];
+}

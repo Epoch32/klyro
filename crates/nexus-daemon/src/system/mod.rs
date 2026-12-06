@@ -7,6 +7,7 @@ pub(crate) mod host_manage;
 pub(crate) mod images;
 mod installer;
 pub(crate) mod progress;
+pub(crate) mod registry;
 mod routes;
 pub(crate) mod snapshots;
 mod sso;

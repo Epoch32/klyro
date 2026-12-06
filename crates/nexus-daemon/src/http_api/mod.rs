@@ -186,6 +186,8 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/routes/reload", post(http_reload_routes))
         .route("/v1/routes/{hostname}", put(http_update_route).delete(http_delete_route))
         .route("/v1/storage", get(http_storage))
+        .route("/v1/images/registry", get(http_search_registry))
+        .route("/v1/images/oci-tags", get(http_oci_tags))
         .route("/v1/images/pull", post(http_pull_image))
         .route("/v1/images/{name}", delete(http_delete_image))
         .route("/v1/offloads", get(http_offloads).post(http_create_offload))

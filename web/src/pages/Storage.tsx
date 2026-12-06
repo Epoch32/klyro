@@ -1,10 +1,9 @@
-import { computed, For, Show, signal } from "@epoch32/visage";
+import { For, Show, signal } from "@epoch32/visage";
 import { Tabs, toast } from "@epoch32/visage/ui";
 import { Modal } from "../components/Modal";
-import { Check, Download, HardDrive, Layers, Plus, Trash2 } from "lucide-react";
+import { HardDrive, Layers, Plus, Trash2 } from "lucide-react";
 import {
   api,
-  type CatalogImage,
   type LocalImageInfo,
   type StoragePoolInfo
 } from "../api";
@@ -20,19 +19,14 @@ import {
 } from "../store";
 import { createUrlTab } from "../utils/urlTab";
 import { NodeDisksTab } from "./nodes/NodeDisksTab";
+import { RegistryBrowser } from "./storage/RegistryBrowser";
 
 export function StoragePage() {
   const { tab: activeTab, setTab: setActiveTab } = createUrlTab("pools", ["pools", "disks"]);
-  const kindFilter = signal<"all" | "vm" | "lxc" | "oci">("all");
   const customOpen = signal(false);
   const customName = signal("");
   const customUrl = signal("");
   const busy = signal(false);
-
-  const filteredCatalog = computed<CatalogImage[]>(() => {
-    const f = kindFilter();
-    return storage().catalog.filter((c) => f === "all" || c.kind === f);
-  });
 
   async function handlePull(catalogId: string, url = "") {
     busy.set(true);
@@ -226,99 +220,8 @@ export function StoragePage() {
         </table>
       </section>
 
-      {/* Curated Upstream Image Catalog */}
-      <section class="panel">
-        <div class="panel-header">
-          <div>
-            <div class="panel-title">Image &amp; Template Catalog</div>
-            <div class="panel-sub">
-              Official cloud images, LXC rootfs templates, and OCI presets ready to pull.
-            </div>
-          </div>
-          <div class="pills">
-            <button
-              type="button"
-              class={() => (kindFilter() === "all" ? "pill active" : "pill")}
-              onClick={() => kindFilter.set("all")}
-            >
-              All
-            </button>
-            <button
-              type="button"
-              class={() => (kindFilter() === "vm" ? "pill active" : "pill")}
-              onClick={() => kindFilter.set("vm")}
-            >
-              VM Cloud / ISO
-            </button>
-            <button
-              type="button"
-              class={() => (kindFilter() === "lxc" ? "pill active" : "pill")}
-              onClick={() => kindFilter.set("lxc")}
-            >
-              LXC
-            </button>
-            <button
-              type="button"
-              class={() => (kindFilter() === "oci" ? "pill active" : "pill")}
-              onClick={() => kindFilter.set("oci")}
-            >
-              OCI
-            </button>
-          </div>
-        </div>
-
-        <div class="catalog-grid">
-          <For<CatalogImage> each={filteredCatalog} by={(c) => `${c.id}:${c.installed}`}>
-            {(c) => (
-              <div class="catalog-card">
-                <div class="row" style="justify-content: space-between; align-items: flex-start">
-                  <div style="font-weight: 700">{c.label}</div>
-                  <span
-                    class={
-                      c.kind === "vm"
-                        ? "badge badge-accent"
-                        : c.kind === "lxc"
-                          ? "badge badge-sage"
-                          : "badge badge-peach"
-                    }
-                  >
-                    {c.kind.toUpperCase()}
-                  </span>
-                </div>
-                <p class="panel-sub" style="margin-top: 6px; flex: 1">
-                  {c.description}
-                </p>
-                <div
-                  class="row"
-                  style="justify-content: space-between; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border)"
-                >
-                  <span class="panel-sub mono">{c.approx_size}</span>
-                  {c.installed ? (
-                    <span class="badge badge-sage">
-                      <Check size={12} />
-                      <span>Ready</span>
-                    </span>
-                  ) : (
-                    <Show when={canOperate}>
-                      {() => (
-                        <button
-                          type="button"
-                          class="btn btn-sm"
-                          disabled={busy}
-                          onClick={() => void handlePull(c.id)}
-                        >
-                          <Download size={13} />
-                          <span>Pull</span>
-                        </button>
-                      )}
-                    </Show>
-                  )}
-                </div>
-              </div>
-            )}
-          </For>
-        </div>
-      </section>
+      {/* Live Upstream Registry & Template Catalog */}
+      <RegistryBrowser />
               </div>
             )
           },
