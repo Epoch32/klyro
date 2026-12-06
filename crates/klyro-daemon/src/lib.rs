@@ -132,6 +132,13 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
     let updater = UpdateManager::new(sources_path, SnapshotBackend::detect_host());
     let console = system::ConsoleManager::new();
     let workloads = WorkloadSupervisor::new(&cfg.data_dir, console.clone());
+    workloads.sync_vlan_bridges(&net_router.config().vlans);
+    if net_router.has_active_config() {
+        let boot_router = net_router.clone();
+        tokio::spawn(async move {
+            boot_router.reconcile_on_boot().await;
+        });
+    }
     let auth = AuthState::new(&session_subkey, OidcConfig::from_env(), !cfg.insecure);
 
     let svc = ControlService {

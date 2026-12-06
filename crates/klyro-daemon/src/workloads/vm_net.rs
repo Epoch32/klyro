@@ -89,10 +89,10 @@ impl WorkloadSupervisor {
     pub(crate) async fn ensure_vm_tap(
         &self,
         tap: &str,
+        bridge: &str,
         gateway: Ipv4Addr,
         prefix_len: u8,
     ) -> Result<(), String> {
-        let bridge = "nxbr0";
         klyro_sdn::ensure_sdn_bridge(bridge, gateway, prefix_len).await?;
         let script = format!(
             "set -e; \

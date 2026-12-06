@@ -4,6 +4,7 @@ mod vm_net;
 pub(crate) use vm_net::{process_alive, tap_name_for};
 
 use crate::system::ConsoleManager;
+use crate::system::router::{VlanBridgeConfig, vlan_sdn_network_name};
 use klyro_container::{OciHostConfig, plan_oci_launch};
 use klyro_core::manifest::{VmmKind, Workload};
 use klyro_lxc::{LxcHostPaths, LxcNetConfig, plan_lxc_start, render_lxc_config};
@@ -48,6 +49,7 @@ pub struct WorkloadPlan {
     pub ip: Ipv4Addr,
     pub prefix_len: u8,
     pub gateway: Ipv4Addr,
+    pub bridge: String,
     pub dns_name: String,
     pub binary: String,
     pub args: Vec<String>,
@@ -91,6 +93,7 @@ pub struct WorkloadSupervisor {
     pub(crate) lxc_paths: LxcHostPaths,
     pub(crate) oci_cfg: OciHostConfig,
     pub(crate) ipam: Ipam,
+    pub(crate) network_bridges: Arc<RwLock<BTreeMap<String, String>>>,
     pub(crate) console: ConsoleManager,
     pub(crate) runtimes: Arc<RwLock<BTreeMap<String, RuntimeEntry>>>,
 }
@@ -156,9 +159,39 @@ impl WorkloadSupervisor {
             lxc_paths,
             oci_cfg: OciHostConfig::default(),
             ipam,
+            network_bridges: Arc::new(RwLock::new(BTreeMap::new())),
             console,
             runtimes: Arc::new(RwLock::new(initial)),
         }
+    }
+
+    pub fn bridge_for_network(&self, network: &str) -> String {
+        self.network_bridges
+            .read()
+            .expect("net bridges lock")
+            .get(network)
+            .cloned()
+            .unwrap_or_else(|| "nxbr0".into())
+    }
+
+    /// Synchronizes router-managed VLAN/isolated bridges into IPAM (`sdn.<bridge>`) so VMs and
+    /// LXC containers can attach directly to them from the workload network picker.
+    pub fn sync_vlan_bridges(&self, vlans: &[VlanBridgeConfig]) {
+        let mut guard = self.network_bridges.write().expect("net bridges lock");
+        let prev_keys: Vec<String> = guard.keys().cloned().collect();
+        let mut next_map = BTreeMap::new();
+        for v in vlans.iter().filter(|v| v.enabled) {
+            let sdn_name = vlan_sdn_network_name(&v.bridge_name);
+            if self.ipam.register_network(&sdn_name, &v.cidr).is_ok() {
+                next_map.insert(sdn_name, v.bridge_name.clone());
+            }
+        }
+        for old in prev_keys {
+            if !next_map.contains_key(&old) {
+                self.ipam.remove_network(&old);
+            }
+        }
+        *guard = next_map;
     }
 
     pub fn allocate_ip(&self, id: &str, network: &str) -> (Ipv4Addr, u8, Ipv4Addr) {
@@ -182,6 +215,7 @@ impl WorkloadSupervisor {
         match workload {
             Workload::Vm(vm) => {
                 let (ip, prefix_len, gateway) = self.allocate_ip(id, vm.network.as_str());
+                let bridge = self.bridge_for_network(vm.network.as_str());
                 let tap = tap_name_for(id);
                 let launch = self
                     .vmm
@@ -198,13 +232,15 @@ impl WorkloadSupervisor {
                     ip,
                     prefix_len,
                     gateway,
+                    bridge: bridge.clone(),
                     dns_name,
                     binary: launch.binary,
                     args: launch.args,
                     config_preview: format!(
-                        "socket={}\ntap={}\nip={}/{}\n",
+                        "socket={}\ntap={}\nbridge={}\nip={}/{}\n",
                         launch.control_socket.display(),
                         launch.tap_name,
+                        bridge,
                         ip,
                         prefix_len
                     ),
@@ -213,8 +249,9 @@ impl WorkloadSupervisor {
             }
             Workload::Lxc(lxc) => {
                 let (ip, prefix_len, gateway) = self.allocate_ip(id, lxc.network.as_str());
+                let bridge = self.bridge_for_network(lxc.network.as_str());
                 let net = LxcNetConfig {
-                    bridge: "nxbr0".into(),
+                    bridge: bridge.clone(),
                     ip,
                     prefix_len,
                     gateway,
@@ -231,6 +268,7 @@ impl WorkloadSupervisor {
                     ip,
                     prefix_len,
                     gateway,
+                    bridge,
                     dns_name,
                     binary,
                     args: start_cmd,
@@ -240,6 +278,7 @@ impl WorkloadSupervisor {
             }
             Workload::Oci(oci) => {
                 let (ip, prefix_len, gateway) = self.allocate_ip(id, oci.network.as_str());
+                let bridge = self.bridge_for_network(oci.network.as_str());
                 let launch = plan_oci_launch(id, oci, &self.oci_cfg).map_err(|e| e.to_string())?;
                 Ok(WorkloadPlan {
                     kind: "oci".into(),
@@ -248,6 +287,7 @@ impl WorkloadSupervisor {
                     ip,
                     prefix_len,
                     gateway,
+                    bridge,
                     dns_name,
                     binary: launch.binary,
                     args: launch.args,

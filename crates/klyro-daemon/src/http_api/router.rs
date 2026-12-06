@@ -2,7 +2,8 @@ use super::{ApiErr, api_err};
 use crate::service::ControlService;
 use crate::system::now_unix_ms;
 use crate::system::router::{
-    NetworkZone, VlanBridgeConfig, ZonePolicyRule, validate_iface_name, validate_ipv4_cidr,
+    NetworkZone, VlanBridgeConfig, ZonePolicyRule, apply::teardown_vlan_bridge,
+    validate_iface_name, validate_ipv4_cidr,
 };
 use axum::Json;
 use axum::extract::{Path, State};
@@ -23,6 +24,15 @@ pub(crate) struct UpsertVlanBody {
     #[serde(default = "default_true")]
     pub nat_masquerade: bool,
     #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct UpdateVlanBody {
+    pub name: String,
+    pub cidr: String,
+    pub zone: String,
+    pub nat_masquerade: bool,
     pub enabled: bool,
 }
 
@@ -183,6 +193,43 @@ pub(crate) async fn http_create_router_vlan(
         })
         .await
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
+    svc.workloads
+        .sync_vlan_bridges(&svc.net_router.config().vlans);
+    Ok(Json(serde_json::to_value(snap).unwrap_or_default()))
+}
+
+pub(crate) async fn http_update_router_vlan(
+    State(svc): State<ControlService>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<UpdateVlanBody>,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    svc.auth.authorize(&headers, Role::Admin)?;
+    let cidr =
+        validate_ipv4_cidr(&body.cidr).map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
+    let summary = format!("Update VLAN/bridge {id}");
+    let snap = svc
+        .net_router
+        .mutate_and_apply(&svc.tasks, &summary, |cfg| {
+            if !cfg.zones.iter().any(|z| z.id == body.zone) {
+                return Err(format!("unknown security zone '{}'", body.zone));
+            }
+            let Some(v) = cfg.vlans.iter_mut().find(|v| v.id == id) else {
+                return Err(format!("VLAN/bridge '{id}' not found"));
+            };
+            if !body.name.trim().is_empty() {
+                v.name = body.name.trim().to_string();
+            }
+            v.cidr = cidr;
+            v.zone = body.zone;
+            v.nat_masquerade = body.nat_masquerade;
+            v.enabled = body.enabled;
+            Ok(())
+        })
+        .await
+        .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
+    svc.workloads
+        .sync_vlan_bridges(&svc.net_router.config().vlans);
     Ok(Json(serde_json::to_value(snap).unwrap_or_default()))
 }
 
@@ -192,6 +239,12 @@ pub(crate) async fn http_delete_router_vlan(
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
     svc.auth.authorize(&headers, Role::Admin)?;
+    let removed = svc
+        .net_router
+        .config()
+        .vlans
+        .into_iter()
+        .find(|v| v.id == id);
     let snap = svc
         .net_router
         .mutate_and_apply(&svc.tasks, "Delete VLAN/bridge", |cfg| {
@@ -204,6 +257,11 @@ pub(crate) async fn http_delete_router_vlan(
         })
         .await
         .map_err(|e| api_err(StatusCode::NOT_FOUND, e))?;
+    if let Some(v) = removed {
+        teardown_vlan_bridge(&v).await;
+    }
+    svc.workloads
+        .sync_vlan_bridges(&svc.net_router.config().vlans);
     Ok(Json(serde_json::to_value(snap).unwrap_or_default()))
 }
 

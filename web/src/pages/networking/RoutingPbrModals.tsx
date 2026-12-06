@@ -1,6 +1,7 @@
-import { For, type WritableSignal } from "@epoch32/visage";
-import type { VpnGatewayView } from "../../apiRouter";
+import { For, Show, type WritableSignal } from "@epoch32/visage";
+import { cidrToSubnet, routerSnap, type VpnGatewayView } from "../../apiRouter";
 import { Modal } from "../../components/Modal";
+import { networks, workloads } from "../../store";
 
 export function VpnGatewayModal(props: {
   open: WritableSignal<boolean>;
@@ -78,6 +79,25 @@ export function PolicyRouteModal(props: {
   pbrPriority: WritableSignal<string>;
   onSubmit: (e: Event) => void;
 }) {
+  const quickSources = () => {
+    const items: Array<{ label: string; cidr: string }> = [];
+    const seen = new Set<string>();
+    for (const v of routerSnap()?.vlans ?? []) {
+      const sub = cidrToSubnet(v.cidr);
+      if (seen.add(sub)) items.push({ label: `${v.name} (${sub})`, cidr: sub });
+    }
+    for (const n of networks().networks) {
+      if (seen.add(n.cidr)) items.push({ label: `${n.name} (${n.cidr})`, cidr: n.cidr });
+    }
+    for (const w of workloads()) {
+      if (w.ip) {
+        const host = `${w.ip}/32`;
+        if (seen.add(host)) items.push({ label: `${w.id} (${host})`, cidr: host });
+      }
+    }
+    return items;
+  };
+
   return (
     <Modal open={props.open} onOpenChange={(v) => props.open.set(v)}>
       {() => (
@@ -121,6 +141,39 @@ export function PolicyRouteModal(props: {
               />
             </div>
           </div>
+          <Show when={() => quickSources().length > 0}>
+            {() => (
+              <div class="field">
+                <label class="field-label">Quick-Pick VLAN, Subnet, or Workload</label>
+                <div class="row" style="gap: 6px; flex-wrap: wrap">
+                  <For<{ label: string; cidr: string }>
+                    each={quickSources}
+                    by={(s) => `${s.cidr}:${props.pbrSource()}`}
+                  >
+                    {(item) => (
+                      <button
+                        type="button"
+                        class={
+                          props.pbrSource() === item.cidr
+                            ? "btn btn-primary btn-sm mono"
+                            : "btn btn-sm mono"
+                        }
+                        style="font-size: 11px; padding: 2px 8px"
+                        onClick={() => {
+                          props.pbrSource.set(item.cidr);
+                          if (!props.pbrName().trim()) {
+                            props.pbrName.set(item.label.split(" (")[0]);
+                          }
+                        }}
+                      >
+                        {item.label}
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </div>
+            )}
+          </Show>
           <div class="grid-2">
             <div class="field">
               <label class="field-label">Target VPN Exit Gateway</label>
@@ -278,5 +331,52 @@ export function StaticRouteModal(props: {
         </form>
       )}
     </Modal>
+  );
+}
+
+export function KernelTablesPanel(props: {
+  kernelRoutes: () => string[];
+  kernelRules: () => string[];
+}) {
+  return (
+    <div class="grid-2">
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <div class="panel-title">Live Kernel IPv4 Routes</div>
+            <div class="panel-sub">ip -4 route show</div>
+          </div>
+        </div>
+        <pre
+          class="mono"
+          style="margin: 0; padding: 12px 14px; font-size: 12px; overflow-x: auto; color: var(--fg-muted); background: var(--surface-2); border-radius: 8px"
+        >
+          {() =>
+            props.kernelRoutes().length > 0
+              ? props.kernelRoutes().join("\n")
+              : "No kernel IPv4 routes reported."
+          }
+        </pre>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <div class="panel-title">Live Policy Rules (PBR)</div>
+            <div class="panel-sub">ip -4 rule show (pref 500 preserves LAN/VLANs)</div>
+          </div>
+        </div>
+        <pre
+          class="mono"
+          style="margin: 0; padding: 12px 14px; font-size: 12px; overflow-x: auto; color: var(--fg-muted); background: var(--surface-2); border-radius: 8px"
+        >
+          {() =>
+            props.kernelRules().length > 0
+              ? props.kernelRules().join("\n")
+              : "No kernel IPv4 rules reported."
+          }
+        </pre>
+      </section>
+    </div>
   );
 }

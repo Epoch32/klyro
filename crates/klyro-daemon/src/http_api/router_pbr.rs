@@ -92,6 +92,26 @@ pub(crate) async fn http_create_static_route(
     Ok(Json(serde_json::to_value(snap).unwrap_or_default()))
 }
 
+pub(crate) async fn http_toggle_static_route(
+    State(svc): State<ControlService>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    svc.auth.authorize(&headers, Role::Admin)?;
+    let snap = svc
+        .net_router
+        .mutate_and_apply(&svc.tasks, "Toggle static route", |cfg| {
+            let Some(r) = cfg.static_routes.iter_mut().find(|r| r.id == id) else {
+                return Err(format!("static route '{id}' not found"));
+            };
+            r.enabled = !r.enabled;
+            Ok(())
+        })
+        .await
+        .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(serde_json::to_value(snap).unwrap_or_default()))
+}
+
 pub(crate) async fn http_delete_static_route(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
@@ -217,6 +237,26 @@ pub(crate) async fn http_create_policy_route(
                 priority: body.priority,
                 enabled: body.enabled,
             });
+            Ok(())
+        })
+        .await
+        .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(serde_json::to_value(snap).unwrap_or_default()))
+}
+
+pub(crate) async fn http_toggle_policy_route(
+    State(svc): State<ControlService>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    svc.auth.authorize(&headers, Role::Admin)?;
+    let snap = svc
+        .net_router
+        .mutate_and_apply(&svc.tasks, "Toggle policy route", |cfg| {
+            let Some(r) = cfg.policy_routes.iter_mut().find(|r| r.id == id) else {
+                return Err(format!("policy route '{id}' not found"));
+            };
+            r.enabled = !r.enabled;
             Ok(())
         })
         .await

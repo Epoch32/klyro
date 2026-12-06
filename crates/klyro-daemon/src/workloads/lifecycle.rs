@@ -40,7 +40,7 @@ impl WorkloadSupervisor {
         fs::create_dir_all(&self.logs_dir).map_err(|e| e.to_string())?;
 
         if let Workload::Lxc(lxc) = workload {
-            klyro_sdn::ensure_sdn_bridge("nxbr0", plan.gateway, plan.prefix_len).await?;
+            klyro_sdn::ensure_sdn_bridge(&plan.bridge, plan.gateway, plan.prefix_len).await?;
             if !self.dns_resolv_conf.exists() {
                 if let Some(parent) = self.dns_resolv_conf.parent() {
                     let _ = fs::create_dir_all(parent);
@@ -146,8 +146,8 @@ impl WorkloadSupervisor {
             let _ = fs::remove_file(self.vmm.run_dir.join(format!("{id}.console.log")));
             let _ = fs::remove_file(self.vmm.run_dir.join(format!("{id}.serial.log")));
 
-            // 3. Ensure SDN bridge (nxbr0) and TAP device exist on the host
-            self.ensure_vm_tap(&tap, plan.gateway, plan.prefix_len)
+            // 3. Ensure SDN/VLAN bridge and TAP device exist on the host
+            self.ensure_vm_tap(&tap, &plan.bridge, plan.gateway, plan.prefix_len)
                 .await?;
 
             plan.binary = launch.binary;

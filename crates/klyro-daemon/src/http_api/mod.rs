@@ -177,7 +177,10 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/router", get(http_get_router))
         .route("/v1/router/apply", post(http_apply_router))
         .route("/v1/router/vlans", post(http_create_router_vlan))
-        .route("/v1/router/vlans/{id}", delete(http_delete_router_vlan))
+        .route(
+            "/v1/router/vlans/{id}",
+            put(http_update_router_vlan).delete(http_delete_router_vlan),
+        )
         .route("/v1/router/zones", post(http_create_router_zone))
         .route(
             "/v1/router/zones/{id}",
@@ -186,11 +189,19 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/router/zone-policies", post(http_create_zone_policy))
         .route("/v1/router/zone-policies/{id}", delete(http_delete_zone_policy))
         .route("/v1/router/static-routes", post(http_create_static_route))
+        .route(
+            "/v1/router/static-routes/{id}/toggle",
+            post(http_toggle_static_route),
+        )
         .route("/v1/router/static-routes/{id}", delete(http_delete_static_route))
         .route("/v1/router/vpn-gateways", post(http_create_vpn_gateway))
         .route("/v1/router/vpn-gateways/{id}/toggle", post(http_toggle_vpn_gateway))
         .route("/v1/router/vpn-gateways/{id}", delete(http_delete_vpn_gateway))
         .route("/v1/router/policy-routes", post(http_create_policy_route))
+        .route(
+            "/v1/router/policy-routes/{id}/toggle",
+            post(http_toggle_policy_route),
+        )
         .route("/v1/router/policy-routes/{id}", delete(http_delete_policy_route))
         .route("/v1/vpn/wireguard", get(http_get_wireguard))
         .route("/v1/vpn/wireguard/config", put(http_update_wireguard_config))

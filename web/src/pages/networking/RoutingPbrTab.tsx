@@ -2,6 +2,7 @@ import { computed, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import { Globe, Plus, Power, ShieldCheck, Trash2, Zap } from "lucide-react";
 import {
+  cidrToSubnet,
   refreshRouter,
   routerApi,
   routerSnap,
@@ -12,6 +13,7 @@ import {
 import { askConfirm } from "../../components/ConfirmDialog";
 import { isAdmin } from "../../store";
 import {
+  KernelTablesPanel,
   PolicyRouteModal,
   StaticRouteModal,
   VpnGatewayModal
@@ -49,6 +51,7 @@ export function RoutingPbrTab() {
   const policyRoutes = computed(() => routerSnap()?.policy_routes ?? []);
   const staticRoutes = computed(() => routerSnap()?.static_routes ?? []);
   const kernelRoutes = computed(() => routerSnap()?.kernel_routes ?? []);
+  const kernelRules = computed(() => routerSnap()?.kernel_rules ?? []);
   const vlans = computed(() => routerSnap()?.vlans ?? []);
 
   function gatewayLabel(id: string): string {
@@ -115,7 +118,7 @@ export function RoutingPbrTab() {
     const firstGw = vpnGateways()[0]?.id ?? "";
     pbrGatewayId.set(firstGw);
     pbrName.set("");
-    pbrSource.set(vlans()[0]?.cidr ?? "10.88.0.10/32");
+    pbrSource.set(vlans()[0] ? cidrToSubnet(vlans()[0].cidr) : "10.88.0.10/32");
     pbrKillSwitch.set(true);
     pbrPriority.set(String(1000 + policyRoutes().length * 10));
     pbrModalOpen.set(true);
@@ -141,6 +144,18 @@ export function RoutingPbrTab() {
       toast.success("Policy route & kill-switch applied");
     } catch (err: any) {
       toast.error(err?.message || "Failed to add policy route");
+    } finally {
+      busy.set(false);
+    }
+  }
+
+  async function handleTogglePolicyRoute(pr: PolicyRouteRule) {
+    busy.set(true);
+    try {
+      routerSnap.set(await routerApi.togglePolicyRoute(pr.id));
+      toast.info(`Policy route "${pr.name}" ${pr.enabled ? "paused" : "enabled"}`);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to toggle policy route");
     } finally {
       busy.set(false);
     }
@@ -184,6 +199,18 @@ export function RoutingPbrTab() {
       toast.success("Static route installed (proto 42)");
     } catch (err: any) {
       toast.error(err?.message || "Failed to add static route");
+    } finally {
+      busy.set(false);
+    }
+  }
+
+  async function handleToggleStaticRoute(r: StaticRouteEntry) {
+    busy.set(true);
+    try {
+      routerSnap.set(await routerApi.toggleStaticRoute(r.id));
+      toast.info(`Route ${r.destination} ${r.enabled ? "disabled" : "enabled"}`);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to toggle static route");
     } finally {
       busy.set(false);
     }
@@ -365,21 +392,26 @@ export function RoutingPbrTab() {
                     <th>Exit Gateway</th>
                     <th>Kill-Switch</th>
                     <th>Priority</th>
-                    <th style="width: 60px"></th>
+                    <th style="width: 90px"></th>
                   </tr>
                 </thead>
                 <tbody>
                   <For<PolicyRouteRule>
                     each={policyRoutes}
-                    by={(r) => `${r.id}:${r.source_cidr}:${r.gateway_id}:${r.kill_switch}`}
+                    by={(r) => `${r.id}:${r.source_cidr}:${r.gateway_id}:${r.kill_switch}:${r.enabled}`}
                   >
                     {(r) => (
-                      <tr>
-                        <td style="font-weight: 500">{r.name}</td>
+                      <tr style={r.enabled ? "" : "opacity: 0.55"}>
+                        <td style="font-weight: 500">
+                          <div>{r.name}</div>
+                          {!r.enabled ? (
+                            <span class="badge" style="font-size: 10px">Paused</span>
+                          ) : null}
+                        </td>
                         <td class="mono">{r.source_cidr}</td>
                         <td class="mono">{gatewayLabel(r.gateway_id)}</td>
                         <td>
-                          <span class={r.kill_switch ? "badge badge-ok" : "badge"}>
+                          <span class={r.kill_switch && r.enabled ? "badge badge-ok" : "badge"}>
                             <ShieldCheck size={11} style="margin-right: 4px" />
                             {r.kill_switch ? "WAN Leak Blocked" : "Off"}
                           </span>
@@ -388,14 +420,25 @@ export function RoutingPbrTab() {
                         <td style="text-align: right">
                           <Show when={isAdmin}>
                             {() => (
-                              <button
-                                type="button"
-                                class="btn btn-ghost btn-sm"
-                                disabled={busy}
-                                onClick={() => void handleDeletePolicyRoute(r)}
-                              >
-                                <Trash2 size={13} />
-                              </button>
+                              <div class="row" style="justify-content: flex-end; gap: 4px">
+                                <button
+                                  type="button"
+                                  class="btn btn-ghost btn-sm"
+                                  title={r.enabled ? "Pause VPN routing" : "Enable VPN routing"}
+                                  disabled={busy}
+                                  onClick={() => void handleTogglePolicyRoute(r)}
+                                >
+                                  <Power size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  class="btn btn-ghost btn-sm"
+                                  disabled={busy}
+                                  onClick={() => void handleDeletePolicyRoute(r)}
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </div>
                             )}
                           </Show>
                         </td>
@@ -449,17 +492,22 @@ export function RoutingPbrTab() {
                     <th>Interface</th>
                     <th>Metric</th>
                     <th>Comment</th>
-                    <th style="width: 60px"></th>
+                    <th style="width: 90px"></th>
                   </tr>
                 </thead>
                 <tbody>
                   <For<StaticRouteEntry>
                     each={staticRoutes}
-                    by={(r) => `${r.id}:${r.destination}:${r.gateway}`}
+                    by={(r) => `${r.id}:${r.destination}:${r.gateway}:${r.enabled}`}
                   >
                     {(r) => (
-                      <tr>
-                        <td class="mono">{r.destination}</td>
+                      <tr style={r.enabled ? "" : "opacity: 0.55"}>
+                        <td class="mono">
+                          <div>{r.destination}</div>
+                          {!r.enabled ? (
+                            <span class="badge" style="font-size: 10px">Disabled</span>
+                          ) : null}
+                        </td>
                         <td class="mono">{r.gateway}</td>
                         <td class="mono">{r.interface || "auto"}</td>
                         <td class="mono">{r.metric ?? "default"}</td>
@@ -467,14 +515,25 @@ export function RoutingPbrTab() {
                         <td style="text-align: right">
                           <Show when={isAdmin}>
                             {() => (
-                              <button
-                                type="button"
-                                class="btn btn-ghost btn-sm"
-                                disabled={busy}
-                                onClick={() => void handleDeleteStaticRoute(r)}
-                              >
-                                <Trash2 size={13} />
-                              </button>
+                              <div class="row" style="justify-content: flex-end; gap: 4px">
+                                <button
+                                  type="button"
+                                  class="btn btn-ghost btn-sm"
+                                  title={r.enabled ? "Disable route" : "Enable route"}
+                                  disabled={busy}
+                                  onClick={() => void handleToggleStaticRoute(r)}
+                                >
+                                  <Power size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  class="btn btn-ghost btn-sm"
+                                  disabled={busy}
+                                  onClick={() => void handleDeleteStaticRoute(r)}
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </div>
                             )}
                           </Show>
                         </td>
@@ -488,24 +547,7 @@ export function RoutingPbrTab() {
         </Show>
       </section>
 
-      <section class="panel">
-        <div class="panel-header">
-          <div>
-            <div class="panel-title">Live Kernel IPv4 Routing Table</div>
-            <div class="panel-sub">Read-only snapshot from ip -4 route show.</div>
-          </div>
-        </div>
-        <pre
-          class="mono"
-          style="margin: 0; padding: 12px 14px; font-size: 12px; overflow-x: auto; color: var(--fg-muted); background: var(--surface-2); border-radius: 8px"
-        >
-          {() =>
-            kernelRoutes().length > 0
-              ? kernelRoutes().join("\n")
-              : "No kernel IPv4 routes reported."
-          }
-        </pre>
-      </section>
+      <KernelTablesPanel kernelRoutes={kernelRoutes} kernelRules={kernelRules} />
 
       <VpnGatewayModal
         open={gwModalOpen}

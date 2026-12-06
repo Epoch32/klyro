@@ -1,5 +1,5 @@
 use super::nft::{render_router_nft, render_wg_exit_conf};
-use super::{RouterConfig, VpnExitGateway, VpnGatewayView};
+use super::{RouterConfig, VlanBridgeConfig, VpnExitGateway, VpnGatewayView};
 use crate::system::host::{binary_exists, resolve_binary};
 use std::collections::BTreeSet;
 use std::fs;
@@ -10,6 +10,27 @@ use tokio::process::Command;
 
 const WG_DIR: &str = "/etc/wireguard";
 const KLYRO_ROUTE_PROTO: &str = "42";
+const KLYRO_LOCAL_PREF: &str = "500";
+
+/// Cleanly removes a deleted VLAN bridge and its optional 802.1Q VLAN subinterface from Linux.
+pub async fn teardown_vlan_bridge(v: &VlanBridgeConfig) {
+    let Some(ip_bin) = resolve_binary("ip") else {
+        return;
+    };
+    if !v.parent_iface.trim().is_empty()
+        && let Some(vid) = v.vlan_id
+    {
+        let subif = vlan_subif_name(v.parent_iface.trim(), vid);
+        let _ = Command::new(&ip_bin)
+            .args(["link", "del", "dev", &subif])
+            .output()
+            .await;
+    }
+    let _ = Command::new(&ip_bin)
+        .args(["link", "del", "dev", &v.bridge_name])
+        .output()
+        .await;
+}
 
 fn vlan_subif_name(parent: &str, vlan_id: u16) -> String {
     let candidate = format!("{parent}.{vlan_id}");
@@ -198,6 +219,11 @@ async fn reconcile_policy_routes(cfg: &RouterConfig) -> Result<(), String> {
         return Ok(());
     };
 
+    // Remove previous local-bypass rule (pref 500) and PBR rules targeting Klyro tables 100..=249.
+    let _ = Command::new(&ip_bin)
+        .args(["-4", "rule", "del", "pref", KLYRO_LOCAL_PREF])
+        .output()
+        .await;
     if let Ok(out) = Command::new(&ip_bin).args(["-4", "rule", "show"]).output().await {
         let text = String::from_utf8_lossy(&out.stdout);
         for line in text.lines() {
@@ -220,14 +246,40 @@ async fn reconcile_policy_routes(cfg: &RouterConfig) -> Result<(), String> {
         }
     }
 
-    for pr in cfg.policy_routes.iter().filter(|r| r.enabled) {
-        let Some(gw) = cfg.vpn_gateways.iter().find(|g| g.id == pr.gateway_id) else {
-            continue;
-        };
-        if !gw.enabled {
-            continue;
-        }
-        let tbl = gw.table_id.to_string();
+    let active_pbr: Vec<(&super::PolicyRouteRule, u32)> = cfg
+        .policy_routes
+        .iter()
+        .filter(|r| r.enabled)
+        .filter_map(|pr| {
+            let gw = cfg.vpn_gateways.iter().find(|g| g.id == pr.gateway_id && g.enabled)?;
+            Some((pr, gw.table_id))
+        })
+        .collect();
+
+    if active_pbr.is_empty() {
+        return Ok(());
+    }
+
+    // Preserve local LAN / VLAN / SDN / static routes (anything more specific than 0.0.0.0/0)
+    // before steering internet-bound default traffic into VPN exit tables 100..=249.
+    run_cmd(
+        &ip_bin,
+        &[
+            "-4",
+            "rule",
+            "add",
+            "lookup",
+            "main",
+            "suppress_prefixlength",
+            "0",
+            "pref",
+            KLYRO_LOCAL_PREF,
+        ],
+    )
+    .await?;
+
+    for (pr, table_id) in active_pbr {
+        let tbl = table_id.to_string();
         let prio = pr.priority.to_string();
         run_cmd(
             &ip_bin,
@@ -354,6 +406,26 @@ pub async fn probe_kernel_routes() -> Vec<String> {
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .take(100)
+        .map(ToString::to_string)
+        .collect()
+}
+
+/// Returns the live IPv4 policy routing rules from `ip -4 rule show`.
+pub async fn probe_kernel_rules() -> Vec<String> {
+    let Some(ip_bin) = resolve_binary("ip") else {
+        return Vec::new();
+    };
+    let Ok(out) = Command::new(ip_bin).args(["-4", "rule", "show"]).output().await else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .take(64)
         .map(ToString::to_string)
         .collect()
 }

@@ -77,7 +77,32 @@ export interface RouterSnapshot {
   policy_routes: PolicyRouteRule[];
   detected_wan_iface?: string | null;
   kernel_routes: string[];
+  kernel_rules: string[];
+  rendered_nft: string;
   last_error?: string | null;
+}
+
+export function vlanSdnName(bridgeName: string): string {
+  let slug = bridgeName
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "_");
+  if (!slug || !/^[a-z]/.test(slug)) slug = `v${slug}`;
+  return `sdn.${slug}`;
+}
+
+export function cidrToSubnet(cidr: string): string {
+  const [ip, pfxRaw] = cidr.trim().split("/");
+  const pfx = Number(pfxRaw);
+  if (!ip || !Number.isInteger(pfx) || pfx < 0 || pfx > 32) return cidr;
+  const parts = ip.split(".").map(Number);
+  if (parts.length !== 4 || parts.some((p) => !Number.isInteger(p) || p < 0 || p > 255)) {
+    return cidr;
+  }
+  const num = ((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0;
+  const mask = pfx === 0 ? 0 : (~0 << (32 - pfx)) >>> 0;
+  const net = (num & mask) >>> 0;
+  return `${(net >>> 24) & 255}.${(net >>> 16) & 255}.${(net >>> 8) & 255}.${net & 255}/${pfx}`;
 }
 
 async function routerFetch<T>(path: string, init?: RequestInit): Promise<T> {
@@ -124,6 +149,20 @@ export const routerApi = {
   deleteVlan: (id: string) =>
     routerFetch<RouterSnapshot>(`/v1/router/vlans/${encodeURIComponent(id)}`, {
       method: "DELETE"
+    }),
+  updateVlan: (
+    id: string,
+    payload: {
+      name: string;
+      cidr: string;
+      zone: string;
+      nat_masquerade: boolean;
+      enabled: boolean;
+    }
+  ) =>
+    routerFetch<RouterSnapshot>(`/v1/router/vlans/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(payload)
     }),
   createZone: (payload: {
     id: string;
@@ -176,6 +215,11 @@ export const routerApi = {
       method: "POST",
       body: JSON.stringify(payload)
     }),
+  toggleStaticRoute: (id: string) =>
+    routerFetch<RouterSnapshot>(
+      `/v1/router/static-routes/${encodeURIComponent(id)}/toggle`,
+      { method: "POST" }
+    ),
   deleteStaticRoute: (id: string) =>
     routerFetch<RouterSnapshot>(`/v1/router/static-routes/${encodeURIComponent(id)}`, {
       method: "DELETE"
@@ -205,6 +249,11 @@ export const routerApi = {
       method: "POST",
       body: JSON.stringify(payload)
     }),
+  togglePolicyRoute: (id: string) =>
+    routerFetch<RouterSnapshot>(
+      `/v1/router/policy-routes/${encodeURIComponent(id)}/toggle`,
+      { method: "POST" }
+    ),
   deletePolicyRoute: (id: string) =>
     routerFetch<RouterSnapshot>(`/v1/router/policy-routes/${encodeURIComponent(id)}`, {
       method: "DELETE"

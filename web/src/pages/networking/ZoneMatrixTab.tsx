@@ -1,6 +1,6 @@
 import { computed, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
-import { ArrowRight, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { ArrowRight, FileCode2, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import {
   refreshRouter,
   routerApi,
@@ -10,10 +10,11 @@ import {
 } from "../../apiRouter";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { isAdmin } from "../../store";
-import { ZoneEditModal, ZonePolicyModal } from "./ZoneMatrixModals";
+import { NftPreviewModal, ZoneEditModal, ZonePolicyModal } from "./ZoneMatrixModals";
 
 export function ZoneMatrixTab() {
   const busy = signal(false);
+  const nftOpen = signal(false);
 
   const policyOpen = signal(false);
   const fromZone = signal("dmz");
@@ -227,18 +228,28 @@ export function ZoneMatrixTab() {
               Click any From → To cell to isolate zones (e.g. DMZ → LAN: Established Only) or punch port-specific exceptions. Compiled into isolated table inet klyro_router.
             </div>
           </div>
-          <Show when={isAdmin}>
-            {() => (
-              <button
-                type="button"
-                class="btn btn-primary btn-sm"
-                onClick={() => openCellModal("dmz", "lan")}
-              >
-                <Plus size={13} />
-                <span>Add Zone Rule</span>
-              </button>
-            )}
-          </Show>
+          <div class="row" style="gap: 8px">
+            <button
+              type="button"
+              class="btn btn-sm"
+              onClick={() => nftOpen.set(true)}
+            >
+              <FileCode2 size={13} />
+              <span>Inspect nftables</span>
+            </button>
+            <Show when={isAdmin}>
+              {() => (
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm"
+                  onClick={() => openCellModal("dmz", "lan")}
+                >
+                  <Plus size={13} />
+                  <span>Add Zone Rule</span>
+                </button>
+              )}
+            </Show>
+          </div>
         </div>
 
         <div class="table-wrap">
@@ -501,7 +512,15 @@ export function ZoneMatrixTab() {
         ruleProto={ruleProto}
         rulePort={rulePort}
         ruleComment={ruleComment}
+        existingWildcardId={() => wildcardPolicy(fromZone(), toZone())?.id ?? null}
         onQuickSet={(action) => void quickSetWildcard(action)}
+        onClearWildcard={() => {
+          const id = wildcardPolicy(fromZone(), toZone())?.id;
+          if (id) {
+            policyOpen.set(false);
+            void handleDeletePolicy(id);
+          }
+        }}
         onSubmit={(e) => void handleAddPolicy(e)}
       />
 
@@ -514,6 +533,11 @@ export function ZoneMatrixTab() {
         zoneDescInput={zoneDescInput}
         zoneIfacesInput={zoneIfacesInput}
         onSubmit={(e) => void handleSaveZone(e)}
+      />
+
+      <NftPreviewModal
+        open={nftOpen}
+        script={() => routerSnap()?.rendered_nft ?? ""}
       />
     </div>
   );

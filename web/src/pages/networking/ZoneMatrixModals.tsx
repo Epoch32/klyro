@@ -1,7 +1,9 @@
 import { For, Show, type WritableSignal } from "@epoch32/visage";
-import { Shield } from "lucide-react";
+import { toast } from "@epoch32/visage/ui";
+import { Copy, Shield } from "lucide-react";
 import type { NetworkZone } from "../../apiRouter";
 import { Modal } from "../../components/Modal";
+import { networks } from "../../store";
 
 export function ZonePolicyModal(props: {
   open: WritableSignal<boolean>;
@@ -13,7 +15,9 @@ export function ZonePolicyModal(props: {
   ruleProto: WritableSignal<"any" | "tcp" | "udp" | "both" | "icmp">;
   rulePort: WritableSignal<string>;
   ruleComment: WritableSignal<string>;
+  existingWildcardId: () => string | null;
   onQuickSet: (action: "allow" | "drop" | "established_only") => void;
+  onClearWildcard: () => void;
   onSubmit: (e: Event) => void;
 }) {
   return (
@@ -94,6 +98,18 @@ export function ZonePolicyModal(props: {
               >
                 Drop All
               </button>
+              <Show when={() => Boolean(props.existingWildcardId())}>
+                {() => (
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    disabled={props.busy}
+                    onClick={props.onClearWildcard}
+                  >
+                    Clear to Default
+                  </button>
+                )}
+              </Show>
             </div>
           </div>
 
@@ -179,6 +195,22 @@ export function ZoneEditModal(props: {
   zoneIfacesInput: WritableSignal<string>;
   onSubmit: (e: Event) => void;
 }) {
+  const hostIfaceNames = () =>
+    networks()
+      .interfaces.map((i) => i.name)
+      .filter((n) => n !== "lo" && !n.startsWith("veth") && !n.startsWith("nxtap"));
+
+  function toggleIface(iface: string) {
+    const current = props
+      .zoneIfacesInput()
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const exists = current.includes(iface);
+    const next = exists ? current.filter((i) => i !== iface) : [...current, iface];
+    props.zoneIfacesInput.set(next.join(", "));
+  }
+
   return (
     <Modal open={props.open} onOpenChange={(v) => props.open.set(v)}>
       {() => (
@@ -246,7 +278,7 @@ export function ZoneEditModal(props: {
           </div>
 
           <div class="field">
-            <label class="field-label">Explicit Interfaces (comma-separated)</label>
+            <label class="field-label">Explicit Interfaces (comma-separated or click below)</label>
             <input
               class="input mono"
               placeholder="enp3s0, nxbr0"
@@ -255,6 +287,34 @@ export function ZoneEditModal(props: {
                 props.zoneIfacesInput.set((e.target as HTMLInputElement).value)
               }
             />
+            <Show when={() => hostIfaceNames().length > 0}>
+              {() => (
+                <div class="row" style="gap: 6px; flex-wrap: wrap; margin-top: 6px">
+                  <For<string>
+                    each={hostIfaceNames}
+                    by={(n) => `${n}:${props.zoneIfacesInput()}`}
+                  >
+                    {(iface) => {
+                      const active = props
+                        .zoneIfacesInput()
+                        .split(",")
+                        .map((s) => s.trim())
+                        .includes(iface);
+                      return (
+                        <button
+                          type="button"
+                          class={active ? "btn btn-primary btn-sm mono" : "btn btn-sm mono"}
+                          style="font-size: 11px; padding: 2px 8px"
+                          onClick={() => toggleIface(iface)}
+                        >
+                          {iface}
+                        </button>
+                      );
+                    }}
+                  </For>
+                </div>
+              )}
+            </Show>
           </div>
 
           <div class="dialog-foot">
@@ -266,6 +326,63 @@ export function ZoneEditModal(props: {
             </button>
           </div>
         </form>
+      )}
+    </Modal>
+  );
+}
+
+export function NftPreviewModal(props: {
+  open: WritableSignal<boolean>;
+  script: () => string;
+}) {
+  async function copyNft() {
+    try {
+      await navigator.clipboard.writeText(props.script());
+      toast.success("Copied nftables ruleset to clipboard");
+    } catch {
+      toast.error("Failed to copy to clipboard");
+    }
+  }
+
+  return (
+    <Modal open={props.open} onOpenChange={(v) => props.open.set(v)} size="wide">
+      {() => (
+        <div class="dialog-form">
+          <div class="dialog-head">
+            <div>
+              <h2 class="panel-title">Generated nftables Ruleset (klyro_router)</h2>
+              <p class="panel-sub">
+                Isolated forward filter (priority 5) and NAT postrouting (priority 105) compiled from your zones, VLANs, and PBR kill-switches.
+              </p>
+            </div>
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              onClick={() => props.open.set(false)}
+            >
+              ✕
+            </button>
+          </div>
+          <pre
+            class="mono"
+            style="margin: 0; padding: 14px; font-size: 12px; max-height: 420px; overflow: auto; background: var(--surface-2); border-radius: 8px; color: var(--fg)"
+          >
+            {() => props.script() || "# No active router nftables rules"}
+          </pre>
+          <div class="dialog-foot">
+            <button type="button" class="btn" onClick={() => void copyNft()}>
+              <Copy size={13} />
+              <span>Copy Ruleset</span>
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              onClick={() => props.open.set(false)}
+            >
+              Done
+            </button>
+          </div>
+        </div>
       )}
     </Modal>
   );

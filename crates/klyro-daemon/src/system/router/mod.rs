@@ -224,6 +224,8 @@ pub struct RouterSnapshot {
     pub policy_routes: Vec<PolicyRouteRule>,
     pub detected_wan_iface: Option<String>,
     pub kernel_routes: Vec<String>,
+    pub kernel_rules: Vec<String>,
+    pub rendered_nft: String,
     pub last_error: Option<String>,
 }
 
@@ -322,6 +324,26 @@ pub fn validate_ipv4_cidr(raw: &str) -> Result<String, String> {
     Ok(format!("{ip}/{pfx}"))
 }
 
+/// Converts a router bridge name (e.g. `br-vlan20`) into a valid `NetworkRef` (`sdn.br-vlan20`).
+pub fn vlan_sdn_network_name(bridge_name: &str) -> String {
+    let mut slug: String = bridge_name
+        .trim()
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if slug.is_empty() || !slug.as_bytes()[0].is_ascii_lowercase() {
+        slug.insert(0, 'v');
+    }
+    format!("sdn.{slug}")
+}
+
 pub fn validate_iface_name(raw: &str) -> Result<String, String> {
     let s = raw.trim();
     if s.is_empty()
@@ -363,11 +385,30 @@ impl RouterManager {
         self.config.read().expect("router read").clone()
     }
 
+    pub fn has_active_config(&self) -> bool {
+        let cfg = self.config();
+        !cfg.vlans.is_empty()
+            || !cfg.zone_policies.is_empty()
+            || !cfg.static_routes.is_empty()
+            || !cfg.vpn_gateways.is_empty()
+            || !cfg.policy_routes.is_empty()
+    }
+
+    pub async fn reconcile_on_boot(&self) {
+        let cfg = self.config();
+        if let Err(e) = apply::reconcile_router(&cfg).await {
+            tracing::warn!("router boot reconcile failed: {e}");
+            *self.last_error.write().expect("router err") = Some(e);
+        }
+    }
+
     pub async fn snapshot(&self) -> RouterSnapshot {
         let cfg = self.config();
         let last_error = self.last_error.read().expect("router err").clone();
         let vpn_gateways = apply::probe_vpn_gateways(&cfg.vpn_gateways).await;
         let kernel_routes = apply::probe_kernel_routes().await;
+        let kernel_rules = apply::probe_kernel_rules().await;
+        let rendered_nft = nft::render_router_nft(&cfg);
         RouterSnapshot {
             vlans: cfg.vlans,
             zones: cfg.zones,
@@ -377,6 +418,8 @@ impl RouterManager {
             policy_routes: cfg.policy_routes,
             detected_wan_iface: detect_default_wan_iface(),
             kernel_routes,
+            kernel_rules,
+            rendered_nft,
             last_error,
         }
     }
