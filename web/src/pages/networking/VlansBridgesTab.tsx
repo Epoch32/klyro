@@ -1,18 +1,25 @@
 import { computed, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
-import { AlertTriangle, Layers, Plus, Power, RotateCw, SlidersHorizontal, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  Layers,
+  Plus,
+  Power,
+  RotateCw,
+  SlidersHorizontal,
+  Trash2
+} from "lucide-react";
 import {
   refreshRouter,
   routerApi,
   routerSnap,
   vlanSdnName,
-  type NetworkZone,
   type VlanBridgeConfig
 } from "../../apiRouter";
-import type { HostInterfaceInfo } from "../../api";
 import { askConfirm } from "../../components/ConfirmDialog";
-import { Modal } from "../../components/Modal";
 import { isAdmin, networks, refreshNetworking } from "../../store";
+import { DhcpSection } from "./DhcpSection";
+import { VlanBridgeModal } from "./VlanBridgeModal";
 
 export function VlansBridgesTab() {
   const modalOpen = signal(false);
@@ -26,6 +33,10 @@ export function VlansBridgesTab() {
   const cidr = signal("10.42.20.1/24");
   const zone = signal("dmz");
   const natMasquerade = signal(true);
+  const dhcpEnabled = signal(true);
+  const dhcpStart = signal("");
+  const dhcpEnd = signal("");
+  const dhcpLease = signal("12h");
   const enabled = signal(true);
 
   const vlans = computed(() => routerSnap()?.vlans ?? []);
@@ -44,8 +55,7 @@ export function VlansBridgesTab() {
   function openCreateModal() {
     editingVlan.set(null);
     const nics = physicalNics();
-    const defaultNic =
-      routerSnap()?.detected_wan_iface || nics[0]?.name || "";
+    const defaultNic = routerSnap()?.detected_wan_iface || nics[0]?.name || "";
     const usedIds = new Set(vlans().map((v) => v.vlan_id).filter(Boolean));
     let nextVid = 20;
     while (usedIds.has(nextVid) && nextVid < 4000) nextVid += 10;
@@ -58,6 +68,10 @@ export function VlansBridgesTab() {
     cidr.set(`10.42.${nextVid % 250}.1/24`);
     zone.set(zones().find((z) => z.id === "dmz")?.id ?? zones()[0]?.id ?? "lan");
     natMasquerade.set(true);
+    dhcpEnabled.set(true);
+    dhcpStart.set("");
+    dhcpEnd.set("");
+    dhcpLease.set("12h");
     enabled.set(true);
     modalOpen.set(true);
   }
@@ -72,28 +86,12 @@ export function VlansBridgesTab() {
     cidr.set(v.cidr);
     zone.set(v.zone);
     natMasquerade.set(v.nat_masquerade);
+    dhcpEnabled.set(Boolean(v.dhcp_enabled));
+    dhcpStart.set(v.dhcp_range_start ?? "");
+    dhcpEnd.set(v.dhcp_range_end ?? "");
+    dhcpLease.set(v.dhcp_lease_time || "12h");
     enabled.set(v.enabled);
     modalOpen.set(true);
-  }
-
-  async function handleToggle(v: VlanBridgeConfig) {
-    busy.set(true);
-    try {
-      const snap = await routerApi.updateVlan(v.id, {
-        name: v.name,
-        cidr: v.cidr,
-        zone: v.zone,
-        nat_masquerade: v.nat_masquerade,
-        enabled: !v.enabled
-      });
-      routerSnap.set(snap);
-      await refreshNetworking();
-      toast.info(`${v.bridge_name} ${v.enabled ? "disabled" : "enabled"}`);
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to toggle VLAN / bridge");
-    } finally {
-      busy.set(false);
-    }
   }
 
   function switchMode(next: "vlan" | "isolated") {
@@ -108,6 +106,30 @@ export function VlansBridgesTab() {
       name.set(`VLAN ${vid}`);
       bridgeName.set(`br-vlan${vid}`);
       cidr.set(`10.42.${vid % 250}.1/24`);
+    }
+  }
+
+  async function handleToggle(v: VlanBridgeConfig) {
+    busy.set(true);
+    try {
+      const snap = await routerApi.updateVlan(v.id, {
+        name: v.name,
+        cidr: v.cidr,
+        zone: v.zone,
+        nat_masquerade: v.nat_masquerade,
+        dhcp_enabled: Boolean(v.dhcp_enabled),
+        dhcp_range_start: v.dhcp_range_start ?? "",
+        dhcp_range_end: v.dhcp_range_end ?? "",
+        dhcp_lease_time: v.dhcp_lease_time || "12h",
+        enabled: !v.enabled
+      });
+      routerSnap.set(snap);
+      await refreshNetworking();
+      toast.info(`${v.bridge_name} ${v.enabled ? "disabled" : "enabled"}`);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to toggle VLAN / bridge");
+    } finally {
+      busy.set(false);
     }
   }
 
@@ -128,6 +150,10 @@ export function VlansBridgesTab() {
           cidr: gw,
           zone: zone(),
           nat_masquerade: natMasquerade(),
+          dhcp_enabled: dhcpEnabled(),
+          dhcp_range_start: dhcpStart().trim(),
+          dhcp_range_end: dhcpEnd().trim(),
+          dhcp_lease_time: dhcpLease().trim() || "12h",
           enabled: enabled()
         });
         routerSnap.set(snap);
@@ -157,6 +183,10 @@ export function VlansBridgesTab() {
         cidr: gw,
         zone: zone(),
         nat_masquerade: natMasquerade(),
+        dhcp_enabled: dhcpEnabled(),
+        dhcp_range_start: dhcpStart().trim(),
+        dhcp_range_end: dhcpEnd().trim(),
+        dhcp_lease_time: dhcpLease().trim() || "12h",
         enabled: true
       });
       routerSnap.set(snap);
@@ -173,7 +203,7 @@ export function VlansBridgesTab() {
   async function handleDelete(v: VlanBridgeConfig) {
     const ok = await askConfirm({
       title: `Remove ${v.bridge_name}?`,
-      description: `Removes ${v.name} (${v.cidr}) from Klyro's router configuration and reloads NAT & zone firewall rules.`,
+      description: `Removes ${v.name} (${v.cidr}) from Klyro's router configuration and reloads NAT, DHCP, and zone firewall rules.`,
       confirmLabel: "Remove Bridge",
       danger: true
     });
@@ -195,7 +225,7 @@ export function VlansBridgesTab() {
     try {
       routerSnap.set(await routerApi.apply());
       await refreshNetworking();
-      toast.success("Re-applied VLANs, bridges, routes, and zone firewall");
+      toast.success("Re-applied VLANs, bridges, routes, QoS, and zone firewall");
     } catch (err: any) {
       toast.error(err?.message || "Router reconcile failed");
     } finally {
@@ -223,7 +253,7 @@ export function VlansBridgesTab() {
           <div>
             <div class="panel-title">802.1Q VLANs &amp; Isolated Bridges</div>
             <div class="panel-sub">
-              Create hardware-tagged VLAN bridges on physical trunk NICs or isolated internal L3 segments with automatic NAT and zone membership.
+              Create hardware-tagged VLAN bridges on physical trunk NICs or isolated internal L3 segments with automatic NAT, DHCP, and zone membership.
             </div>
           </div>
           <div class="row" style="gap: 8px">
@@ -275,7 +305,7 @@ export function VlansBridgesTab() {
                     <th>802.1Q Trunk</th>
                     <th>Gateway CIDR</th>
                     <th>Security Zone</th>
-                    <th>Status &amp; NAT</th>
+                    <th>Status &amp; Services</th>
                     <th style="width: 115px"></th>
                   </tr>
                 </thead>
@@ -283,7 +313,7 @@ export function VlansBridgesTab() {
                   <For<VlanBridgeConfig>
                     each={vlans}
                     by={(v) =>
-                      `${v.id}:${v.name}:${v.bridge_name}:${v.cidr}:${v.zone}:${v.nat_masquerade}:${v.enabled}`
+                      `${v.id}:${v.name}:${v.bridge_name}:${v.cidr}:${v.zone}:${v.nat_masquerade}:${v.dhcp_enabled}:${v.enabled}`
                     }
                   >
                     {(v) => (
@@ -305,13 +335,12 @@ export function VlansBridgesTab() {
                           <span class="badge">{v.zone.toUpperCase()}</span>
                         </td>
                         <td>
-                          <div class="row" style="gap: 6px">
+                          <div class="row" style="gap: 6px; flex-wrap: wrap">
                             <span class={v.enabled ? "badge badge-ok" : "badge"}>
                               {v.enabled ? "Up" : "Disabled"}
                             </span>
-                            <span class="badge">
-                              {v.nat_masquerade ? "NAT" : "Routed"}
-                            </span>
+                            <span class="badge">{v.nat_masquerade ? "NAT" : "Routed"}</span>
+                            {v.dhcp_enabled ? <span class="badge badge-ok">DHCP</span> : null}
                           </div>
                         </td>
                         <td style="text-align: right">
@@ -359,167 +388,29 @@ export function VlansBridgesTab() {
         </Show>
       </section>
 
-      <Modal open={modalOpen} onOpenChange={(v) => modalOpen.set(v)}>
-        {() => (
-          <form class="dialog-form" onSubmit={(e: Event) => void handleCreate(e)}>
-            <div class="dialog-head">
-              <div>
-                <h2 class="panel-title">
-                  {() =>
-                    editingVlan()
-                      ? `Edit Bridge: ${editingVlan()?.bridge_name}`
-                      : "Add VLAN or Isolated Bridge"
-                  }
-                </h2>
-                <p class="panel-sub">
-                  Provisions a Linux bridge with its gateway IP, optional 802.1Q VLAN tag, security zone binding, and automatic workload SDN pool.
-                </p>
-              </div>
-              <button
-                type="button"
-                class="btn btn-ghost btn-sm"
-                onClick={() => modalOpen.set(false)}
-              >
-                ✕
-              </button>
-            </div>
+      <DhcpSection />
 
-            <Show when={() => !editingVlan()}>
-              {() => (
-                <div class="row" style="gap: 8px">
-                  <button
-                    type="button"
-                    class={() => (mode() === "vlan" ? "btn btn-primary btn-sm" : "btn btn-sm")}
-                    onClick={() => switchMode("vlan")}
-                  >
-                    802.1Q Tagged VLAN
-                  </button>
-                  <button
-                    type="button"
-                    class={() => (mode() === "isolated" ? "btn btn-primary btn-sm" : "btn btn-sm")}
-                    onClick={() => switchMode("isolated")}
-                  >
-                    Isolated Internal Bridge
-                  </button>
-                </div>
-              )}
-            </Show>
-
-            <div class="grid-2">
-              <div class="field">
-                <label class="field-label">Display Name</label>
-                <input
-                  class="input"
-                  placeholder="DMZ VLAN 20"
-                  value={name}
-                  onInput={(e: Event) => name.set((e.target as HTMLInputElement).value)}
-                />
-              </div>
-              <div class="field">
-                <label class="field-label">Linux Bridge Name</label>
-                <input
-                  class="input mono"
-                  placeholder="br-vlan20"
-                  disabled={() => Boolean(editingVlan())}
-                  value={bridgeName}
-                  onInput={(e: Event) => bridgeName.set((e.target as HTMLInputElement).value)}
-                />
-              </div>
-            </div>
-
-            <Show when={() => !editingVlan() && mode() === "vlan"}>
-              {() => (
-                <div class="grid-2">
-                  <div class="field">
-                    <label class="field-label">Parent Physical NIC</label>
-                    <select
-                      class="input mono"
-                      value={parentIface}
-                      onChange={(e: Event) =>
-                        parentIface.set((e.target as HTMLSelectElement).value)
-                      }
-                    >
-                      <option value="">Select NIC…</option>
-                      <For<HostInterfaceInfo> each={physicalNics} by={(i) => i.name}>
-                        {(i) => (
-                          <option value={i.name}>
-                            {i.name} ({i.state})
-                          </option>
-                        )}
-                      </For>
-                    </select>
-                  </div>
-                  <div class="field">
-                    <label class="field-label">802.1Q VLAN ID (1–4094)</label>
-                    <input
-                      class="input mono"
-                      type="number"
-                      min="1"
-                      max="4094"
-                      value={vlanId}
-                      onInput={(e: Event) => {
-                        const v = (e.target as HTMLInputElement).value;
-                        vlanId.set(v);
-                        if (/^\d+$/.test(v)) {
-                          bridgeName.set(`br-vlan${v}`);
-                        }
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
-            </Show>
-
-            <div class="grid-2">
-              <div class="field">
-                <label class="field-label">Gateway IPv4 CIDR</label>
-                <input
-                  class="input mono"
-                  placeholder="10.42.20.1/24"
-                  value={cidr}
-                  onInput={(e: Event) => cidr.set((e.target as HTMLInputElement).value)}
-                />
-              </div>
-              <div class="field">
-                <label class="field-label">Security Zone</label>
-                <select
-                  class="input"
-                  value={zone}
-                  onChange={(e: Event) => zone.set((e.target as HTMLSelectElement).value)}
-                >
-                  <For<NetworkZone> each={zones} by={(z) => `${z.id}:${z.label}`}>
-                    {(z) => (
-                      <option value={z.id}>
-                        {z.label} ({z.id})
-                      </option>
-                    )}
-                  </For>
-                </select>
-              </div>
-            </div>
-
-            <label class="row" style="gap: 8px; cursor: pointer; font-size: 13px">
-              <input
-                type="checkbox"
-                checked={natMasquerade}
-                onChange={(e: Event) =>
-                  natMasquerade.set((e.target as HTMLInputElement).checked)
-                }
-              />
-              <span>Enable outbound WAN NAT masquerade for this subnet</span>
-            </label>
-
-            <div class="dialog-foot">
-              <button type="button" class="btn" onClick={() => modalOpen.set(false)}>
-                Cancel
-              </button>
-              <button type="submit" class="btn btn-primary" disabled={busy}>
-                {() => (busy() ? "Applying…" : editingVlan() ? "Save & Apply" : "Create & Apply")}
-              </button>
-            </div>
-          </form>
-        )}
-      </Modal>
+      <VlanBridgeModal
+        open={modalOpen}
+        busy={busy}
+        editingVlan={editingVlan}
+        mode={mode}
+        name={name}
+        bridgeName={bridgeName}
+        parentIface={parentIface}
+        vlanId={vlanId}
+        cidr={cidr}
+        zone={zone}
+        natMasquerade={natMasquerade}
+        dhcpEnabled={dhcpEnabled}
+        dhcpStart={dhcpStart}
+        dhcpEnd={dhcpEnd}
+        dhcpLease={dhcpLease}
+        physicalNics={physicalNics}
+        zones={zones}
+        onSwitchMode={switchMode}
+        onSubmit={(e) => void handleCreate(e)}
+      />
     </div>
   );
 }

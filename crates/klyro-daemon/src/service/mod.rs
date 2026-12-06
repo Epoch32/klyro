@@ -170,6 +170,8 @@ impl ControlService {
     /// Writes live workload + custom records to `dnsmasq` (`hosts` & `dhcp-hosts`) and
     /// sends `SIGHUP` (or starts/restarts `dnsmasq` on `nxbr0:53`).
     pub async fn sync_dnsmasq(&self) -> DnsmasqStatus {
+        let (extra_subnets, static_leases) = self.net_router.build_dnsmasq_dhcp();
+        self.dnsmasq.set_router_dhcp(extra_subnets, static_leases);
         let hosts = self.workload_dns_hosts();
         for h in &hosts {
             if !h.fqdn.is_empty() {

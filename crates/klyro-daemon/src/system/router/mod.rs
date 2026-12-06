@@ -2,9 +2,12 @@
 //! matrix, static L3 routes, outbound WireGuard VPN exit gateways, and policy-based routing (PBR).
 
 pub mod apply;
+pub mod diagnostics;
 pub mod nft;
+pub mod qos;
 
 use crate::system::{TaskHub, now_unix_ms};
+use klyro_sdn::{ExtraDhcpSubnet, StaticDhcpLease};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::net::Ipv4Addr;
@@ -24,8 +27,64 @@ pub struct VlanBridgeConfig {
     pub zone: String,
     #[serde(default = "default_true")]
     pub nat_masquerade: bool,
+    #[serde(default)]
+    pub dhcp_enabled: bool,
+    #[serde(default)]
+    pub dhcp_range_start: String,
+    #[serde(default)]
+    pub dhcp_range_end: String,
+    #[serde(default = "default_lease_time")]
+    pub dhcp_lease_time: String,
     #[serde(default = "default_true")]
     pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DhcpReservation {
+    pub id: String,
+    pub mac: String,
+    pub ip: String,
+    #[serde(default)]
+    pub hostname: String,
+    #[serde(default)]
+    pub comment: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QosRule {
+    pub id: String,
+    pub interface: String,
+    pub bandwidth_mbps: u32,
+    #[serde(default = "default_diffserv")]
+    pub diffserv: String, // "diffserv4" | "diffserv3" | "diffserv8" | "besteffort"
+    #[serde(default = "default_true")]
+    pub nat_aware: bool,
+    #[serde(default)]
+    pub wash: bool,
+    #[serde(default)]
+    pub ack_filter: bool,
+    #[serde(default)]
+    pub comment: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct QosRuleView {
+    pub id: String,
+    pub interface: String,
+    pub bandwidth_mbps: u32,
+    pub diffserv: String,
+    pub nat_aware: bool,
+    pub wash: bool,
+    pub ack_filter: bool,
+    pub comment: String,
+    pub enabled: bool,
+    pub active: bool,
+    pub sent_bytes: u64,
+    pub sent_packets: u64,
+    pub dropped: u64,
+    pub ecn_marked: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -119,6 +178,10 @@ pub struct RouterConfig {
     pub vpn_gateways: Vec<VpnExitGateway>,
     #[serde(default)]
     pub policy_routes: Vec<PolicyRouteRule>,
+    #[serde(default)]
+    pub dhcp_reservations: Vec<DhcpReservation>,
+    #[serde(default)]
+    pub qos_rules: Vec<QosRule>,
 }
 
 impl Default for RouterConfig {
@@ -130,6 +193,8 @@ impl Default for RouterConfig {
             static_routes: Vec::new(),
             vpn_gateways: Vec::new(),
             policy_routes: Vec::new(),
+            dhcp_reservations: Vec::new(),
+            qos_rules: Vec::new(),
         }
     }
 }
@@ -142,6 +207,12 @@ fn default_any() -> String {
 }
 fn default_prio() -> u32 {
     1000
+}
+fn default_lease_time() -> String {
+    "12h".into()
+}
+fn default_diffserv() -> String {
+    "diffserv4".into()
 }
 
 pub fn default_zones() -> Vec<NetworkZone> {
@@ -222,6 +293,8 @@ pub struct RouterSnapshot {
     pub static_routes: Vec<StaticRouteEntry>,
     pub vpn_gateways: Vec<VpnGatewayView>,
     pub policy_routes: Vec<PolicyRouteRule>,
+    pub dhcp_reservations: Vec<DhcpReservation>,
+    pub qos_rules: Vec<QosRuleView>,
     pub detected_wan_iface: Option<String>,
     pub kernel_routes: Vec<String>,
     pub kernel_rules: Vec<String>,
@@ -344,6 +417,19 @@ pub fn vlan_sdn_network_name(bridge_name: &str) -> String {
     format!("sdn.{slug}")
 }
 
+pub fn validate_mac_addr(raw: &str) -> Result<String, String> {
+    let s = raw.trim().to_ascii_lowercase().replace('-', ":");
+    let parts: Vec<&str> = s.split(':').collect();
+    if parts.len() != 6
+        || !parts
+            .iter()
+            .all(|p| p.len() == 2 && p.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return Err("MAC address must look like aa:bb:cc:dd:ee:ff".into());
+    }
+    Ok(s)
+}
+
 pub fn validate_iface_name(raw: &str) -> Result<String, String> {
     let s = raw.trim();
     if s.is_empty()
@@ -392,6 +478,37 @@ impl RouterManager {
             || !cfg.static_routes.is_empty()
             || !cfg.vpn_gateways.is_empty()
             || !cfg.policy_routes.is_empty()
+            || !cfg.qos_rules.is_empty()
+    }
+
+    pub fn build_dnsmasq_dhcp(&self) -> (Vec<ExtraDhcpSubnet>, Vec<StaticDhcpLease>) {
+        let cfg = self.config();
+        let mut subnets = Vec::new();
+        for v in cfg.vlans.iter().filter(|v| v.enabled && v.dhcp_enabled) {
+            if let Some((ip_s, pfx_s)) = v.cidr.split_once('/')
+                && let (Ok(gw), Ok(pfx)) = (ip_s.parse::<Ipv4Addr>(), pfx_s.parse::<u8>())
+            {
+                subnets.push(ExtraDhcpSubnet {
+                    bridge: v.bridge_name.clone(),
+                    gateway: gw,
+                    prefix_len: pfx,
+                    range_start: v.dhcp_range_start.trim().parse().ok(),
+                    range_end: v.dhcp_range_end.trim().parse().ok(),
+                    lease_time: v.dhcp_lease_time.clone(),
+                });
+            }
+        }
+        let mut leases = Vec::new();
+        for r in &cfg.dhcp_reservations {
+            if let Ok(ip) = r.ip.trim().parse::<Ipv4Addr>() {
+                leases.push(StaticDhcpLease {
+                    mac: r.mac.clone(),
+                    ip,
+                    hostname: r.hostname.clone(),
+                });
+            }
+        }
+        (subnets, leases)
     }
 
     pub async fn reconcile_on_boot(&self) {
@@ -406,6 +523,7 @@ impl RouterManager {
         let cfg = self.config();
         let last_error = self.last_error.read().expect("router err").clone();
         let vpn_gateways = apply::probe_vpn_gateways(&cfg.vpn_gateways).await;
+        let qos_rules = qos::probe_qos_stats(&cfg.qos_rules).await;
         let kernel_routes = apply::probe_kernel_routes().await;
         let kernel_rules = apply::probe_kernel_rules().await;
         let rendered_nft = nft::render_router_nft(&cfg);
@@ -416,6 +534,8 @@ impl RouterManager {
             static_routes: cfg.static_routes,
             vpn_gateways,
             policy_routes: cfg.policy_routes,
+            dhcp_reservations: cfg.dhcp_reservations,
+            qos_rules,
             detected_wan_iface: detect_default_wan_iface(),
             kernel_routes,
             kernel_rules,

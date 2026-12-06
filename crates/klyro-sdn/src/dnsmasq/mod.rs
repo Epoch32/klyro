@@ -47,6 +47,35 @@ impl Default for DnsSettings {
     }
 }
 
+/// An extra router-managed VLAN / isolated bridge served by dnsmasq DNS & DHCP.
+#[derive(Debug, Clone)]
+pub struct ExtraDhcpSubnet {
+    pub bridge: String,
+    pub gateway: Ipv4Addr,
+    pub prefix_len: u8,
+    pub range_start: Option<Ipv4Addr>,
+    pub range_end: Option<Ipv4Addr>,
+    pub lease_time: String,
+}
+
+/// Static MAC -> IPv4 DHCP reservation managed via the router UI.
+#[derive(Debug, Clone)]
+pub struct StaticDhcpLease {
+    pub mac: String,
+    pub ip: Ipv4Addr,
+    pub hostname: String,
+}
+
+/// A live lease entry parsed from dnsmasq's `dhcp.leases`.
+#[derive(Debug, Clone, Serialize)]
+pub struct ActiveDhcpLease {
+    pub expires_epoch: u64,
+    pub mac: String,
+    pub ip: String,
+    pub hostname: String,
+    pub client_id: String,
+}
+
 /// A workload host entry synced into dnsmasq's `hosts` and `dhcp-hosts` files.
 #[derive(Debug, Clone)]
 pub struct WorkloadDnsHost {
@@ -85,6 +114,8 @@ pub struct DnsmasqManager {
     pub(crate) gateway: Ipv4Addr,
     pub(crate) prefix_len: u8,
     pub(crate) settings: Arc<RwLock<DnsSettings>>,
+    pub(crate) extra_subnets: Arc<RwLock<Vec<ExtraDhcpSubnet>>>,
+    pub(crate) static_leases: Arc<RwLock<Vec<StaticDhcpLease>>>,
     pub(crate) last_error: Arc<RwLock<Option<String>>>,
 }
 
@@ -109,6 +140,8 @@ impl DnsmasqManager {
             gateway,
             prefix_len,
             settings: Arc::new(RwLock::new(loaded)),
+            extra_subnets: Arc::new(RwLock::new(Vec::new())),
+            static_leases: Arc::new(RwLock::new(Vec::new())),
             last_error: Arc::new(RwLock::new(None)),
         }
     }
@@ -147,6 +180,55 @@ impl DnsmasqManager {
 
     pub fn settings(&self) -> DnsSettings {
         self.settings.read().expect("dns settings lock").clone()
+    }
+
+    pub fn set_router_dhcp(
+        &self,
+        subnets: Vec<ExtraDhcpSubnet>,
+        leases: Vec<StaticDhcpLease>,
+    ) {
+        *self.extra_subnets.write().expect("extra subnets lock") = subnets;
+        *self.static_leases.write().expect("static leases lock") = leases;
+    }
+
+    pub fn extra_subnets(&self) -> Vec<ExtraDhcpSubnet> {
+        self.extra_subnets
+            .read()
+            .expect("extra subnets lock")
+            .clone()
+    }
+
+    pub fn static_leases(&self) -> Vec<StaticDhcpLease> {
+        self.static_leases
+            .read()
+            .expect("static leases lock")
+            .clone()
+    }
+
+    /// Reads active dynamic & static DHCP leases from `<run_dir>/dhcp.leases`.
+    pub fn read_active_leases(&self) -> Vec<ActiveDhcpLease> {
+        let Ok(raw) = fs::read_to_string(self.run_dir.join("dhcp.leases")) else {
+            return Vec::new();
+        };
+        raw.lines()
+            .filter_map(|line| {
+                let cols: Vec<&str> = line.split_whitespace().collect();
+                if cols.len() < 4 {
+                    return None;
+                }
+                Some(ActiveDhcpLease {
+                    expires_epoch: cols[0].parse().unwrap_or(0),
+                    mac: cols[1].to_string(),
+                    ip: cols[2].to_string(),
+                    hostname: if cols[3] == "*" {
+                        String::new()
+                    } else {
+                        cols[3].to_string()
+                    },
+                    client_id: cols.get(4).copied().unwrap_or("").to_string(),
+                })
+            })
+            .collect()
     }
 
     pub fn search_domains(&self) -> Vec<String> {

@@ -12,6 +12,7 @@ mod offload;
 pub(crate) mod offload_ops;
 mod router;
 mod router_pbr;
+mod router_phase2;
 mod routes;
 mod wireguard;
 mod workload_actions;
@@ -32,6 +33,7 @@ use self::offload::*;
 use self::offload_ops::*;
 use self::router::*;
 use self::router_pbr::*;
+use self::router_phase2::*;
 use self::routes::*;
 use self::wireguard::*;
 use self::workload_actions::*;
@@ -203,6 +205,18 @@ pub fn build_http_router(svc: ControlService) -> Router {
             post(http_toggle_policy_route),
         )
         .route("/v1/router/policy-routes/{id}", delete(http_delete_policy_route))
+        .route("/v1/router/dhcp/leases", get(http_list_dhcp_leases))
+        .route("/v1/router/dhcp/reservations", post(http_create_dhcp_reservation))
+        .route(
+            "/v1/router/dhcp/reservations/{id}",
+            delete(http_delete_dhcp_reservation),
+        )
+        .route("/v1/router/qos", post(http_create_qos_rule))
+        .route("/v1/router/qos/{id}/toggle", post(http_toggle_qos_rule))
+        .route("/v1/router/qos/{id}", delete(http_delete_qos_rule))
+        .route("/v1/router/conntrack", get(http_list_conntrack))
+        .route("/v1/router/conntrack/drop", post(http_drop_conntrack))
+        .route("/v1/router/pcap", post(http_capture_pcap))
         .route("/v1/vpn/wireguard", get(http_get_wireguard))
         .route("/v1/vpn/wireguard/config", put(http_update_wireguard_config))
         .route("/v1/vpn/wireguard/peers", post(http_create_wireguard_peer))

@@ -9,7 +9,66 @@ export interface VlanBridgeConfig {
   cidr: string;
   zone: string;
   nat_masquerade: boolean;
+  dhcp_enabled?: boolean;
+  dhcp_range_start?: string;
+  dhcp_range_end?: string;
+  dhcp_lease_time?: string;
   enabled: boolean;
+}
+
+export interface DhcpReservation {
+  id: string;
+  mac: string;
+  ip: string;
+  hostname: string;
+  comment: string;
+}
+
+export interface ActiveDhcpLease {
+  expires_epoch: number;
+  mac: string;
+  ip: string;
+  hostname: string;
+  client_id: string;
+}
+
+export interface QosRuleView {
+  id: string;
+  interface: string;
+  bandwidth_mbps: number;
+  diffserv: string;
+  nat_aware: boolean;
+  wash: boolean;
+  ack_filter: boolean;
+  comment: string;
+  enabled: boolean;
+  active: boolean;
+  sent_bytes: number;
+  sent_packets: number;
+  dropped: number;
+  ecn_marked: number;
+}
+
+export interface ConntrackFlow {
+  protocol: string;
+  state: string;
+  ttl_secs: number;
+  src_ip: string;
+  src_port?: number | null;
+  dst_ip: string;
+  dst_port?: number | null;
+  reply_src: string;
+  reply_dst: string;
+  nat_active: boolean;
+  packets: number;
+  bytes: number;
+}
+
+export interface ConntrackSnapshot {
+  total_flows: number;
+  conntrack_cli_installed: boolean;
+  tcpdump_installed: boolean;
+  flows: ConntrackFlow[];
 }
 
 export interface NetworkZone {
@@ -75,6 +134,8 @@ export interface RouterSnapshot {
   static_routes: StaticRouteEntry[];
   vpn_gateways: VpnGatewayView[];
   policy_routes: PolicyRouteRule[];
+  dhcp_reservations: DhcpReservation[];
+  qos_rules: QosRuleView[];
   detected_wan_iface?: string | null;
   kernel_routes: string[];
   kernel_rules: string[];
@@ -140,6 +201,10 @@ export const routerApi = {
     cidr: string;
     zone: string;
     nat_masquerade: boolean;
+    dhcp_enabled?: boolean;
+    dhcp_range_start?: string;
+    dhcp_range_end?: string;
+    dhcp_lease_time?: string;
     enabled?: boolean;
   }) =>
     routerFetch<RouterSnapshot>("/v1/router/vlans", {
@@ -157,6 +222,10 @@ export const routerApi = {
       cidr: string;
       zone: string;
       nat_masquerade: boolean;
+      dhcp_enabled?: boolean;
+      dhcp_range_start?: string;
+      dhcp_range_end?: string;
+      dhcp_lease_time?: string;
       enabled: boolean;
     }
   ) =>
@@ -257,7 +326,86 @@ export const routerApi = {
   deletePolicyRoute: (id: string) =>
     routerFetch<RouterSnapshot>(`/v1/router/policy-routes/${encodeURIComponent(id)}`, {
       method: "DELETE"
-    })
+    }),
+  listDhcpLeases: () =>
+    routerFetch<{ leases: ActiveDhcpLease[] }>("/v1/router/dhcp/leases"),
+  createDhcpReservation: (payload: {
+    mac: string;
+    ip: string;
+    hostname?: string;
+    comment?: string;
+  }) =>
+    routerFetch<RouterSnapshot>("/v1/router/dhcp/reservations", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  deleteDhcpReservation: (id: string) =>
+    routerFetch<RouterSnapshot>(`/v1/router/dhcp/reservations/${encodeURIComponent(id)}`, {
+      method: "DELETE"
+    }),
+  createQos: (payload: {
+    interface: string;
+    bandwidth_mbps: number;
+    diffserv: string;
+    nat_aware: boolean;
+    wash: boolean;
+    ack_filter: boolean;
+    comment?: string;
+  }) =>
+    routerFetch<RouterSnapshot>("/v1/router/qos", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  toggleQos: (id: string) =>
+    routerFetch<RouterSnapshot>(`/v1/router/qos/${encodeURIComponent(id)}/toggle`, {
+      method: "POST"
+    }),
+  deleteQos: (id: string) =>
+    routerFetch<RouterSnapshot>(`/v1/router/qos/${encodeURIComponent(id)}`, {
+      method: "DELETE"
+    }),
+  listConntrack: (q = "", limit = 200) =>
+    routerFetch<ConntrackSnapshot>(
+      `/v1/router/conntrack?q=${encodeURIComponent(q)}&limit=${limit}`
+    ),
+  dropConntrack: (payload: {
+    protocol: string;
+    src_ip: string;
+    dst_ip: string;
+    src_port?: number | null;
+    dst_port?: number | null;
+  }) =>
+    routerFetch<{ dropped: boolean }>("/v1/router/conntrack/drop", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  capturePcap: async (payload: {
+    interface: string;
+    filter: string;
+    duration_secs: number;
+    max_packets: number;
+  }): Promise<{ blob: Blob; filename: string }> => {
+    const res = await fetch("/v1/router/pcap", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const text = await res.text();
+      let msg = `HTTP ${res.status}`;
+      try {
+        msg = JSON.parse(text)?.error || msg;
+      } catch {
+        if (text) msg = text;
+      }
+      throw new Error(msg);
+    }
+    const disp = res.headers.get("content-disposition") || "";
+    const match = disp.match(/filename="([^"]+)"/);
+    const filename = match?.[1] || `klyro-${payload.interface}.pcap`;
+    return { blob: await res.blob(), filename };
+  }
 };
 
 export const routerSnap = signal<RouterSnapshot | null>(null);

@@ -133,11 +133,9 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
     let console = system::ConsoleManager::new();
     let workloads = WorkloadSupervisor::new(&cfg.data_dir, console.clone());
     workloads.sync_vlan_bridges(&net_router.config().vlans);
-    if net_router.has_active_config() {
-        let boot_router = net_router.clone();
-        tokio::spawn(async move {
-            boot_router.reconcile_on_boot().await;
-        });
+    {
+        let (extra_subnets, static_leases) = net_router.build_dnsmasq_dhcp();
+        dnsmasq.set_router_dhcp(extra_subnets, static_leases);
     }
     let auth = AuthState::new(&session_subkey, OidcConfig::from_env(), !cfg.insecure);
 
@@ -166,6 +164,13 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
     };
     svc.sync_live_engines(&svc.raft.state())
         .map_err(anyhow::Error::msg)?;
+    if svc.net_router.has_active_config() {
+        let boot_svc = svc.clone();
+        tokio::spawn(async move {
+            boot_svc.net_router.reconcile_on_boot().await;
+            let _ = boot_svc.sync_dnsmasq().await;
+        });
+    }
 
     Ok((svc, pki))
 }

@@ -304,6 +304,10 @@ Endpoint = 198.51.100.42:51820
             cidr: "10.42.20.1/24".into(),
             zone: "dmz".into(),
             nat_masquerade: true,
+            dhcp_enabled: false,
+            dhcp_range_start: String::new(),
+            dhcp_range_end: String::new(),
+            dhcp_lease_time: "12h".into(),
             enabled: true,
         });
         cfg.zone_policies.push(ZonePolicyRule {

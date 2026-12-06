@@ -23,6 +23,14 @@ pub(crate) struct UpsertVlanBody {
     pub zone: String,
     #[serde(default = "default_true")]
     pub nat_masquerade: bool,
+    #[serde(default)]
+    pub dhcp_enabled: bool,
+    #[serde(default)]
+    pub dhcp_range_start: String,
+    #[serde(default)]
+    pub dhcp_range_end: String,
+    #[serde(default = "default_lease")]
+    pub dhcp_lease_time: String,
     #[serde(default = "default_true")]
     pub enabled: bool,
 }
@@ -33,6 +41,14 @@ pub(crate) struct UpdateVlanBody {
     pub cidr: String,
     pub zone: String,
     pub nat_masquerade: bool,
+    #[serde(default)]
+    pub dhcp_enabled: bool,
+    #[serde(default)]
+    pub dhcp_range_start: String,
+    #[serde(default)]
+    pub dhcp_range_end: String,
+    #[serde(default = "default_lease")]
+    pub dhcp_lease_time: String,
     pub enabled: bool,
 }
 
@@ -77,6 +93,9 @@ fn default_true() -> bool {
 }
 fn default_any() -> String {
     "any".into()
+}
+fn default_lease() -> String {
+    "12h".into()
 }
 
 fn validate_port_spec(raw: &str) -> Result<String, String> {
@@ -187,6 +206,14 @@ pub(crate) async fn http_create_router_vlan(
                 cidr,
                 zone: body.zone,
                 nat_masquerade: body.nat_masquerade,
+                dhcp_enabled: body.dhcp_enabled,
+                dhcp_range_start: body.dhcp_range_start.trim().to_string(),
+                dhcp_range_end: body.dhcp_range_end.trim().to_string(),
+                dhcp_lease_time: if body.dhcp_lease_time.trim().is_empty() {
+                    "12h".into()
+                } else {
+                    body.dhcp_lease_time.trim().to_string()
+                },
                 enabled: body.enabled,
             });
             Ok(())
@@ -195,6 +222,7 @@ pub(crate) async fn http_create_router_vlan(
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     svc.workloads
         .sync_vlan_bridges(&svc.net_router.config().vlans);
+    let _ = svc.sync_dnsmasq().await;
     Ok(Json(serde_json::to_value(snap).unwrap_or_default()))
 }
 
@@ -223,6 +251,14 @@ pub(crate) async fn http_update_router_vlan(
             v.cidr = cidr;
             v.zone = body.zone;
             v.nat_masquerade = body.nat_masquerade;
+            v.dhcp_enabled = body.dhcp_enabled;
+            v.dhcp_range_start = body.dhcp_range_start.trim().to_string();
+            v.dhcp_range_end = body.dhcp_range_end.trim().to_string();
+            v.dhcp_lease_time = if body.dhcp_lease_time.trim().is_empty() {
+                "12h".into()
+            } else {
+                body.dhcp_lease_time.trim().to_string()
+            };
             v.enabled = body.enabled;
             Ok(())
         })
@@ -230,6 +266,7 @@ pub(crate) async fn http_update_router_vlan(
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     svc.workloads
         .sync_vlan_bridges(&svc.net_router.config().vlans);
+    let _ = svc.sync_dnsmasq().await;
     Ok(Json(serde_json::to_value(snap).unwrap_or_default()))
 }
 
@@ -262,6 +299,7 @@ pub(crate) async fn http_delete_router_vlan(
     }
     svc.workloads
         .sync_vlan_bridges(&svc.net_router.config().vlans);
+    let _ = svc.sync_dnsmasq().await;
     Ok(Json(serde_json::to_value(snap).unwrap_or_default()))
 }
 

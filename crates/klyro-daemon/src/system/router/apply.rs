@@ -56,6 +56,7 @@ pub async fn reconcile_router(cfg: &RouterConfig) -> Result<(), String> {
     reconcile_vpn_gateways(cfg).await?;
     reconcile_static_routes(cfg).await?;
     reconcile_policy_routes(cfg).await?;
+    super::qos::reconcile_qos(cfg).await?;
 
     let nft_script = render_router_nft(cfg);
     let has_nft_rules =

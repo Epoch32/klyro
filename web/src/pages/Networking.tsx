@@ -8,6 +8,7 @@ import { createUrlTab } from "../utils/urlTab";
 import { FirewallTab } from "./networking/FirewallTab";
 import { InterfacesTab } from "./networking/InterfacesTab";
 import { PublishedRoutesTab } from "./networking/PublishedRoutesTab";
+import { QosDiagnosticsTab } from "./networking/QosDiagnosticsTab";
 import { RoutingPbrTab } from "./networking/RoutingPbrTab";
 import { SdnTab } from "./networking/SdnTab";
 import { SplitDnsTab } from "./networking/SplitDnsTab";
@@ -21,6 +22,7 @@ export function NetworkingPage() {
     "vlans",
     "zones",
     "routing",
+    "qos",
     "routes",
     "vpn",
     "firewall",
@@ -196,6 +198,11 @@ export function NetworkingPage() {
             value: "routing",
             label: "Routing & VPN Exits",
             content: () => <RoutingPbrTab />
+          },
+          {
+            value: "qos",
+            label: "QoS & Diagnostics",
+            content: () => <QosDiagnosticsTab />
           },
           {
             value: "routes",

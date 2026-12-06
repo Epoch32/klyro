@@ -16,6 +16,11 @@ impl DnsmasqManager {
         out.push_str("interface=wg0\n");
         out.push_str("no-dhcp-interface=wg0\n");
         out.push_str(&format!("listen-address={}\n", self.gateway));
+        let extras = self.extra_subnets();
+        for sub in &extras {
+            out.push_str(&format!("interface={}\n", sub.bridge));
+            out.push_str(&format!("listen-address={}\n", sub.gateway));
+        }
         out.push_str("bind-interfaces\n");
         out.push_str("except-interface=lo\n");
         out.push_str("no-hosts\n");
@@ -37,6 +42,7 @@ impl DnsmasqManager {
             }
         }
 
+        let any_dhcp = s.enable_dhcp || !extras.is_empty();
         if s.enable_dhcp
             && let Some((range_start, range_end, netmask)) =
                 compute_dhcp_range(self.gateway, self.prefix_len)
@@ -47,6 +53,37 @@ impl DnsmasqManager {
             out.push_str(&format!(
                 "dhcp-option=option:domain-search,{domain},vm.{domain},lxc.{domain},oci.{domain}\n"
             ));
+        }
+        for sub in &extras {
+            let Some((def_start, def_end, netmask)) =
+                compute_dhcp_range(sub.gateway, sub.prefix_len)
+            else {
+                continue;
+            };
+            let start = sub.range_start.unwrap_or(def_start);
+            let end = sub.range_end.unwrap_or(def_end);
+            let lease = if sub.lease_time.trim().is_empty() {
+                "12h"
+            } else {
+                sub.lease_time.trim()
+            };
+            let tag = sanitize_host_label(&sub.bridge);
+            out.push_str(&format!(
+                "dhcp-range=set:{tag},{start},{end},{netmask},{lease}\n"
+            ));
+            out.push_str(&format!(
+                "dhcp-option=tag:{tag},option:router,{}\n",
+                sub.gateway
+            ));
+            out.push_str(&format!(
+                "dhcp-option=tag:{tag},option:dns-server,{}\n",
+                sub.gateway
+            ));
+            out.push_str(&format!(
+                "dhcp-option=tag:{tag},option:domain-search,{domain},vm.{domain},lxc.{domain},oci.{domain}\n"
+            ));
+        }
+        if any_dhcp {
             out.push_str(&format!("dhcp-hostsfile={}\n", self.dhcp_hosts_path().display()));
             out.push_str(&format!(
                 "dhcp-leasefile={}\n",
@@ -107,10 +144,17 @@ impl DnsmasqManager {
             }
         }
 
+        for lease in self.static_leases() {
+            let short = sanitize_host_label(&lease.hostname);
+            if !short.is_empty() {
+                out.push_str(&format!("{} {short} {short}.{domain}\n", lease.ip));
+            }
+        }
+
         out
     }
 
-    /// Renders `<run_dir>/dhcp-hosts` for deterministic MAC -> static IPAM IP reservations.
+    /// Renders `<run_dir>/dhcp-hosts` for deterministic MAC -> static IPAM & router reservations.
     pub fn render_dhcp_hosts(&self, workloads: &[WorkloadDnsHost]) -> String {
         let mut out = String::new();
         out.push_str("# Managed by Klyro SDN — static MAC to IPAM IP reservations\n");
@@ -122,6 +166,14 @@ impl DnsmasqManager {
                 } else {
                     out.push_str(&format!("{mac},{}\n", w.ip));
                 }
+            }
+        }
+        for lease in self.static_leases() {
+            let short = sanitize_host_label(&lease.hostname);
+            if !short.is_empty() {
+                out.push_str(&format!("{},{},{short}\n", lease.mac, lease.ip));
+            } else {
+                out.push_str(&format!("{},{}\n", lease.mac, lease.ip));
             }
         }
         out
