@@ -84,6 +84,8 @@ export interface CloudInitConfig {
 export interface WorkloadInspect {
   workload: WorkloadItem;
   config_preview: string;
+  image?: string | null;
+  network?: string | null;
   start_on_boot?: boolean;
   mounts?: WorkloadMount[];
   env?: Record<string, string>;

@@ -7,7 +7,7 @@ import {
   type WorkloadInspect,
   type WorkloadMount
 } from "../../api";
-import { canOperate, fmtMem, offloads, refreshCore } from "../../store";
+import { canOperate, fmtMem, networks, offloads, refreshCore, storage } from "../../store";
 
 function formatMemoryInput(bytes: number): string {
   const gib = bytes / (1024 * 1024 * 1024);
@@ -27,6 +27,8 @@ export function WorkloadEditTab({
 }) {
   const vcpus = signal("2");
   const memory = signal("2GiB");
+  const image = signal("");
+  const network = signal("sdn.default");
   const dnsName = signal("");
   const startOnBoot = signal(false);
   const restartPolicy = signal("unless_stopped");
@@ -49,11 +51,35 @@ export function WorkloadEditTab({
   const isVm = computed(() => inspected()?.workload.kind.startsWith("vm") ?? false);
   const isOci = computed(() => inspected()?.workload.kind === "oci");
 
+  const vmImageChoices = computed<string[]>(() => {
+    const out = new Set<string>();
+    const cur = image().trim();
+    if (cur) out.add(cur);
+    for (const img of storage().local_images) {
+      if (img.kind === "vm-image" || img.kind === "iso") out.add(img.name);
+    }
+    for (const cat of storage().catalog) {
+      if (cat.kind === "vm") out.add(cat.id);
+    }
+    return Array.from(out);
+  });
+
+  const networkChoices = computed<string[]>(() => {
+    const out = new Set<string>();
+    const cur = network().trim();
+    if (cur) out.add(cur);
+    for (const n of networks().networks) out.add(n.name);
+    if (out.size === 0) out.add("sdn.default");
+    return Array.from(out);
+  });
+
   effect(() => {
     const det = inspected();
     if (!det || hydrated()) return;
     vcpus.set(String(det.workload.vcpus || 2));
     memory.set(formatMemoryInput(det.workload.memory_bytes || 2 * 1024 ** 3));
+    image.set(det.image || "");
+    network.set(det.network || "sdn.default");
     dnsName.set(det.workload.dns_name || "");
     startOnBoot.set(Boolean(det.start_on_boot));
     restartPolicy.set(det.restart || "unless_stopped");
@@ -118,6 +144,8 @@ export function WorkloadEditTab({
       const res = await api.updateWorkload(workloadId, {
         vcpus: Math.max(1, Number(vcpus()) || 1),
         memory: memory().trim() || "2GiB",
+        image: image().trim() || undefined,
+        network: network().trim() || undefined,
         start_on_boot: startOnBoot(),
         dns_name: dnsName().trim(),
         restart: isOci() ? restartPolicy() : undefined,
@@ -178,6 +206,51 @@ export function WorkloadEditTab({
               value={dnsName}
               onInput={(e: Event) => dnsName.set((e.target as HTMLInputElement).value)}
             />
+          </div>
+        </div>
+
+        <div class="field-row">
+          <Show when={isVm}>
+            {() => (
+              <div class="field">
+                <label class="field-label">Base Image / ISO</label>
+                <select
+                  class="input mono"
+                  value={image}
+                  onChange={(e: Event) => image.set((e.target as HTMLSelectElement).value)}
+                >
+                  <For<string>
+                    each={vmImageChoices}
+                    by={(img) => `${img}:${image() === img}`}
+                  >
+                    {(img) => (
+                      <option value={img} selected={img === image()}>
+                        {img}
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </div>
+            )}
+          </Show>
+          <div class="field">
+            <label class="field-label">SDN / VLAN Network</label>
+            <select
+              class="input mono"
+              value={network}
+              onChange={(e: Event) => network.set((e.target as HTMLSelectElement).value)}
+            >
+              <For<string>
+                each={networkChoices}
+                by={(n) => `${n}:${network() === n}`}
+              >
+                {(n) => (
+                  <option value={n} selected={n === network()}>
+                    {n}
+                  </option>
+                )}
+              </For>
+            </select>
           </div>
         </div>
 

@@ -33,6 +33,10 @@ pub(crate) struct HttpWorkload {
 pub(crate) struct HttpInspectWorkload {
     workload: HttpWorkload,
     config_preview: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    network: Option<String>,
     start_on_boot: bool,
     mounts: Vec<HttpWorkloadMount>,
     env: BTreeMap<String, String>,
@@ -401,9 +405,17 @@ pub(crate) async fn http_inspect_workload(
             .map(|m| m.len()),
         _ => None,
     };
+    let (image, network) = match &wk {
+        Workload::Vm(v) => (Some(v.image.clone()), Some(v.network.as_str().to_string())),
+        Workload::Lxc(v) => (Some(v.template.clone()), Some(v.network.as_str().to_string())),
+        Workload::Oci(v) => (Some(v.image.clone()), Some(v.network.as_str().to_string())),
+        Workload::Kubernetes(v) => (None, Some(v.network.as_str().to_string())),
+    };
     Ok(Json(HttpInspectWorkload {
         workload: to_http_workload(summary),
         config_preview,
+        image,
+        network,
         start_on_boot,
         mounts,
         env,

@@ -8,7 +8,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use klyro_auth::Role;
 use klyro_core::manifest::{MountMode, MountSpec, RestartPolicy, Workload};
-use klyro_core::types::{ByteSize, Hostname, MountMap, MountPath};
+use klyro_core::types::{ByteSize, Hostname, MountMap, MountPath, NetworkRef};
 use klyro_raft::StateCommand;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -30,6 +30,8 @@ fn default_rw() -> String {
 pub(crate) struct UpdateWorkloadBody {
     vcpus: Option<u32>,
     memory: Option<String>,
+    image: Option<String>,
+    network: Option<String>,
     start_on_boot: Option<bool>,
     dns_name: Option<String>,
     restart: Option<String>,
@@ -120,6 +122,13 @@ pub(crate) async fn http_update_workload(
         )),
         None => None,
     };
+    let parsed_network = match body.network.as_deref() {
+        Some(n) if !n.trim().is_empty() => Some(
+            NetworkRef::parse(n.trim())
+                .map_err(|e| api_err(StatusCode::BAD_REQUEST, format!("invalid network: {e}")))?,
+        ),
+        _ => None,
+    };
     let parsed_mounts = match body.mounts {
         Some(list) => Some(
             parse_mounts(list).map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?,
@@ -134,6 +143,12 @@ pub(crate) async fn http_update_workload(
             }
             if let Some(m) = parsed_mem {
                 vm.resources.memory = m;
+            }
+            if let Some(img) = body.image.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                vm.image = img.to_string();
+            }
+            if let Some(net) = parsed_network {
+                vm.network = net;
             }
             if let Some(b) = body.start_on_boot {
                 vm.start_on_boot = b;
@@ -152,6 +167,12 @@ pub(crate) async fn http_update_workload(
             if let Some(m) = parsed_mem {
                 lxc.resources.memory = m;
             }
+            if let Some(tpl) = body.image.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                lxc.template = tpl.to_string();
+            }
+            if let Some(net) = parsed_network {
+                lxc.network = net;
+            }
             if let Some(b) = body.start_on_boot {
                 lxc.start_on_boot = b;
             }
@@ -168,6 +189,12 @@ pub(crate) async fn http_update_workload(
             }
             if let Some(m) = parsed_mem {
                 oci.resources.memory = m;
+            }
+            if let Some(img) = body.image.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                oci.image = img.to_string();
+            }
+            if let Some(net) = parsed_network {
+                oci.network = net;
             }
             if let Some(b) = body.start_on_boot {
                 oci.start_on_boot = b;

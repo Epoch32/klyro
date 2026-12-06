@@ -1,4 +1,4 @@
-import { computed, For, Show, signal, type WritableSignal } from "@epoch32/visage";
+import { computed, effect, For, Show, signal, type WritableSignal } from "@epoch32/visage";
 import { useNavigate } from "@epoch32/visage/router";
 import { toast } from "@epoch32/visage/ui";
 import { Modal } from "../../components/Modal";
@@ -24,8 +24,8 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
   const newKind = signal<"vm" | "lxc" | "oci">("vm");
   const newId = signal("");
   const newVmm = signal("cloud_hypervisor");
-  const newImage = signal("debian-12-cloud");
-  const newTemplate = signal("debian-12");
+  const newImage = signal("");
+  const newTemplate = signal("");
   const newVcpus = signal("2");
   const newMemory = signal("2GiB");
   const newNetwork = signal("sdn.default");
@@ -61,6 +61,17 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
     return Array.from(out);
   });
 
+  // Keep selected image/template synchronized with rendered <option>s (preferring downloaded local images)
+  effect(() => {
+    const kind = newKind();
+    const list = imageSuggestions();
+    if (kind === "vm" && list.length > 0 && !list.includes(newImage())) {
+      newImage.set(list[0]);
+    } else if (kind === "lxc" && list.length > 0 && !list.includes(newTemplate())) {
+      newTemplate.set(list[0]);
+    }
+  });
+
   const chInstalled = computed(
     () => (host()?.services ?? []).find((s) => s.name === "cloud-hypervisor")?.state === "available"
   );
@@ -83,18 +94,25 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
     }
     submitting.set(true);
     try {
+      const kind = newKind();
+      const suggestions = imageSuggestions();
+      const resolvedImage =
+        kind === "vm"
+          ? newImage().trim() || suggestions[0] || "debian-12-cloud"
+          : newImage().trim() || "nginx:alpine";
+      const resolvedTemplate = newTemplate().trim() || suggestions[0] || "debian-12";
       const created = await api.createWorkload({
         id,
-        kind: newKind(),
+        kind,
         vmm: newVmm(),
-        image: newImage(),
-        template: newTemplate(),
+        image: resolvedImage,
+        template: resolvedTemplate,
         unprivileged: true,
         vcpus: Math.max(1, Number(newVcpus()) || 2),
         memory: newMemory().trim() || "2GiB",
         network: newNetwork().trim() || "sdn.default",
         dns_name: newDns().trim(),
-        cloud_init: newKind() === "vm" && createCi.enabled() ? buildCloudInitPayload(createCi) : undefined
+        cloud_init: kind === "vm" && createCi.enabled() ? buildCloudInitPayload(createCi) : undefined
       });
       props.open.set(false);
       newId.set("");
@@ -138,7 +156,7 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
                   class={() => (newKind() === "vm" ? "pill active" : "pill")}
                   onClick={() => {
                     newKind.set("vm");
-                    newImage.set("debian-12-cloud");
+                    newImage.set("");
                   }}
                 >
                   Virtual Machine
@@ -148,7 +166,7 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
                   class={() => (newKind() === "lxc" ? "pill active" : "pill")}
                   onClick={() => {
                     newKind.set("lxc");
-                    newTemplate.set("debian-12");
+                    newTemplate.set("");
                   }}
                 >
                   LXC Container
@@ -183,8 +201,12 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
                   value={newNetwork}
                   onChange={(e: Event) => newNetwork.set((e.target as HTMLSelectElement).value)}
                 >
-                  <For<string> each={networkNames} by={(n) => n}>
-                    {(n) => <option value={n}>{n}</option>}
+                  <For<string> each={networkNames} by={(n) => `${n}:${newNetwork() === n}`}>
+                    {(n) => (
+                      <option value={n} selected={n === newNetwork()}>
+                        {n}
+                      </option>
+                    )}
                   </For>
                 </select>
               </div>
@@ -224,8 +246,15 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
                         value={newImage}
                         onChange={(e: Event) => newImage.set((e.target as HTMLSelectElement).value)}
                       >
-                        <For<string> each={imageSuggestions} by={(img) => img}>
-                          {(img) => <option value={img}>{img}</option>}
+                        <For<string>
+                          each={imageSuggestions}
+                          by={(img) => `${img}:${newImage() === img}`}
+                        >
+                          {(img) => (
+                            <option value={img} selected={img === newImage()}>
+                              {img}
+                            </option>
+                          )}
                         </For>
                       </select>
                     </div>
