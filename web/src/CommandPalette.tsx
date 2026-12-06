@@ -117,6 +117,15 @@ export function CommandPalette() {
                   <CommandGroup heading="Quick Actions" class="v-cmd-group">
                     {() => (
                       <>
+                        <CommandItem
+                          class="v-cmd-item"
+                          value="Game Servers SteamCMD Satisfactory Space Engineers Rust Palworld Valheim"
+                          shortcut="G G"
+                          keywords={["games", "steam", "steamcmd", "satisfactory", "palworld", "valheim", "rust"]}
+                          onSelect={() => go("/games")}
+                        >
+                          Game Servers
+                        </CommandItem>
                         <Show when={canOperate}>
                           {() => (
                             <CommandItem

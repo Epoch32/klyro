@@ -1,0 +1,151 @@
+/* Steam-Inspired Game Server Catalog & Hero Styles */
+.game-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+}
+
+.game-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+  transition: border-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+}
+
+.game-card:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-2px);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
+}
+
+.game-card-art {
+  position: relative;
+  display: block;
+  aspect-ratio: 460 / 215;
+  background: linear-gradient(135deg, #13131b 0%, #09090d 100%);
+  overflow: hidden;
+}
+
+.game-card-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.28s ease;
+}
+
+.game-card:hover .game-card-art img {
+  transform: scale(1.03);
+}
+
+.game-card-art-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: radial-gradient(circle at 30% 25%, rgba(180, 167, 232, 0.18), transparent 65%),
+    linear-gradient(145deg, #14141d 0%, #08080b 100%);
+}
+
+.game-card-body {
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+}
+
+/* Detail Page Steam Library Hero */
+.game-hero {
+  position: relative;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-strong);
+  background: linear-gradient(135deg, #14141c 0%, #09090c 100%);
+  min-height: 220px;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+}
+
+.game-hero-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 30%;
+  opacity: 0.72;
+}
+
+.game-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    rgba(6, 6, 9, 0.96) 0%,
+    rgba(6, 6, 9, 0.74) 48%,
+    rgba(6, 6, 9, 0.25) 100%
+  );
+}
+
+.game-hero-content {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  padding: 24px 26px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.game-hero-logo {
+  max-height: 76px;
+  max-width: 320px;
+  width: auto;
+  object-fit: contain;
+  object-position: left bottom;
+  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.75));
+}
+
+/* Modal Preview Banner */
+.game-modal-banner {
+  position: relative;
+  margin: -24px -26px 4px;
+  height: 148px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+}
+
+.game-modal-banner img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.game-modal-banner-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    rgba(10, 10, 12, 0.96) 0%,
+    rgba(10, 10, 12, 0.35) 60%,
+    rgba(10, 10, 12, 0.15) 100%
+  );
+}
+
+.game-modal-banner-title {
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  bottom: 14px;
+  z-index: 1;
+}

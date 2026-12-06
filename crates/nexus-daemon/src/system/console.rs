@@ -450,6 +450,26 @@ impl ConsoleManager {
 }
 
 fn resolve_console_command(target: &str, workload_kind: Option<&str>) -> (String, Vec<String>, String) {
+    if let Some(gid) = target.strip_prefix("game:")
+        && binary_exists("ctr")
+    {
+        let cid = format!("game-{gid}");
+        return (
+            "ctr".into(),
+            vec![
+                "-n".into(),
+                "nexus".into(),
+                "tasks".into(),
+                "exec".into(),
+                "-t".into(),
+                "--exec-id".into(),
+                format!("web-{}", now_unix_ms()),
+                cid.clone(),
+                "/bin/sh".into(),
+            ],
+            format!("ctr -n nexus tasks exec -t {cid} /bin/sh"),
+        );
+    }
     if let Some(wid) = target.strip_prefix("workload:") {
         match workload_kind {
             Some("lxc") if binary_exists("lxc-attach") => {

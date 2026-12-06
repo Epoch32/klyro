@@ -5,6 +5,7 @@ import {
   Activity,
   Box,
   Cloud,
+  Gamepad2,
   HardDrive,
   Keyboard,
   LayoutDashboard,
@@ -23,6 +24,8 @@ import { ConfirmHost } from "./components/ConfirmDialog";
 import { ShortcutHelpDialog } from "./components/ShortcutHelp";
 import { TaskDrawer } from "./components/TaskDrawer";
 import { ConsolePage } from "./pages/Console";
+import { GamesPage } from "./pages/Games";
+import { GameDetailPage } from "./pages/games/GameDetailPage";
 import { NetworkingPage } from "./pages/Networking";
 import { NodeDetailPage, NodesPage } from "./pages/Nodes";
 import { OffloadPage } from "./pages/Offload";
@@ -94,6 +97,7 @@ function Shell() {
         o: "/",
         m: "/nodes",
         w: "/workloads",
+        g: "/games",
         n: "/networking",
         s: "/storage",
         l: "/offload",
@@ -176,6 +180,12 @@ function Shell() {
             <Show when={() => workloads().length > 0}>
               {() => <span class="nav-count">{() => workloads().length}</span>}
             </Show>
+          </Link>
+          <Link href="/games" class="nav-link" onClick={closeNav}>
+            <span class="nav-link-inner">
+              <Gamepad2 size={15} strokeWidth={1.85} />
+              <span>Game Servers</span>
+            </span>
           </Link>
           <Link href="/nodes" class="nav-link" onClick={closeNav}>
             <span class="nav-link-inner">
@@ -386,6 +396,8 @@ function Shell() {
                 <Route path="/nodes/:id" component={NodeDetailPage} />
                 <Route path="/workloads" component={WorkloadsPage} />
                 <Route path="/workloads/:id" component={WorkloadDetailPage} />
+                <Route path="/games" component={GamesPage} />
+                <Route path="/games/:id" component={GameDetailPage} />
                 <Route path="/networking" component={NetworkingPage} />
                 <Route path="/storage" component={StoragePage} />
                 <Route path="/offload" component={OffloadPage} />

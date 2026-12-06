@@ -3,6 +3,7 @@ pub(crate) mod backups;
 pub(crate) mod cloud_mounts;
 mod console;
 mod firewall;
+pub(crate) mod games;
 pub(crate) mod host;
 pub(crate) mod host_manage;
 pub(crate) mod images;

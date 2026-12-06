@@ -17,6 +17,7 @@ declare module "lucide-react" {
   export const ExternalLink: LucideIcon;
   export const FileCode2: LucideIcon;
   export const FileText: LucideIcon;
+  export const Gamepad2: LucideIcon;
   export const Globe: LucideIcon;
   export const HardDrive: LucideIcon;
   export const Keyboard: LucideIcon;
@@ -37,6 +38,7 @@ declare module "lucide-react" {
   export const Power: LucideIcon;
   export const RefreshCw: LucideIcon;
   export const RotateCw: LucideIcon;
+  export const Save: LucideIcon;
   export const Search: LucideIcon;
   export const Server: LucideIcon;
   export const Settings: LucideIcon;
@@ -47,6 +49,7 @@ declare module "lucide-react" {
   export const Terminal: LucideIcon;
   export const Trash2: LucideIcon;
   export const Upload: LucideIcon;
+  export const Users: LucideIcon;
   export const Wifi: LucideIcon;
   export const X: LucideIcon;
   export const XCircle: LucideIcon;

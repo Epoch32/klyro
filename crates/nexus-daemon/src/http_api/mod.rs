@@ -4,6 +4,7 @@ mod cloud_mounts;
 mod cluster;
 mod console;
 mod firewall;
+mod games;
 mod host;
 mod host_manage;
 mod networking;
@@ -21,6 +22,7 @@ use self::cloud_mounts::*;
 use self::cluster::*;
 use self::console::*;
 use self::firewall::*;
+use self::games::*;
 use self::host::*;
 use self::host_manage::*;
 use self::networking::*;
@@ -240,6 +242,22 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/cluster/nodes", get(http_cluster_nodes))
         .route("/v1/cluster/join", post(http_join_cluster))
         .route("/v1/cluster/join-token", post(http_join_token))
+        .route("/v1/games/catalog", get(http_games_catalog))
+        .route("/v1/games/steam/lookup", get(http_games_steam_lookup))
+        .route("/v1/games", get(http_list_game_servers).post(http_create_game_server))
+        .route(
+            "/v1/games/{id}",
+            get(http_get_game_server)
+                .put(http_update_game_server)
+                .delete(http_delete_game_server),
+        )
+        .route("/v1/games/{id}/action", post(http_game_server_action))
+        .route("/v1/games/{id}/satisfactory/claim", post(http_satisfactory_claim))
+        .route("/v1/games/{id}/logs", get(http_game_server_logs))
+        .route(
+            "/v1/games/{id}/files",
+            get(http_read_game_file).put(http_write_game_file),
+        )
         .route("/v1/workloads", get(http_list_workloads).post(http_create_workload))
         .route("/v1/workloads/import-compose", post(http_import_compose))
         .route("/v1/workloads/{id}", put(http_update_workload).delete(http_delete_workload))
