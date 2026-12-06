@@ -48,6 +48,48 @@ pub fn render_env_file(rec: &GameServerRecord) -> String {
     out
 }
 
+pub fn render_custom_launch_script(rec: &GameServerRecord) -> String {
+    let branch_flag = if rec.steam_branch.trim().is_empty() {
+        String::new()
+    } else {
+        format!(" -beta {}", rec.steam_branch.trim())
+    };
+    let launch = if rec.startup_cmd.trim().is_empty() {
+        "echo '[nexus] SteamCMD install complete — set a Startup Command in Overview & Settings to launch the server.' && sleep infinity".to_string()
+    } else {
+        rec.startup_cmd.trim().to_string()
+    };
+    let escaped_launch = launch.replace('\'', "'\\''");
+    format!(
+        "#!/bin/sh\n\
+set -e\n\
+if [ \"$(id -u)\" = \"0\" ] && id steam >/dev/null 2>&1; then\n\
+  mkdir -p /server/steamapps /home/steam/Steam\n\
+  STEAM_UID=$(id -u steam)\n\
+  if [ \"$(stat -c %u /server 2>/dev/null || echo 0)\" != \"$STEAM_UID\" ]; then\n\
+    chown -R steam:steam /server 2>/dev/null || true\n\
+  fi\n\
+  chown -R steam:steam /home/steam/Steam /home/steam/steamcmd 2>/dev/null || true\n\
+  exec su -s /bin/sh steam /nexus-launch.sh\n\
+fi\n\
+if [ \"$(id -un 2>/dev/null)\" = \"steam\" ]; then\n\
+  export HOME=/home/steam\n\
+elif [ ! -w \"${{HOME:-/}}\" ]; then\n\
+  export HOME=/server/.steam-home\n\
+fi\n\
+mkdir -p /server/steamapps \"$HOME\"\n\
+echo \"[nexus] SteamCMD AppID {appid} (user=$(id -un 2>/dev/null || echo unknown), HOME=$HOME, free=$(df -h /server | awk 'NR==2 {{print $4}}'))\"\n\
+if [ -n \"$STEAM_USER\" ]; then\n\
+  /home/steam/steamcmd/steamcmd.sh +force_install_dir /server +login \"$STEAM_USER\" \"$STEAM_PASS\" +app_update {appid}{branch_flag} validate +quit\n\
+else\n\
+  /home/steam/steamcmd/steamcmd.sh +force_install_dir /server +login anonymous +app_update {appid}{branch_flag} validate +quit\n\
+fi\n\
+cd /server\n\
+exec /bin/sh -c '{escaped_launch}'\n",
+        appid = rec.server_appid,
+    )
+}
+
 pub fn render_systemd_unit(
     data_dir: &Path,
     rec: &GameServerRecord,
@@ -89,28 +131,26 @@ pub fn render_systemd_unit(
             m.container_path
         ));
     }
+    if rec.preset_id == "custom" {
+        let steam_home = sdir.join("steam-home");
+        let launch_script = sdir.join("nexus-launch.sh");
+        run_args.push("--mount".into());
+        run_args.push(format!(
+            "type=bind,src={},dst=/home/steam/Steam,options=rbind:rw",
+            steam_home.display()
+        ));
+        run_args.push("--mount".into());
+        run_args.push(format!(
+            "type=bind,src={},dst=/nexus-launch.sh,options=rbind:ro",
+            launch_script.display()
+        ));
+    }
     run_args.push(rec.oci_image.clone());
     run_args.push(cid.clone());
 
     if rec.preset_id == "custom" {
-        let branch_flag = if rec.steam_branch.trim().is_empty() {
-            String::new()
-        } else {
-            format!(" -beta {}", rec.steam_branch.trim())
-        };
-        let launch = if rec.startup_cmd.trim().is_empty() {
-            "echo 'SteamCMD update finished — configure a Startup Command in Settings to launch the server.' && sleep infinity".to_string()
-        } else {
-            rec.startup_cmd.trim().to_string()
-        };
-        let script = format!(
-            "mkdir -p /server && /home/steam/steamcmd/steamcmd.sh +force_install_dir /server +login anonymous +app_update {}{branch_flag} validate +quit && cd /server && exec /bin/sh -c '{}'",
-            rec.server_appid,
-            launch.replace('\'', "'\\''")
-        );
         run_args.push("/bin/sh".into());
-        run_args.push("-c".into());
-        run_args.push(format!("\"{}\"", script.replace('"', "\\\"")));
+        run_args.push("/nexus-launch.sh".into());
     }
 
     let exec_start = run_args.join(" ");
@@ -118,19 +158,18 @@ pub fn render_systemd_unit(
         "[Unit]\n\
 Description=Nexus Game Server: {} ({})\n\
 After=network-online.target containerd.service\n\
-Wants=network-online.target containerd.service\n\n\
+Wants=network-online.target containerd.service\n\
+StartLimitIntervalSec=120\n\
+StartLimitBurst=3\n\n\
 [Service]\n\
 Type=simple\n\
-ExecStartPre=-{ctr} -n nexus tasks kill -s SIGKILL {cid}\n\
-ExecStartPre=-{ctr} -n nexus tasks rm -f {cid}\n\
-ExecStartPre=-{ctr} -n nexus containers rm {cid}\n\
+ExecStartPre=/bin/sh -c '{ctr} -n nexus tasks kill -s SIGKILL {cid} >/dev/null 2>&1 || true; {ctr} -n nexus tasks rm -f {cid} >/dev/null 2>&1 || true; {ctr} -n nexus containers rm {cid} >/dev/null 2>&1 || true'\n\
 ExecStart={exec_start}\n\
-ExecStop=-{ctr} -n nexus tasks kill -s SIGTERM {cid}\n\
-ExecStopPost=-{ctr} -n nexus tasks rm -f {cid}\n\
-ExecStopPost=-{ctr} -n nexus containers rm {cid}\n\
+ExecStop=/bin/sh -c '{ctr} -n nexus tasks kill -s SIGTERM {cid} >/dev/null 2>&1 || true'\n\
+ExecStopPost=/bin/sh -c '{ctr} -n nexus tasks rm -f {cid} >/dev/null 2>&1 || true; {ctr} -n nexus containers rm {cid} >/dev/null 2>&1 || true'\n\
 TimeoutStopSec=35\n\
 Restart=on-failure\n\
-RestartSec=8s\n\
+RestartSec=10s\n\
 StandardOutput=append:{}\n\
 StandardError=append:{}\n\n\
 [Install]\n\
@@ -149,7 +188,31 @@ pub fn sync_server_files_and_unit(data_dir: &Path, rec: &GameServerRecord) -> Re
     fs::create_dir_all(&sdir).map_err(|e| format!("mkdir {}: {e}", sdir.display()))?;
     for m in &rec.mounts {
         let p = sdir.join(&m.host_subdir);
+        let existed = p.exists();
         fs::create_dir_all(&p).map_err(|e| format!("mkdir {}: {e}", p.display()))?;
+        #[cfg(unix)]
+        if !existed {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&p, fs::Permissions::from_mode(0o777));
+        }
+    }
+    if rec.preset_id == "custom" {
+        let steam_home = sdir.join("steam-home");
+        let existed = steam_home.exists();
+        fs::create_dir_all(&steam_home).map_err(|e| format!("mkdir steam-home: {e}"))?;
+        #[cfg(unix)]
+        if !existed {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&steam_home, fs::Permissions::from_mode(0o777));
+        }
+        let launch_path = sdir.join("nexus-launch.sh");
+        fs::write(&launch_path, render_custom_launch_script(rec))
+            .map_err(|e| format!("write nexus-launch.sh: {e}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&launch_path, fs::Permissions::from_mode(0o755));
+        }
     }
     let env_path = sdir.join("server.env");
     fs::write(&env_path, render_env_file(rec)).map_err(|e| format!("write server.env: {e}"))?;

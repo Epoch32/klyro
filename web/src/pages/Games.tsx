@@ -1,4 +1,4 @@
-import { For, Show, signal } from "@epoch32/visage";
+import { For, onCleanup, Show, signal } from "@epoch32/visage";
 import { Link, useNavigate } from "@epoch32/visage/router";
 import { toast } from "@epoch32/visage/ui";
 import {
@@ -16,6 +16,15 @@ import { gamesApi, type GamePreset, type GameServerView } from "../apiGames";
 import { CopyChip } from "../components/CopyChip";
 import { canOperate, host, installHostComponent, isAdmin, taskDrawerOpen } from "../store";
 import { CreateGameModal } from "./games/CreateGameModal";
+
+function fmtSteamBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  const gib = 1024 * 1024 * 1024;
+  const mib = 1024 * 1024;
+  if (bytes >= gib) return `${(bytes / gib).toFixed(2)} GiB`;
+  if (bytes >= mib) return `${(bytes / mib).toFixed(1)} MiB`;
+  return `${Math.round(bytes / 1024)} KiB`;
+}
 
 export function GamesPage() {
   const navigate = useNavigate();
@@ -63,6 +72,16 @@ export function GamesPage() {
   const hostAddr = () => window.location.hostname || host()?.hostname || "localhost";
 
   void refresh();
+
+  const poll = setInterval(() => {
+    if (servers().some((s) => s.steam_progress !== null)) {
+      void gamesApi
+        .list()
+        .then((list) => servers.set(list.servers))
+        .catch(() => {});
+    }
+  }, 3000);
+  onCleanup(() => clearInterval(poll));
 
   return (
     <>
@@ -143,7 +162,7 @@ export function GamesPage() {
               <For<GameServerView>
                 each={servers}
                 by={(s) =>
-                  `${s.id}:${s.state}:${s.name}:${s.a2s?.players ?? -1}:${s.primary_port ?? 0}`
+                  `${s.id}:${s.state}:${s.name}:${s.a2s?.players ?? -1}:${s.primary_port ?? 0}:${s.steam_progress ? `${s.steam_progress.phase}:${s.steam_progress.percent.toFixed(1)}:${s.steam_progress.bytes_done}` : ""}`
                 }
               >
                 {(s) => {
@@ -201,6 +220,27 @@ export function GamesPage() {
                             ) : null}
                           </div>
                         </div>
+
+                        {s.steam_progress ? (
+                          <div style="display: flex; flex-direction: column; gap: 5px">
+                            <div class="row" style="justify-content: space-between; font-size: 12px">
+                              <span style="font-weight: 700; color: var(--accent)">
+                                {`${s.steam_progress.phase} ${s.steam_progress.percent.toFixed(1)}%`}
+                              </span>
+                              <span class="mono panel-sub">
+                                {s.steam_progress.bytes_total > 0
+                                  ? `${fmtSteamBytes(s.steam_progress.bytes_done)} / ${fmtSteamBytes(s.steam_progress.bytes_total)}`
+                                  : ""}
+                              </span>
+                            </div>
+                            <div class="meter">
+                              <div
+                                class="meter-fill accent"
+                                style={`width: ${Math.max(1, Math.min(100, s.steam_progress.percent))}%`}
+                              />
+                            </div>
+                          </div>
+                        ) : null}
 
                         <div class="row" style="justify-content: space-between; gap: 8px; flex-wrap: wrap">
                           <CopyChip value={addr} />
@@ -360,6 +400,16 @@ export function GamesPage() {
         onClose={() => modalOpen.set(false)}
         onCreated={(id) => {
           void refresh();
+
+  const poll = setInterval(() => {
+    if (servers().some((s) => s.steam_progress !== null)) {
+      void gamesApi
+        .list()
+        .then((list) => servers.set(list.servers))
+        .catch(() => {});
+    }
+  }, 3000);
+  onCleanup(() => clearInterval(poll));
           navigate(`/games/${encodeURIComponent(id)}`);
         }}
       />

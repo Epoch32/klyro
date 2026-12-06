@@ -6,7 +6,8 @@ use crate::system::games::discover::{
     satisfactory_is_unclaimed,
 };
 use crate::system::games::files::{
-    list_editable_files, read_editable_file, tail_server_logs, write_editable_file,
+    list_editable_files, parse_steam_progress_from_log, read_editable_file, tail_server_logs,
+    write_editable_file,
 };
 use crate::system::games::presets::{
     builtin_presets, find_preset, lookup_steam_app, steam_artwork,
@@ -134,6 +135,11 @@ async fn build_view(data_dir: &std::path::Path, rec: GameServerRecord, probe_a2s
     };
     let artwork = steam_artwork(rec.game_appid);
     let ddir = server_dir(data_dir, &rec.id).display().to_string();
+    let steam_progress = if state == "running" || state == "starting" {
+        parse_steam_progress_from_log(data_dir, &rec.id)
+    } else {
+        None
+    };
     GameServerView {
         record: rec,
         state,
@@ -141,6 +147,7 @@ async fn build_view(data_dir: &std::path::Path, rec: GameServerRecord, probe_a2s
         data_dir: ddir,
         primary_port,
         a2s,
+        steam_progress,
     }
 }
 
@@ -490,8 +497,16 @@ pub(crate) async fn http_game_server_logs(
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
     svc.auth.authorize(&headers, Role::Viewer)?;
+    let state = probe_server_state(&id);
+    let steam_progress = if state == "running" || state == "starting" {
+        parse_steam_progress_from_log(&svc.data_dir, &id)
+    } else {
+        None
+    };
     Ok(Json(serde_json::json!({
+        "state": state,
         "logs": tail_server_logs(&svc.data_dir, &id, q.lines),
+        "steam_progress": steam_progress,
     })))
 }
 

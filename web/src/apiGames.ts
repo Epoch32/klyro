@@ -50,6 +50,13 @@ export interface A2sStatus {
   version: string;
 }
 
+export interface SteamProgress {
+  phase: string;
+  percent: number;
+  bytes_done: number;
+  bytes_total: number;
+}
+
 export interface GameServerView {
   id: string;
   name: string;
@@ -73,6 +80,7 @@ export interface GameServerView {
   data_dir: string;
   primary_port: number | null;
   a2s: A2sStatus | null;
+  steam_progress: SteamProgress | null;
 }
 
 export interface EditableFileEntry {
@@ -208,7 +216,9 @@ export const gamesApi = {
     ),
 
   logs: (id: string, lines = 160) =>
-    req<{ logs: string }>(`/v1/games/${encodeURIComponent(id)}/logs?lines=${lines}`),
+    req<{ state: string; logs: string; steam_progress: SteamProgress | null }>(
+      `/v1/games/${encodeURIComponent(id)}/logs?lines=${lines}`
+    ),
 
   readFile: (id: string, path: string) =>
     req<{ path: string; content: string }>(

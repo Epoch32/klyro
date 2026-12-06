@@ -16,7 +16,8 @@ import {
   type DiscoveredEnvVar,
   type EditableFileEntry,
   type GamePreset,
-  type GameServerView
+  type GameServerView,
+  type SteamProgress
 } from "../../apiGames";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { CopyChip } from "../../components/CopyChip";
@@ -25,6 +26,15 @@ import { canOperate, host, taskDrawerOpen } from "../../store";
 import { createUrlTab } from "../../utils/urlTab";
 import { GameFilesTab } from "./GameFilesTab";
 import { GameSettingsTab } from "./GameSettingsTab";
+
+function fmtSteamBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  const gib = 1024 * 1024 * 1024;
+  const mib = 1024 * 1024;
+  if (bytes >= gib) return `${(bytes / gib).toFixed(2)} GiB`;
+  if (bytes >= mib) return `${(bytes / mib).toFixed(1)} MiB`;
+  return `${Math.round(bytes / 1024)} KiB`;
+}
 
 export function GameDetailPage() {
   const params = useParams();
@@ -43,6 +53,7 @@ export function GameDetailPage() {
   const discoveredEnv = signal<DiscoveredEnvVar[]>([]);
   const detectedLaunchers = signal<string[]>([]);
   const satisUnclaimed = signal<boolean | null>(null);
+  const steamProgress = signal<SteamProgress | null>(null);
   const logs = signal("");
   const loading = signal(true);
   const busy = signal(false);
@@ -56,6 +67,7 @@ export function GameDetailPage() {
       discoveredEnv.set(res.discovered_env ?? []);
       detectedLaunchers.set(res.detected_launchers ?? []);
       satisUnclaimed.set(res.satisfactory_unclaimed ?? null);
+      steamProgress.set(res.server.steam_progress ?? null);
     } catch (err: any) {
       toast.error(err?.message || "Failed to load game server");
     } finally {
@@ -65,8 +77,14 @@ export function GameDetailPage() {
 
   async function refreshLogs() {
     try {
+      const wasDownloading = steamProgress() !== null;
       const res = await gamesApi.logs(id, 220);
       logs.set(res.logs || "");
+      steamProgress.set(res.steam_progress ?? null);
+      if (wasDownloading && !res.steam_progress) {
+        // Refresh full server details once SteamCMD finishes so files & detected launchers populate immediately
+        void refresh();
+      }
     } catch {
       /* ignore transient */
     }
@@ -111,7 +129,9 @@ export function GameDetailPage() {
   void refreshLogs();
 
   const poll = setInterval(() => {
-    if (activeTab() === "logs") void refreshLogs();
+    if (activeTab() === "logs" || steamProgress() !== null || server()?.state === "running") {
+      void refreshLogs();
+    }
   }, 3000);
   onCleanup(() => clearInterval(poll));
 
@@ -211,6 +231,34 @@ export function GameDetailPage() {
                     <CopyChip value={connectHost()} />
                     <span class="panel-sub mono">{() => `AppID ${s().server_appid}`}</span>
                   </div>
+                  <Show when={() => steamProgress() !== null}>
+                    {() => (
+                      <div style="display: flex; flex-direction: column; gap: 5px; max-width: 420px; width: 100%; padding-top: 4px">
+                        <div class="row" style="justify-content: space-between; font-size: 12.5px">
+                          <span style="font-weight: 700; color: var(--accent)">
+                            {() =>
+                              `${steamProgress()!.phase} ${steamProgress()!.percent.toFixed(1)}%`
+                            }
+                          </span>
+                          <span class="mono panel-sub">
+                            {() =>
+                              steamProgress()!.bytes_total > 0
+                                ? `${fmtSteamBytes(steamProgress()!.bytes_done)} / ${fmtSteamBytes(steamProgress()!.bytes_total)}`
+                                : ""
+                            }
+                          </span>
+                        </div>
+                        <div class="meter">
+                          <div
+                            class="meter-fill accent"
+                            style={() =>
+                              `width: ${Math.max(1, Math.min(100, steamProgress()!.percent))}%`
+                            }
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </Show>
                 </div>
 
                 <Show when={canOperate}>

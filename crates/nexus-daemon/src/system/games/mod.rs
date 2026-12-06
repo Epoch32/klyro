@@ -100,6 +100,14 @@ pub struct A2sStatus {
     pub version: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SteamProgress {
+    pub phase: String,
+    pub percent: f64,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct GameServerView {
     #[serde(flatten)]
@@ -109,6 +117,7 @@ pub struct GameServerView {
     pub data_dir: String,
     pub primary_port: Option<u16>,
     pub a2s: Option<A2sStatus>,
+    pub steam_progress: Option<SteamProgress>,
 }
 
 #[derive(Debug, Clone, Serialize)]
