@@ -102,6 +102,23 @@ if [ -d /etc/nexus ] && [ ! -d /etc/klyro ]; then
     fi
   done
 fi
+# Clean up legacy nexus.sources so apt update doesn't 404 on old URL
+rm -f /etc/apt/sources.list.d/nexus.sources
+# Ensure klyro.sources doesn't break apt update if GPG archive keyring isn't published yet
+if [ ! -f /usr/share/keyrings/klyro-archive-keyring.gpg ]; then
+  if command -v curl >/dev/null 2>&1; then
+    mkdir -p /usr/share/keyrings
+    curl -fsSL --connect-timeout 3 --max-time 5 \
+      https://epoch32.github.io/klyro/apt/klyro-archive-keyring.gpg \
+      -o /usr/share/keyrings/klyro-archive-keyring.gpg 2>/dev/null || rm -f /usr/share/keyrings/klyro-archive-keyring.gpg
+  fi
+fi
+if [ -f /etc/apt/sources.list.d/klyro.sources ]; then
+  sed -i '/^Enabled:/d' /etc/apt/sources.list.d/klyro.sources
+  if [ ! -s /usr/share/keyrings/klyro-archive-keyring.gpg ]; then
+    echo "Enabled: no" >> /etc/apt/sources.list.d/klyro.sources
+  fi
+fi
 if [ -d /run/systemd/system ]; then
   systemctl daemon-reload >/dev/null 2>&1 || true
   if [ "$1" = "configure" ]; then

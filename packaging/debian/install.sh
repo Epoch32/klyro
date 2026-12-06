@@ -65,6 +65,10 @@ if curl -fsSL "${BASE_URL}/SHA256SUMS.txt" -o "${TMP_DIR}/SHA256SUMS.txt"; then
 fi
 
 echo "==> Installing ${DAEMON_DEB} and ${CLI_DEB}..."
+mkdir -p /usr/share/keyrings
+curl -fsSL --connect-timeout 3 --max-time 6 \
+  "https://epoch32.github.io/klyro/apt/klyro-archive-keyring.gpg" \
+  -o /usr/share/keyrings/klyro-archive-keyring.gpg 2>/dev/null || rm -f /usr/share/keyrings/klyro-archive-keyring.gpg
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y "${TMP_DIR}/${DAEMON_DEB}" "${TMP_DIR}/${CLI_DEB}"
