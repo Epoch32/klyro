@@ -299,6 +299,25 @@ pub fn spawn_pull_and_prepare(
     task_id
 }
 
+async fn oci_image_present(oci_image: &str) -> bool {
+    let Some(ctr) = resolve_binary("ctr") else {
+        return false;
+    };
+    let Ok(out) = Command::new(ctr)
+        .args(["-n", "klyro", "images", "ls", "-q"])
+        .output()
+        .await
+    else {
+        return false;
+    };
+    if !out.status.success() {
+        return false;
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .any(|l| l.trim() == oci_image)
+}
+
 pub async fn control_game_server(
     data_dir: &Path,
     tasks: &TaskHub,
@@ -307,28 +326,41 @@ pub async fn control_game_server(
 ) -> Result<(String, Option<String>), String> {
     let unit = unit_name(&rec.id);
     match action {
-        "start" => {
+        "start" | "restart" => {
+            if !oci_image_present(&rec.oci_image).await {
+                let tid = spawn_pull_and_prepare(
+                    data_dir.to_path_buf(),
+                    tasks.clone(),
+                    rec.clone(),
+                    true,
+                );
+                return Ok((
+                    format!("Pulling {} and starting '{}'", rec.oci_image, rec.name),
+                    Some(tid),
+                ));
+            }
             sync_server_files_and_unit(data_dir, rec)?;
             run_systemctl(&["daemon-reload"]).await?;
             let _ = run_systemctl(&["reset-failed", &unit]).await;
             if rec.autostart {
                 let _ = run_systemctl(&["enable", &unit]).await;
             }
-            run_systemctl(&["start", &unit]).await?;
+            let verb = if action == "restart" { "restart" } else { "start" };
+            run_systemctl(&[verb, &unit]).await?;
             tasks.notify_state_changed("games");
-            Ok((format!("Started '{}'", rec.name), None))
+            Ok((
+                format!(
+                    "{} '{}'",
+                    if action == "restart" { "Restarted" } else { "Started" },
+                    rec.name
+                ),
+                None,
+            ))
         }
         "stop" => {
             run_systemctl(&["stop", &unit]).await?;
             tasks.notify_state_changed("games");
             Ok((format!("Stopped '{}'", rec.name), None))
-        }
-        "restart" => {
-            sync_server_files_and_unit(data_dir, rec)?;
-            run_systemctl(&["daemon-reload"]).await?;
-            run_systemctl(&["restart", &unit]).await?;
-            tasks.notify_state_changed("games");
-            Ok((format!("Restarted '{}'", rec.name), None))
         }
         "update" => {
             let was_running = probe_server_state(&rec.id) == "running";

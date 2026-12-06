@@ -56,6 +56,7 @@ export function GamesPage() {
     try {
       const res = await gamesApi.action(s.id, action);
       toast.success(res.message);
+      if (res.task_id) taskDrawerOpen.set(true);
       await refresh();
     } catch (err: any) {
       toast.error(err?.message || `Failed to ${action} ${s.name}`);

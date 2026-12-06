@@ -95,7 +95,7 @@ export function GameDetailPage() {
     try {
       const res = await gamesApi.action(id, action);
       toast.success(res.message);
-      if (action === "update") taskDrawerOpen.set(true);
+      if (action === "update" || res.task_id) taskDrawerOpen.set(true);
       await refresh();
       await refreshLogs();
     } catch (err: any) {
