@@ -25,6 +25,7 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
         "all"
             | "cloud-hypervisor"
             | "authelia"
+            | "lldap"
             | "caddy"
             | "avahi-daemon"
             | "qemu"
@@ -70,11 +71,13 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
         let mut enable_units: Vec<&str> = Vec::new();
         let mut want_ch = false;
         let mut want_authelia = false;
+        let mut want_lldap = false;
 
         for t in &targets {
             match *t {
                 "cloud-hypervisor" => want_ch = true,
                 "authelia" => want_authelia = true,
+                "lldap" => want_lldap = true,
                 "caddy" => {
                     apt_pkgs.push("caddy".into());
                     enable_units.push("caddy");
@@ -109,7 +112,8 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
         let apt_w: u16 = if !apt_pkgs.is_empty() { 50 } else { 0 };
         let ch_w: u16 = if want_ch { 25 } else { 0 };
         let auth_w: u16 = if want_authelia { 25 } else { 0 };
-        let total_w = (apt_w + ch_w + auth_w).max(1);
+        let lldap_w: u16 = if want_lldap { 25 } else { 0 };
+        let total_w = (apt_w + ch_w + auth_w + lldap_w).max(1);
         let mut cursor: u16 = 0;
         let mut next_window = |weight: u16| -> ProgressWindow {
             let start = ((cursor * 100) / total_w) as u8;
@@ -157,6 +161,15 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
         if want_authelia {
             let win = next_window(auth_w);
             if let Err(err) = install_authelia(&tasks, &task_id_clone, win).await {
+                tasks.append_log(&task_id_clone, err.clone(), None);
+                failed.push(err);
+            }
+        }
+
+        // 4. Official LLDAP lightweight LDAP server + lldap_set_password
+        if want_lldap {
+            let win = next_window(lldap_w);
+            if let Err(err) = install_lldap(&tasks, &task_id_clone, win).await {
                 tasks.append_log(&task_id_clone, err.clone(), None);
                 failed.push(err);
             }
@@ -407,6 +420,106 @@ fi
             ..Default::default()
         },
         None,
+    );
+    Ok(())
+}
+
+async fn install_lldap(
+    tasks: &TaskHub,
+    task_id: &str,
+    win: ProgressWindow,
+) -> Result<(), String> {
+    let arch = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        _ => "amd64",
+    };
+    let url = format!(
+        "https://github.com/lldap/lldap/releases/latest/download/{arch}-lldap.tar.gz"
+    );
+    tasks.append_log(task_id, format!("Downloading LLDAP ({arch}): {url}"), None);
+
+    let tmp_dir = Path::new("/tmp").join(format!("nexus-lldap-{}", now_unix_ms()));
+    let tarball = tmp_dir.join("lldap.tar.gz");
+    let dl_win = ProgressWindow::new(win.map(5.0), win.map(82.0));
+    if let Err(e) =
+        download_file_with_progress(tasks, task_id, &url, &tarball, "LLDAP release archive", dl_win)
+            .await
+    {
+        let _ = tokio::fs::remove_dir_all(&tmp_dir).await;
+        return Err(format!("lldap download failed: {e}"));
+    }
+
+    tasks.update_progress(
+        task_id,
+        TaskProgress {
+            progress_pct: Some(win.map(88.0)),
+            stage: Some("Installing lldap + lldap_set_password…".into()),
+            ..Default::default()
+        },
+        Some("Extracting lldap binaries into /usr/local/bin…".into()),
+    );
+
+    let tmp_str = tmp_dir.to_string_lossy();
+    let script = format!(
+        r#"set -e
+TMP_DIR="{tmp_str}"
+trap 'rm -rf "$TMP_DIR"' EXIT
+tar -xzf "$TMP_DIR/lldap.tar.gz" -C "$TMP_DIR"
+MAIN_BIN=$(find "$TMP_DIR" -type f -name 'lldap' | head -n 1)
+PW_BIN=$(find "$TMP_DIR" -type f -name 'lldap_set_password' | head -n 1)
+if [ -z "$MAIN_BIN" ]; then
+  echo "lldap binary not found in archive" >&2
+  exit 1
+fi
+mkdir -p /usr/local/bin /etc/lldap /var/lib/lldap
+install -m 0755 "$MAIN_BIN" /usr/local/bin/lldap
+ln -sf /usr/local/bin/lldap /usr/bin/lldap
+if [ -n "$PW_BIN" ]; then
+  install -m 0755 "$PW_BIN" /usr/local/bin/lldap_set_password
+  ln -sf /usr/local/bin/lldap_set_password /usr/bin/lldap_set_password
+fi
+if [ ! -f /lib/systemd/system/lldap.service ] && [ ! -f /etc/systemd/system/lldap.service ]; then
+  cat > /etc/systemd/system/lldap.service <<'UNIT'
+[Unit]
+Description=LLDAP Lightweight LDAP Directory (Nexus Bundled)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/lldap/lldap_config.toml
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/lldap run --config-file /etc/lldap/lldap_config.toml
+Restart=on-failure
+RestartSec=3s
+StateDirectory=lldap
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+"#
+    );
+    let out = tokio::process::Command::new("sh")
+        .args(["-c", &script])
+        .output()
+        .await
+        .map_err(|e| format!("lldap install error: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "lldap install failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+
+    tasks.update_progress(
+        task_id,
+        TaskProgress {
+            progress_pct: Some(win.end),
+            stage: Some("LLDAP installed".into()),
+            ..Default::default()
+        },
+        Some("Installed /usr/local/bin/lldap and lldap_set_password".into()),
     );
     Ok(())
 }

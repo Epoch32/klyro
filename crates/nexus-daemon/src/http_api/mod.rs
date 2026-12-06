@@ -1,3 +1,4 @@
+mod authelia;
 mod backups;
 mod cloud_mounts;
 mod cluster;
@@ -14,6 +15,7 @@ mod workload_actions;
 mod workload_edit;
 mod workloads;
 
+use self::authelia::*;
 use self::backups::*;
 use self::cloud_mounts::*;
 use self::cluster::*;
@@ -172,6 +174,25 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/vpn/wireguard/peers/{id}", delete(http_delete_wireguard_peer))
         .route("/v1/vpn/wireguard/peers/{id}/toggle", post(http_toggle_wireguard_peer))
         .route("/v1/host/bootstrap-sso", post(http_bootstrap_sso))
+        .route("/v1/authelia", get(http_get_authelia))
+        .route("/v1/authelia/lldap/enable", post(http_enable_lldap))
+        .route("/v1/authelia/users", post(http_create_lldap_user))
+        .route(
+            "/v1/authelia/users/{username}",
+            put(http_update_lldap_user).delete(http_delete_lldap_user),
+        )
+        .route("/v1/authelia/groups", post(http_create_lldap_group))
+        .route("/v1/authelia/groups/{id}", delete(http_delete_lldap_group))
+        .route("/v1/authelia/config", put(http_update_authelia_config))
+        .route("/v1/authelia/oidc/clients", post(http_create_oidc_client))
+        .route(
+            "/v1/authelia/oidc/clients/{client_id}",
+            delete(http_delete_oidc_client),
+        )
+        .route(
+            "/v1/authelia/notification/clear",
+            post(http_clear_authelia_notification),
+        )
         .route("/v1/tasks", get(http_list_tasks))
         .route("/v1/events", get(http_events_sse))
         .route("/v1/telemetry", get(http_telemetry))

@@ -353,6 +353,7 @@ fn probe_host_services(kvm_available: bool) -> Vec<HostServiceInfo> {
         ("containerd", "containerd OCI", "containerd"),
         ("caddy", "Caddy HTTPS Proxy", "caddy"),
         ("authelia", "Authelia OIDC", "authelia"),
+        ("lldap", "LLDAP Directory", "lldap"),
         ("avahi-daemon", "Avahi mDNS (.local)", "avahi-daemon"),
     ] {
         let bin_ok = binary_exists(bin_hint);

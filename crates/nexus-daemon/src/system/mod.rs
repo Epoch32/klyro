@@ -1,3 +1,4 @@
+pub(crate) mod authelia;
 pub(crate) mod backups;
 pub(crate) mod cloud_mounts;
 mod console;

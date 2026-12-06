@@ -7,6 +7,7 @@ import { CopyChip } from "../components/CopyChip";
 import { auth, isAdmin, logoutUser, refreshCore, secretPaths, tokens } from "../store";
 import { createUrlTab } from "../utils/urlTab";
 import { ApplianceStackTab } from "./settings/ApplianceStackTab";
+import { AutheliaTab } from "./settings/AutheliaTab";
 
 const SAMPLE_MANIFEST = `schema_version = "v1"
 
@@ -24,6 +25,7 @@ memory = "512MiB"
 export function SettingsPage() {
   const { tab: activeTab, setTab: setActiveTab } = createUrlTab("appliance", [
     "appliance",
+    "sso",
     "access",
     "vault",
     "manifests"
@@ -173,8 +175,13 @@ export function SettingsPage() {
         items={[
           {
             value: "appliance",
-            label: "Appliance & SSO",
+            label: "Appliance Stack",
             content: () => <ApplianceStackTab />
+          },
+          {
+            value: "sso",
+            label: "Identity & SSO",
+            content: () => <AutheliaTab />
           },
           {
             value: "access",

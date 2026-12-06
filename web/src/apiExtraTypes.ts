@@ -97,3 +97,76 @@ export interface RegistrySearchResponse {
   arch: string;
   items: RegistryItem[];
 }
+
+export interface LldapUserView {
+  id: string;
+  email: string;
+  display_name: string;
+  groups: string[];
+  creation_date: string;
+}
+
+export interface LldapGroupView {
+  id: number;
+  display_name: string;
+}
+
+export interface AutheliaAccessRule {
+  domain: string;
+  policy: "bypass" | "one_factor" | "two_factor" | "deny" | string;
+  subject: string;
+}
+
+export interface AutheliaOidcClientView {
+  client_id: string;
+  client_name: string;
+  public: boolean;
+  authorization_policy: string;
+  require_pkce: boolean;
+  redirect_uris: string[];
+  scopes: string[];
+}
+
+export interface AutheliaSnapshot {
+  authelia_configured: boolean;
+  authelia_active: boolean;
+  lldap_installed: boolean;
+  lldap_active: boolean;
+  lldap_configured: boolean;
+  directory_error: string | null;
+  domain: string;
+  portal_url: string;
+  discovery_url: string;
+  ldap_address: string;
+  ldap_base_dn: string | null;
+  latest_notification: string | null;
+  config: {
+    default_policy: "one_factor" | "two_factor" | string;
+    totp_issuer: string;
+    webauthn_display_name: string;
+    regulation: {
+      max_retries: number;
+      find_time: string;
+      ban_time: string;
+    };
+    notifier: {
+      mode: "filesystem" | "smtp" | string;
+      address: string;
+      username: string;
+      has_password: boolean;
+      sender: string;
+    };
+    access_rules: AutheliaAccessRule[];
+  };
+  users: LldapUserView[];
+  groups: LldapGroupView[];
+  oidc_clients: AutheliaOidcClientView[];
+}
+
+export interface CreatedOidcClientResult {
+  client_id: string;
+  client_name: string;
+  client_secret: string | null;
+  public: boolean;
+  redirect_uris: string[];
+}

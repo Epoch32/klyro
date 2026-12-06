@@ -105,6 +105,7 @@ export function ApplianceStackTab() {
                           const ready = s.state === "active" || s.state === "available";
                           const isSystemdSvc =
                             s.name === "authelia" ||
+                            s.name === "lldap" ||
                             s.name === "caddy" ||
                             s.name === "avahi-daemon" ||
                             s.name === "containerd";

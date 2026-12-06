@@ -7,7 +7,7 @@ use nexus_auth::{
 use std::fs;
 use std::path::Path;
 
-async fn hash_authelia_secret(algorithm: &str, secret: &str) -> Result<String, String> {
+pub(crate) async fn hash_authelia_secret(algorithm: &str, secret: &str) -> Result<String, String> {
     let out = tokio::process::Command::new("authelia")
         .args(["crypto", "hash", "generate", algorithm, "--password", secret])
         .output()
@@ -214,9 +214,9 @@ pub async fn control_host_service(
     service: &str,
     action: &str,
 ) -> Result<String, String> {
-    if !matches!(service, "authelia" | "caddy" | "avahi-daemon" | "containerd") {
+    if !matches!(service, "authelia" | "lldap" | "caddy" | "avahi-daemon" | "containerd") {
         return Err(format!(
-            "unsupported service '{service}' (expected authelia, caddy, avahi-daemon, or containerd)"
+            "unsupported service '{service}' (expected authelia, lldap, caddy, avahi-daemon, or containerd)"
         ));
     }
     if !matches!(action, "start" | "stop" | "restart") {
@@ -259,6 +259,25 @@ pub async fn control_host_service(
             );
             tasks.notify_state_changed("host");
             return Ok(msg);
+        }
+    }
+
+    if service == "lldap" && matches!(action, "start" | "restart") {
+        if !Path::new("/etc/systemd/system/lldap.service").exists()
+            && !Path::new("/lib/systemd/system/lldap.service").exists()
+            && let Some(bin) = super::host::resolve_binary("lldap")
+        {
+            super::authelia::lldap::ensure_lldap_systemd_unit(&bin)?;
+            let _ = tokio::process::Command::new("systemctl")
+                .arg("daemon-reload")
+                .output()
+                .await;
+        }
+        if !Path::new(super::authelia::lldap::LLDAP_CONFIG_PATH).exists() {
+            return Err(
+                "LLDAP is installed but not initialized yet — open Settings → Identity & SSO and click 'Enable & Connect LLDAP' to configure it."
+                    .into(),
+            );
         }
     }
 
