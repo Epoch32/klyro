@@ -58,7 +58,7 @@ Version: ${CH_VERSION}
 Section: admin
 Priority: optional
 Architecture: ${ARCH}
-Maintainer: Nexus Maintainers <taco.xr@proton.me>
+Maintainer: Klyro Maintainers <taco.xr@proton.me>
 Description: Cloud Hypervisor static VMM, ch-remote CLI, and rust-hypervisor-firmware
 EOF
 

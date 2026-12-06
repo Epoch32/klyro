@@ -1,0 +1,141 @@
+package klyro:offload@0.1.0;
+
+/// Core domain types exchanged between `klyrod` and sandboxed WASM offload plugins.
+interface types {
+    record metric-snapshot {
+        local-cpu-pct: f32,
+        local-gpu-pct: f32,
+        local-gpu-sessions: u32,
+        local-disk-pct: f32,
+        monthly-spend-usd: f64,
+        monthly-budget-usd: f64,
+        monthly-egress-gb: f64,
+        max-egress-gb: option<f64>,
+    }
+
+    record request-context {
+        route-id: string,
+        engine: string,
+        operation: string,
+        content-length: option<u64>,
+        headers: list<tuple<string, string>>,
+    }
+
+    enum route-action {
+        execute-local,
+        route-backend,
+        throttle,
+        reject,
+    }
+
+    record route-decision {
+        action: route-action,
+        backend-id: option<string>,
+        estimated-cost-usd: f64,
+        reason: string,
+    }
+
+    record provision-spec {
+        provider-id: string,
+        region: option<string>,
+        bootstrap-token: string,
+        tunnel-endpoint: string,
+        deadman-timeout-seconds: u32,
+        config-json: string,
+    }
+
+    record instance-handle {
+        provider-instance-id: string,
+        hourly-cost-usd: f64,
+    }
+}
+
+/// Host-provided domain-allowlisted HTTP client with automatic Vault credential injection.
+/// Plugins never receive raw secret bytes; the host unseals `secret-handle` only for allowed domains.
+interface http-client {
+    enum auth-scheme {
+        bearer,
+        basic,
+        x-api-key,
+    }
+
+    record http-request {
+        method: string,
+        url: string,
+        headers: list<tuple<string, string>>,
+        body: list<u8>,
+        secret-handle: option<string>,
+        auth-scheme: option<auth-scheme>,
+    }
+
+    record http-response {
+        status: u16,
+        headers: list<tuple<string, string>>,
+        body: list<u8>,
+    }
+
+    send: func(req: http-request) -> result<http-response, string>;
+}
+
+/// Self-describing plugin metadata & TOML configuration schema hook.
+interface plugin-meta {
+    record plugin-info {
+        name: string,
+        version: string,
+        description: string,
+        allowed-domains: list<string>,
+    }
+
+    info: func() -> plugin-info;
+
+    /// Returns a JSON Schema (Draft-07) describing this plugin's `[provider.<id>.config]` TOML table.
+    config-schema: func() -> string;
+}
+
+/// Custom telemetry & cost-aware routing policy plugin.
+interface policy-plugin {
+    use types.{metric-snapshot, request-context, route-decision};
+    evaluate: func(ctx: request-context, metrics: metric-snapshot) -> route-decision;
+}
+
+/// Serverless or managed cloud HTTP API offload adapter.
+interface serverless-adapter {
+    use types.{request-context};
+    prepare-request: func(ctx: request-context, secret-handle: string, config-json: string) -> result<list<u8>, string>;
+    parse-response: func(status: u16, body: list<u8>) -> result<list<u8>, string>;
+    estimate-cost-usd: func(ctx: request-context, duration-ms: u64, egress-bytes: u64) -> f64;
+}
+
+/// Ephemeral scale-to-zero cloud VM/GPU provisioner.
+interface cloud-provisioner {
+    use types.{provision-spec, instance-handle};
+    spawn-worker: func(spec: provision-spec) -> result<instance-handle, string>;
+    terminate-worker: func(instance-id: string) -> result<_, string>;
+    health-check: func(instance-id: string) -> result<bool, string>;
+}
+
+world offload-plugin {
+    import http-client;
+    export plugin-meta;
+    export policy-plugin;
+    export serverless-adapter;
+    export cloud-provisioner;
+}
+
+/// Pure sandboxed policy world: zero host imports, zero network/filesystem access.
+world policy-only-plugin {
+    export plugin-meta;
+    export policy-plugin;
+}
+
+world serverless-only-plugin {
+    import http-client;
+    export plugin-meta;
+    export serverless-adapter;
+}
+
+world provisioner-only-plugin {
+    import http-client;
+    export plugin-meta;
+    export cloud-provisioner;
+}

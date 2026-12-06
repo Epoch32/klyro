@@ -71,22 +71,22 @@
   color: var(--accent);
 }
 
-@keyframes nexus-pulse {
+@keyframes klyro-pulse {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.45; transform: scale(0.86); }
 }
 
 .pulse {
-  animation: nexus-pulse 2.2s ease-in-out infinite;
+  animation: klyro-pulse 2.2s ease-in-out infinite;
 }
 
-@keyframes nexus-spin {
+@keyframes klyro-spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 }
 
 .spin {
-  animation: nexus-spin 1s linear infinite;
+  animation: klyro-spin 1s linear infinite;
 }
 
 /* Real Host Hardware Strip */
@@ -236,10 +236,10 @@
 
 .meter-fill.meter-indeterminate {
   width: 38%;
-  animation: nexus-meter-slide 1.35s ease-in-out infinite;
+  animation: klyro-meter-slide 1.35s ease-in-out infinite;
 }
 
-@keyframes nexus-meter-slide {
+@keyframes klyro-meter-slide {
   0% { transform: translateX(-110%); }
   100% { transform: translateX(300%); }
 }
@@ -363,7 +363,7 @@
 
 .term-cursor {
   color: var(--accent);
-  animation: nexus-pulse 1.1s steps(2, start) infinite;
+  animation: klyro-pulse 1.1s steps(2, start) infinite;
 }
 
 .term-hint {
@@ -474,7 +474,7 @@
     z-index: 149;
     background: rgba(0, 0, 0, 0.75);
     backdrop-filter: blur(4px);
-    animation: nexus-fade-in 0.14s ease;
+    animation: klyro-fade-in 0.14s ease;
   }
   .topbar {
     padding: 0 16px;

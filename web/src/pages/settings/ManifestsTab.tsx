@@ -14,7 +14,7 @@ const TEMPLATES: Record<string, { file: string; label: string; toml: string }> =
 kind = "oci"
 image = "nginx:alpine"
 network = "sdn.default"
-dns_name = "demo.app.nexus"
+dns_name = "demo.app.klyro"
 
 [workload.demo_app.resources]
 vcpus = 1
@@ -30,7 +30,7 @@ memory = "512MiB"
 kind = "lxc"
 image = "debian-12.tar.xz"
 network = "sdn.default"
-dns_name = "debian.ct.nexus"
+dns_name = "debian.ct.klyro"
 
 [workload.debian_ct.resources]
 vcpus = 2

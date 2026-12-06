@@ -30,7 +30,7 @@ function fmtHours(hours: number | null | undefined): string {
 }
 
 function isSafeUnmount(mp: string): boolean {
-  return mp.startsWith("/mnt/") || mp.startsWith("/srv/") || mp.startsWith("/var/lib/nexus/");
+  return mp.startsWith("/mnt/") || mp.startsWith("/srv/") || mp.startsWith("/var/lib/klyro/");
 }
 
 export function NodeDisksTab() {
@@ -399,7 +399,7 @@ export function NodeDisksTab() {
               </button>
             </div>
             <div class="field">
-              <label class="field-label">Mountpoint (under /mnt/, /srv/, or /var/lib/nexus/)</label>
+              <label class="field-label">Mountpoint (under /mnt/, /srv/, or /var/lib/klyro/)</label>
               <input
                 class="input mono"
                 placeholder="/mnt/nvme-pool"

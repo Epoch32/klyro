@@ -1,5 +1,5 @@
 {
-  "$id": "https://schemas.nexus.dev/v1/workloads.schema.json",
+  "$id": "https://schemas.klyro.dev/v1/workloads.schema.json",
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
@@ -17,7 +17,7 @@
       "type": "string"
     },
     "Hostname": {
-      "description": "Valid DNS hostname or wildcard domain (e.g., 'stream.example.com', 's3.offload.nexus').",
+      "description": "Valid DNS hostname or wildcard domain (e.g., 'stream.example.com', 's3.offload.klyro').",
       "pattern": "^(\\*\\.)?[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$",
       "type": "string"
     },
@@ -50,14 +50,14 @@
     },
     "K8sStorageCsi": {
       "enum": [
-        "nexus-csi",
+        "klyro-csi",
         "none"
       ],
       "type": "string"
     },
     "MountMap_MountSpec": {
       "additionalProperties": false,
-      "description": "Map of guest mount paths (e.g., '/media') to Nexus storage or tiered offload sources.",
+      "description": "Map of guest mount paths (e.g., '/media') to Klyro storage or tiered offload sources.",
       "patternProperties": {
         "^/.+$": {
           "$ref": "#/definitions/MountSpec"
@@ -103,7 +103,7 @@
       "type": "object"
     },
     "NetworkRef": {
-      "description": "Reference to a Nexus Linux SDN network (e.g., 'sdn.default').",
+      "description": "Reference to a Klyro Linux SDN network (e.g., 'sdn.default').",
       "pattern": "^sdn\\.[a-z][a-z0-9_-]*$",
       "type": "string"
     },
@@ -490,7 +490,7 @@
                   "$ref": "#/definitions/K8sStorageCsi"
                 }
               ],
-              "default": "nexus-csi"
+              "default": "klyro-csi"
             },
             "vmm": {
               "allOf": [
@@ -534,6 +534,6 @@
   "required": [
     "workload"
   ],
-  "title": "Nexus Workloads Manifest (workloads/*.toml)",
+  "title": "Klyro Workloads Manifest (workloads/*.toml)",
   "type": "object"
 }

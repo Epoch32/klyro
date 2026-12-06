@@ -435,7 +435,7 @@ export function WorkloadsPage() {
               <div>
                 <h2 class="panel-title">Import Docker Compose</h2>
                 <p class="panel-sub">
-                  Convert a docker-compose.yml stack into native Nexus OCI workloads.
+                  Convert a docker-compose.yml stack into native Klyro OCI workloads.
                 </p>
               </div>
               <button
@@ -462,7 +462,7 @@ export function WorkloadsPage() {
             <Show when={() => Boolean(composePreview())}>
               {() => (
                 <div class="field">
-                  <label class="field-label">Generated Nexus TOML Preview</label>
+                  <label class="field-label">Generated Klyro TOML Preview</label>
                   <pre class="code-box mono">{composePreview}</pre>
                 </div>
               )}

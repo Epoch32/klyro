@@ -50,7 +50,7 @@ export function isCoveredByAnyCookie(host: string, cookieDomains: string[]): boo
 }
 
 /**
- * Checks whether a target hostname (or custom base domain) falls outside the Nexus
+ * Checks whether a target hostname (or custom base domain) falls outside the Klyro
  * panel's DNS zone or active Authelia SSO cookie domains, and returns concrete
  * setup instructions when extra DNS / Caddy / Authelia configuration is needed.
  */
@@ -62,8 +62,8 @@ export function analyzeDomainSetup(
   const host = cleanHost(rawHost);
   if (!host || !host.includes(".")) return null;
 
-  const nexusHost = status.nexus_domain ? cleanHost(status.nexus_domain) : null;
-  const nexusRoot = nexusHost ? rootZoneOf(nexusHost) : null;
+  const klyroHost = status.klyro_domain ? cleanHost(status.klyro_domain) : null;
+  const klyroRoot = klyroHost ? rootZoneOf(klyroHost) : null;
   const targetRoot = rootZoneOf(host);
   const cookieDomains =
     status.cookie_domains && status.cookie_domains.length > 0
@@ -72,27 +72,27 @@ export function analyzeDomainSetup(
         ? [status.cookie_domain]
         : [];
 
-  const inNexusZone = nexusRoot ? isCoveredByDomain(host, nexusRoot) : true;
+  const inKlyroZone = klyroRoot ? isCoveredByDomain(host, klyroRoot) : true;
   const inCookieZone =
-    cookieDomains.length > 0 ? isCoveredByAnyCookie(host, cookieDomains) : inNexusZone;
+    cookieDomains.length > 0 ? isCoveredByAnyCookie(host, cookieDomains) : inKlyroZone;
 
-  // Case 1: Authelia SSO enabled, same root zone as Nexus, but Authelia cookie is narrowed to nexus.<root>
-  if (protectSso && inNexusZone && !inCookieZone && nexusRoot) {
+  // Case 1: Authelia SSO enabled, same root zone as Klyro, but Authelia cookie is narrowed to klyro.<root>
+  if (protectSso && inKlyroZone && !inCookieZone && klyroRoot) {
     return {
       severity: "sso-mismatch",
       title: `Authelia SSO cookie is scoped to ${cookieDomains.join(", ")}`,
-      summary: `Browsers will not send your Authelia login cookie to ${host} until the cookie domain covers *.${nexusRoot}.`,
+      summary: `Browsers will not send your Authelia login cookie to ${host} until the cookie domain covers *.${klyroRoot}.`,
       steps: [
-        `Re-run Settings → Appliance Stack → Configure & Start HTTPS + SSO (which widens the cookie domain to ${nexusRoot}), OR`,
-        `Edit /etc/authelia/configuration.yml → session.cookies[0].domain: '${nexusRoot}' and restart authelia.`
+        `Re-run Settings → Appliance Stack → Configure & Start HTTPS + SSO (which widens the cookie domain to ${klyroRoot}), OR`,
+        `Edit /etc/authelia/configuration.yml → session.cookies[0].domain: '${klyroRoot}' and restart authelia.`
       ]
     };
   }
 
-  // Case 2: Authelia SSO enabled on a completely different root domain than Nexus
+  // Case 2: Authelia SSO enabled on a completely different root domain than Klyro
   if (protectSso && !inCookieZone) {
     const authPortal = `auth.${targetRoot}`;
-    const dnsTarget = nexusHost || "this Nexus server's public IP";
+    const dnsTarget = klyroHost || "this Klyro server's public IP";
     const snippet = `# 1. /etc/caddy/conf.d/auth-${targetRoot}.caddy
 ${authPortal} {
     handle /authelia* {
@@ -107,7 +107,7 @@ ${authPortal} {
 
     return {
       severity: "sso-mismatch",
-      title: `${host} is outside Nexus's domain zone (${nexusRoot ?? "local"})`,
+      title: `${host} is outside Klyro's domain zone (${klyroRoot ?? "local"})`,
       summary:
         "Browsers never share session cookies across different root domains. To use Authelia SSO here, set up DNS plus a portal & cookie entry for this domain:",
       steps: [
@@ -118,17 +118,17 @@ ${authPortal} {
     };
   }
 
-  // Case 3: Public route (no SSO) on an external domain outside Nexus's zone
-  if (!inNexusZone && !isLocalHost(host) && nexusRoot) {
-    const dnsTarget = nexusHost || "this Nexus server's public IP";
+  // Case 3: Public route (no SSO) on an external domain outside Klyro's zone
+  if (!inKlyroZone && !isLocalHost(host) && klyroRoot) {
+    const dnsTarget = klyroHost || "this Klyro server's public IP";
     return {
       severity: "external-zone",
-      title: `${host} is outside Nexus's zone (${nexusRoot})`,
+      title: `${host} is outside Klyro's zone (${klyroRoot})`,
       summary:
         "Caddy will automatically issue a Let's Encrypt certificate and route traffic as soon as public DNS points here:",
       steps: [
         `In your DNS provider for ${targetRoot}, create an A record (or CNAME to ${dnsTarget}) for ${host}.`,
-        "Ensure ports 80 and 443 reach this Nexus host (or proxy via Cloudflare with SSL/TLS set to Full)."
+        "Ensure ports 80 and 443 reach this Klyro host (or proxy via Cloudflare with SSL/TLS set to Full)."
       ]
     };
   }

@@ -205,7 +205,7 @@ export interface PendingPackage {
   name: string;
   current_version: string;
   candidate_version: string;
-  is_nexus_package: boolean;
+  is_klyro_package: boolean;
   requires_reboot: boolean;
 }
 
@@ -397,7 +397,7 @@ export interface CaddyRoutesStatus {
   authelia_active: boolean;
   base_domain: string | null;
   custom_base_domain: string | null;
-  nexus_domain: string | null;
+  klyro_domain: string | null;
   cookie_domain: string | null;
   cookie_domains: string[];
   routes_file: string;

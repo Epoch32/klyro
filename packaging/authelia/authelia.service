@@ -1,5 +1,5 @@
 [Unit]
-Description=Authelia OIDC & 2FA Identity Provider (Bundled for Nexus)
+Description=Authelia OIDC & 2FA Identity Provider (Bundled for Klyro)
 Documentation=https://www.authelia.com
 After=network-online.target
 Wants=network-online.target

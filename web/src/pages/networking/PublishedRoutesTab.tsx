@@ -74,7 +74,7 @@ export function PublishedRoutesTab() {
       toast.success(
         res.default_base_domain
           ? `Default workload base domain set to *.${res.default_base_domain}`
-          : "Reset workload base domain to Nexus domain"
+          : "Reset workload base domain to Klyro domain"
       );
     } catch (err: any) {
       toast.error(err?.message || "Failed to update default base domain");
@@ -479,7 +479,7 @@ export function PublishedRoutesTab() {
                 <h2 class="panel-title">Default Workload Base Domain</h2>
                 <p class="panel-sub">
                   Used to pre-fill subdomains when publishing services. Leave blank to inherit the
-                  Nexus panel&apos;s root domain.
+                  Klyro panel&apos;s root domain.
                 </p>
               </div>
               <button
@@ -495,7 +495,7 @@ export function PublishedRoutesTab() {
               <label class="field-label">Workload Base Domain (optional)</label>
               <input
                 class="input mono"
-                placeholder={status().nexus_domain ? `e.g. apps.otherdomain.com` : "e.g. apps.example.com"}
+                placeholder={status().klyro_domain ? `e.g. apps.otherdomain.com` : "e.g. apps.example.com"}
                 value={customBaseInput}
                 onInput={(e: Event) =>
                   customBaseInput.set((e.target as HTMLInputElement).value)

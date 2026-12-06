@@ -1,12 +1,12 @@
-# Nexus — Architecture Overview
+# Klyro — Architecture Overview
 
 > **Status:** Draft v1.0  
 > **Target Platform:** Linux (Debian-based Turnkey Appliance ISO + Stock Debian Package Installer)  
 > **Core Implementation Language:** Rust (Multi-Crate Workspace)
 
-**Nexus** is a Rust-powered Proxmox VE alternative that unifies **VMs, LXCs, Docker/OCI containers, and Kubernetes** on a single cohesive platform—with **transparent, policy-driven cloud offloading** as its defining architectural primitive.
+**Klyro** is a Rust-powered Proxmox VE alternative that unifies **VMs, LXCs, Docker/OCI containers, and Kubernetes** on a single cohesive platform—with **transparent, policy-driven cloud offloading** as its defining architectural primitive.
 
-Local workloads interact with standard local endpoints, mounts, or binaries (`s3.offload.nexus`, `/mnt/tiered`, `rtmp://stream.offload.nexus`, `ffmpeg`, local virtual IPs) and never know whether execution stays local, caches on NVMe, spills over to a remote VPS running `nexus-worker`, or routes to serverless cloud infrastructure.
+Local workloads interact with standard local endpoints, mounts, or binaries (`s3.offload.klyro`, `/mnt/tiered`, `rtmp://stream.offload.klyro`, `ffmpeg`, local virtual IPs) and never know whether execution stays local, caches on NVMe, spills over to a remote VPS running `klyro-worker`, or routes to serverless cloud infrastructure.
 
 ---
 
@@ -15,7 +15,7 @@ Local workloads interact with standard local endpoints, mounts, or binaries (`s3
 | Document | Scope |
 | :--- | :--- |
 | [Offload Engine](architecture/offload-engine.md) | Transparency model, Telemetry + Cost-Capped Smart Router, and the 4 built-in v1 engines (S3, Block/File Tiering, Video Streaming + `ffmpeg` shim, HTTP Edge) |
-| [Extensibility & Schemas](architecture/extensibility-and-schemas.md) | Tiered extensibility (TOML, WASM/WIT, gRPC/OCI drivers), Rust-first JSON Schema strategy, `nexusctl schema sync`, and VS Code/Taplo setup |
+| [Extensibility & Schemas](architecture/extensibility-and-schemas.md) | Tiered extensibility (TOML, WASM/WIT, gRPC/OCI drivers), Rust-first JSON Schema strategy, `klyroctl schema sync`, and VS Code/Taplo setup |
 | [Compute & Networking](architecture/compute-and-networking.md) | Dual-VMM (Cloud Hypervisor + QEMU/KVM), Native LXC, `containerd`+`youki` OCI/Compose, One-click Managed K8s, Linux SDN + Split-DNS, and QUIC/WireGuard Tunnels |
 | [Clustering & Security](architecture/clustering-and-security.md) | Embedded `openraft` + SQLite/Redb control plane, Zero-Trust key hierarchy, client-side storage encryption, mTLS CA, RBAC + OIDC/SSO, and risk mitigations |
 | [Live Updates & Lifecycle](architecture/updates-and-lifecycle.md) | Signed static APT repo (GitHub Pages / R2), `KillMode=process` zero-disruption daemon upgrades, ZFS/LVM pre-upgrade snapshots, and Raft quorum guardrails |
@@ -23,7 +23,7 @@ Local workloads interact with standard local endpoints, mounts, or binaries (`s3
 
 ### Canonical Contracts & Schemas
 - **TOML JSON Schemas:** [`schemas/common.schema.json`](../schemas/common.schema.json), [`schemas/providers.schema.json`](../schemas/providers.schema.json), [`schemas/offloads.schema.json`](../schemas/offloads.schema.json), [`schemas/workloads.schema.json`](../schemas/workloads.schema.json)
-- **WASM Component Interface:** [`wit/nexus-offload.wit`](../wit/nexus-offload.wit)
+- **WASM Component Interface:** [`wit/klyro-offload.wit`](../wit/klyro-offload.wit)
 - **Editor Binding:** [`taplo.toml`](../taplo.toml)
 - **Validated Examples:** [`examples/providers.toml`](../examples/providers.toml), [`examples/offloads.toml`](../examples/offloads.toml), [`examples/workloads/media-stack.toml`](../examples/workloads/media-stack.toml)
 
@@ -43,10 +43,10 @@ Local workloads interact with standard local endpoints, mounts, or binaries (`s3
 | **LXC, Docker & K8s** | Native **LXCs** + Native **OCI/Compose** (`containerd` + Rust `youki`) + One-click **Managed K8s clusters** in lightweight Cloud Hypervisor VMs |
 | **Networking & Cloud Tunnels** | Native Linux SDN (Bridges/VLAN/VXLAN + internal split-DNS) + built-in Rust **WireGuard/QUIC outbound reverse tunnels** |
 | **Storage & Cloud Tiering** | **ZFS / LVM-thin** locally + Rust **`ublk` (io_uring)/NBD** (block tiering) & **FUSE/`virtio-fs`** (file tiering) with per-volume write-back/write-through policies |
-| **Remote Worker Lifecycle** | Hybrid: single-binary **`nexus-worker`** agent (any VPS/GPU box) + native **auto-provisioning & scale-to-zero** for cloud APIs & serverless |
-| **Control Plane & Clustering** | **Embedded Raft (`openraft` + SQLite/Redb)** inside `nexusd` — zero external DB deps, seamless 1-to-N node HA |
+| **Remote Worker Lifecycle** | Hybrid: single-binary **`klyro-worker`** agent (any VPS/GPU box) + native **auto-provisioning & scale-to-zero** for cloud APIs & serverless |
+| **Control Plane & Clustering** | **Embedded Raft (`openraft` + SQLite/Redb)** inside `klyrod` — zero external DB deps, seamless 1-to-N node HA |
 | **Security & Auth** | **Zero-Trust by Default**: client-side envelope encryption, embedded secrets vault (+ TPM2), mTLS PKI, RBAC + OIDC/SSO |
-| **Management UX** | **`nexusctl` CLI + Declarative TOML/GitOps + gRPC/REST/WebSocket API** first (Web UI deferred until core Rust engines are proven) |
+| **Management UX** | **`klyroctl` CLI + Declarative TOML/GitOps + gRPC/REST/WebSocket API** first (Web UI deferred until core Rust engines are proven) |
 
 ---
 
@@ -55,14 +55,14 @@ Local workloads interact with standard local endpoints, mounts, or binaries (`s3
 ```mermaid
 flowchart TB
     subgraph UX["Management & Automation Layer"]
-        CLI["nexusctl CLI"]
+        CLI["klyroctl CLI"]
         GITOPS["Declarative TOML / GitOps Sync"]
         API["gRPC + REST/OpenAPI + WebSocket API"]
         CLI --> API
         GITOPS --> API
     end
 
-    subgraph CP["nexusd — Control Plane & Cluster State"]
+    subgraph CP["klyrod — Control Plane & Cluster State"]
         RAFT["Embedded Raft Consensus (openraft + SQLite/Redb)"]
         VAULT["Secrets Vault + mTLS CA (TPM2 Auto-Unseal)"]
         RBAC["Auth / RBAC / OIDC"]
@@ -109,7 +109,7 @@ flowchart TB
     end
 
     subgraph NETSTOR["Host Infrastructure Plane"]
-        SDN["Linux SDN (Bridge/VLAN/VXLAN + Split-DNS *.offload.nexus)"]
+        SDN["Linux SDN (Bridge/VLAN/VXLAN + Split-DNS *.offload.klyro)"]
         TUN["Rust WireGuard / QUIC Outbound Reverse Tunnels"]
         ZFS["Local Storage (ZFS / LVM-thin / NVMe Cache)"]
         COMPUTE --> SDN
@@ -120,7 +120,7 @@ flowchart TB
     end
 
     subgraph CLOUD["External Cloud & Remote Targets"]
-        WORKER["nexus-worker Agent (Any VPS / Dedicated / Ephemeral Cloud GPU)"]
+        WORKER["klyro-worker Agent (Any VPS / Dedicated / Ephemeral Cloud GPU)"]
         OBJ["Cloud Object Storage (R2 / B2 / AWS S3)"]
         SLESS["Serverless Providers (Cloudflare / Lambda / Modal / RunPod)"]
         TUN <--> WORKER

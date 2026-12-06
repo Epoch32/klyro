@@ -34,9 +34,9 @@ export function NodeSnapshotsTab() {
       <section class="panel">
         <div class="panel-header">
           <div>
-            <div class="panel-title">Signed Nexus Updates</div>
+            <div class="panel-title">Signed Klyro Updates</div>
             <div class="panel-sub">
-              Auto-snapshots rootfs before upgrading Nexus packages while keeping workloads running.
+              Auto-snapshots rootfs before upgrading Klyro packages while keeping workloads running.
             </div>
           </div>
           <div class="row" style="gap: 6px">
@@ -56,7 +56,7 @@ export function NodeSnapshotsTab() {
                   disabled={updateBusy}
                   onClick={() => void runApplyUpdates(true)}
                 >
-                  Apply Nexus Updates
+                  Apply Klyro Updates
                 </button>
               )}
             </Show>
@@ -115,7 +115,7 @@ export function NodeSnapshotsTab() {
             <div class="empty">
               {() =>
                 updateInfo()
-                  ? `All Nexus packages are up to date on channel '${updateInfo()!.channel}'.`
+                  ? `All Klyro packages are up to date on channel '${updateInfo()!.channel}'.`
                   : "Click Check Updates to query the signed APT repository."
               }
             </div>
@@ -145,14 +145,14 @@ export function NodeSnapshotsTab() {
                         <td>
                           <span
                             class={
-                              p.is_nexus_package
+                              p.is_klyro_package
                                 ? "badge badge-accent"
                                 : p.requires_reboot
                                   ? "badge badge-peach"
                                   : "badge badge-muted"
                             }
                           >
-                            {p.is_nexus_package ? "nexus" : p.requires_reboot ? "reboot" : "os"}
+                            {p.is_klyro_package ? "klyro" : p.requires_reboot ? "reboot" : "os"}
                           </span>
                         </td>
                         <td class="mono panel-sub">{p.current_version}</td>

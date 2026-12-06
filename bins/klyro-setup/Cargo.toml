@@ -1,0 +1,16 @@
+[package]
+name = "klyro-setup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Interactive ratatui first-boot setup wizard for Klyro bare-metal appliances."
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+crossterm = "0.28"
+klyro-auth.workspace = true
+klyro-core.workspace = true
+ratatui = "0.29"

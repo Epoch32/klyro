@@ -142,7 +142,7 @@ export function AddProviderModal({
                 {() =>
                   editing()
                     ? "Update endpoint, region, or path-style mode. Leave keys blank to keep existing Vault credentials."
-                    : "Credentials are encrypted with AES-256-GCM inside Nexus Vault and never exposed to workloads."
+                    : "Credentials are encrypted with AES-256-GCM inside Klyro Vault and never exposed to workloads."
                 }
               </p>
             </div>
@@ -337,7 +337,7 @@ export function AddOffloadRouteModal({
             <div>
               <h2 class="panel-title">New Offload Route</h2>
               <p class="panel-sub">
-                Bind an encrypted S3 gateway bucket on s3.offload.nexus:9000 with hard monthly cost
+                Bind an encrypted S3 gateway bucket on s3.offload.klyro:9000 with hard monthly cost
                 &amp; egress caps.
               </p>
             </div>
@@ -393,7 +393,7 @@ export function AddOffloadRouteModal({
               <label class="field-label">Upstream Bucket Name</label>
               <input
                 class="input mono"
-                placeholder="nexus-cold-archive"
+                placeholder="klyro-cold-archive"
                 value={bucket}
                 onInput={(e: Event) => bucket.set((e.target as HTMLInputElement).value)}
               />

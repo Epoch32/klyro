@@ -1587,6 +1587,352 @@ dependencies = [
 ]
 
 [[package]]
+name = "klyro-auth"
+version = "0.1.0"
+dependencies = [
+ "axum 0.8.9",
+ "base64 0.22.1",
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "rand 0.8.8",
+ "rustls",
+ "rustls-pemfile",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+]
+
+[[package]]
+name = "klyro-container"
+version = "0.1.0"
+dependencies = [
+ "klyro-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
+name = "klyro-core"
+version = "0.1.0"
+dependencies = [
+ "schemars 0.8.22",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+ "walkdir",
+]
+
+[[package]]
+name = "klyro-daemon"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum 0.8.9",
+ "clap",
+ "futures-util",
+ "http-body-util",
+ "klyro-auth",
+ "klyro-container",
+ "klyro-core",
+ "klyro-engine-media",
+ "klyro-engine-s3",
+ "klyro-lxc",
+ "klyro-offload-router",
+ "klyro-proto",
+ "klyro-raft",
+ "klyro-sdn",
+ "klyro-telemetry",
+ "klyro-updater",
+ "klyro-vault",
+ "klyro-vmm",
+ "klyro-wasm-host",
+ "libc",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-stream",
+ "toml",
+ "tonic",
+ "tower 0.5.3",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "klyro-engine-edge"
+version = "0.1.0"
+dependencies = [
+ "axum 0.8.9",
+ "bytes",
+ "httparse",
+ "klyro-core",
+ "klyro-tunnel",
+ "klyro-vault",
+ "thiserror 2.0.21",
+ "tokio",
+ "tower 0.5.3",
+ "tracing",
+]
+
+[[package]]
+name = "klyro-engine-media"
+version = "0.1.0"
+dependencies = [
+ "axum 0.8.9",
+ "bytes",
+ "klyro-core",
+ "klyro-engine-s3",
+ "klyro-offload-router",
+ "klyro-provisioner",
+ "klyro-telemetry",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tower 0.5.3",
+]
+
+[[package]]
+name = "klyro-engine-s3"
+version = "0.1.0"
+dependencies = [
+ "axum 0.8.9",
+ "bytes",
+ "chrono",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "klyro-core",
+ "klyro-offload-router",
+ "klyro-telemetry",
+ "klyro-vault",
+ "rustls",
+ "rustls-pemfile",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tower 0.5.3",
+ "tracing",
+]
+
+[[package]]
+name = "klyro-engine-storage"
+version = "0.1.0"
+dependencies = [
+ "klyro-core",
+ "klyro-engine-s3",
+ "klyro-vault",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "zstd",
+]
+
+[[package]]
+name = "klyro-ffmpeg"
+version = "0.1.0"
+dependencies = [
+ "klyro-engine-media",
+ "serde_json",
+]
+
+[[package]]
+name = "klyro-lxc"
+version = "0.1.0"
+dependencies = [
+ "klyro-core",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "klyro-offload-router"
+version = "0.1.0"
+dependencies = [
+ "klyro-core",
+ "klyro-telemetry",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "klyro-proto"
+version = "0.1.0"
+dependencies = [
+ "prost",
+ "protoc-bin-vendored",
+ "tonic",
+ "tonic-build",
+]
+
+[[package]]
+name = "klyro-provisioner"
+version = "0.1.0"
+dependencies = [
+ "klyro-core",
+ "klyro-telemetry",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "klyro-raft"
+version = "0.1.0"
+dependencies = [
+ "klyro-core",
+ "klyro-proto",
+ "klyro-vault",
+ "openraft",
+ "redb",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tonic",
+]
+
+[[package]]
+name = "klyro-sdn"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "klyro-setup"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "crossterm",
+ "klyro-auth",
+ "klyro-core",
+ "ratatui",
+]
+
+[[package]]
+name = "klyro-telemetry"
+version = "0.1.0"
+dependencies = [
+ "klyro-core",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "klyro-tunnel"
+version = "0.1.0"
+dependencies = [
+ "klyro-vault",
+ "quinn",
+ "rustls",
+ "rustls-pemfile",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "klyro-updater"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "klyro-vault"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "base64 0.22.1",
+ "rand 0.8.8",
+ "rcgen",
+ "serde",
+ "sha2",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
+name = "klyro-vmm"
+version = "0.1.0"
+dependencies = [
+ "klyro-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "klyro-wasm-host"
+version = "0.1.0"
+dependencies = [
+ "klyro-core",
+ "klyro-offload-router",
+ "thiserror 2.0.21",
+ "wasmtime",
+]
+
+[[package]]
+name = "klyro-worker"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum 0.8.9",
+ "clap",
+ "klyro-core",
+ "klyro-engine-edge",
+ "klyro-telemetry",
+ "klyro-tunnel",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "klyroctl"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "klyro-container",
+ "klyro-core",
+ "klyro-proto",
+ "rustls",
+ "tokio",
+ "toml",
+ "tonic",
+ "walkdir",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1753,352 +2099,6 @@ name = "multiversion_no_op"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
-
-[[package]]
-name = "nexus-auth"
-version = "0.1.0"
-dependencies = [
- "axum 0.8.9",
- "base64 0.22.1",
- "bytes",
- "http-body-util",
- "hyper",
- "hyper-util",
- "rand 0.8.8",
- "rustls",
- "rustls-pemfile",
- "serde",
- "serde_json",
- "sha2",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
- "tracing",
-]
-
-[[package]]
-name = "nexus-container"
-version = "0.1.0"
-dependencies = [
- "nexus-core",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "toml",
-]
-
-[[package]]
-name = "nexus-core"
-version = "0.1.0"
-dependencies = [
- "schemars 0.8.22",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "toml",
- "walkdir",
-]
-
-[[package]]
-name = "nexus-daemon"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum 0.8.9",
- "clap",
- "futures-util",
- "http-body-util",
- "libc",
- "nexus-auth",
- "nexus-container",
- "nexus-core",
- "nexus-engine-media",
- "nexus-engine-s3",
- "nexus-lxc",
- "nexus-offload-router",
- "nexus-proto",
- "nexus-raft",
- "nexus-sdn",
- "nexus-telemetry",
- "nexus-updater",
- "nexus-vault",
- "nexus-vmm",
- "nexus-wasm-host",
- "rustls",
- "serde",
- "serde_json",
- "tokio",
- "tokio-stream",
- "toml",
- "tonic",
- "tower 0.5.3",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "nexus-engine-edge"
-version = "0.1.0"
-dependencies = [
- "axum 0.8.9",
- "bytes",
- "httparse",
- "nexus-core",
- "nexus-tunnel",
- "nexus-vault",
- "thiserror 2.0.21",
- "tokio",
- "tower 0.5.3",
- "tracing",
-]
-
-[[package]]
-name = "nexus-engine-media"
-version = "0.1.0"
-dependencies = [
- "axum 0.8.9",
- "bytes",
- "nexus-core",
- "nexus-engine-s3",
- "nexus-offload-router",
- "nexus-provisioner",
- "nexus-telemetry",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tower 0.5.3",
-]
-
-[[package]]
-name = "nexus-engine-s3"
-version = "0.1.0"
-dependencies = [
- "axum 0.8.9",
- "bytes",
- "chrono",
- "http-body-util",
- "hyper",
- "hyper-util",
- "nexus-core",
- "nexus-offload-router",
- "nexus-telemetry",
- "nexus-vault",
- "rustls",
- "rustls-pemfile",
- "serde",
- "serde_json",
- "sha2",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
- "tower 0.5.3",
- "tracing",
-]
-
-[[package]]
-name = "nexus-engine-storage"
-version = "0.1.0"
-dependencies = [
- "nexus-core",
- "nexus-engine-s3",
- "nexus-vault",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "zstd",
-]
-
-[[package]]
-name = "nexus-ffmpeg"
-version = "0.1.0"
-dependencies = [
- "nexus-engine-media",
- "serde_json",
-]
-
-[[package]]
-name = "nexus-lxc"
-version = "0.1.0"
-dependencies = [
- "nexus-core",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "nexus-offload-router"
-version = "0.1.0"
-dependencies = [
- "nexus-core",
- "nexus-telemetry",
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "nexus-proto"
-version = "0.1.0"
-dependencies = [
- "prost",
- "protoc-bin-vendored",
- "tonic",
- "tonic-build",
-]
-
-[[package]]
-name = "nexus-provisioner"
-version = "0.1.0"
-dependencies = [
- "nexus-core",
- "nexus-telemetry",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "nexus-raft"
-version = "0.1.0"
-dependencies = [
- "nexus-core",
- "nexus-proto",
- "nexus-vault",
- "openraft",
- "redb",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tonic",
-]
-
-[[package]]
-name = "nexus-sdn"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "nexus-setup"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "crossterm",
- "nexus-auth",
- "nexus-core",
- "ratatui",
-]
-
-[[package]]
-name = "nexus-telemetry"
-version = "0.1.0"
-dependencies = [
- "nexus-core",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "nexus-tunnel"
-version = "0.1.0"
-dependencies = [
- "nexus-vault",
- "quinn",
- "rustls",
- "rustls-pemfile",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "nexus-updater"
-version = "0.1.0"
-dependencies = [
- "serde",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "nexus-vault"
-version = "0.1.0"
-dependencies = [
- "aes-gcm",
- "base64 0.22.1",
- "rand 0.8.8",
- "rcgen",
- "serde",
- "sha2",
- "thiserror 2.0.21",
- "zeroize",
-]
-
-[[package]]
-name = "nexus-vmm"
-version = "0.1.0"
-dependencies = [
- "nexus-core",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
-]
-
-[[package]]
-name = "nexus-wasm-host"
-version = "0.1.0"
-dependencies = [
- "nexus-core",
- "nexus-offload-router",
- "thiserror 2.0.21",
- "wasmtime",
-]
-
-[[package]]
-name = "nexus-worker"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum 0.8.9",
- "clap",
- "nexus-core",
- "nexus-engine-edge",
- "nexus-telemetry",
- "nexus-tunnel",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "nexusctl"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "nexus-container",
- "nexus-core",
- "nexus-proto",
- "rustls",
- "tokio",
- "toml",
- "tonic",
- "walkdir",
-]
 
 [[package]]
 name = "nom"

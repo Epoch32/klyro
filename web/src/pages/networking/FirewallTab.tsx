@@ -47,7 +47,7 @@ export function FirewallTab() {
       const ok = await askConfirm({
         title: "Switch default input policy to Drop?",
         description:
-          "Blocks unsolicited inbound traffic except loopback, established connections, SDN bridge (nxbr0), SSH (22), HTTP (80), HTTPS (443), Nexus gRPC (50051), and your explicit Accept rules.",
+          "Blocks unsolicited inbound traffic except loopback, established connections, SDN bridge (nxbr0), SSH (22), HTTP (80), HTTPS (443), Klyro gRPC (50051), and your explicit Accept rules.",
         confirmLabel: "Set Default Drop"
       });
       if (!ok) return;
@@ -219,7 +219,7 @@ export function FirewallTab() {
           </div>
           <div class="kv-item">
             <span class="kv-key">Managed nftables</span>
-            <span class="kv-val mono">inet nexus_fw, ip nexus_nat</span>
+            <span class="kv-val mono">inet klyro_fw, ip klyro_nat</span>
           </div>
         </div>
 
@@ -229,7 +229,7 @@ export function FirewallTab() {
               <div class="row" style="gap: 8px; align-items: center">
                 <AlertTriangle size={14} />
                 <span>
-                  UFW is active on this host. Nexus uses isolated nftables tables, but UFW rules are
+                  UFW is active on this host. Klyro uses isolated nftables tables, but UFW rules are
                   also evaluated.
                 </span>
               </div>

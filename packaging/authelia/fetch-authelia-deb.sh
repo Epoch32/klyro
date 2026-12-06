@@ -44,9 +44,9 @@ Version: ${VERSION}
 Section: admin
 Priority: optional
 Architecture: ${ARCH}
-Maintainer: Nexus Maintainers <taco.xr@proton.me>
+Maintainer: Klyro Maintainers <taco.xr@proton.me>
 Depends: ca-certificates
-Description: Authelia OIDC & authentication portal bundled for Nexus
+Description: Authelia OIDC & authentication portal bundled for Klyro
 EOF
 
 dpkg-deb --build --root-owner-group "${PKG_DIR}" "${OUT_PATH}"

@@ -15,9 +15,9 @@ egress_per_gb_usd = 0.0
 class_a_per_million_usd = 4.50
 class_b_per_million_usd = 0.36
 
-# 2. BYO static VPS running standalone `nexus-worker` (HTTP Edge + CPU fallback transcode)
+# 2. BYO static VPS running standalone `klyro-worker` (HTTP Edge + CPU fallback transcode)
 [provider.hetzner_edge_eu]
-kind = "nexus_worker"
+kind = "klyro_worker"
 tunnel_id = "worker-hel1-edge-01"
 capabilities = ["http_edge", "media_transcode_cpu"]
 region = "eu-central"
@@ -36,7 +36,7 @@ min_nodes = 0
 max_nodes = 2
 idle_shutdown_seconds = 300
 deadman_timeout_seconds = 600
-worker_bootstrap = "nexus-worker --role media_transcode_gpu"
+worker_bootstrap = "klyro-worker --role media_transcode_gpu"
 allowed_domains = ["api.runpod.io"]
 
 [provider.runpod_gpu_burst.pricing]
@@ -51,11 +51,11 @@ container_disk_gb = 20
 [provider.modal_transcode]
 kind = "serverless"
 driver = "wasm://drivers/modal-adapter.wasm"
-endpoint = "https://nexus--transcode.modal.run"
+endpoint = "https://klyro--transcode.modal.run"
 credentials = "vault://providers/modal"
 timeout = "5m"
 cold_start_ms = 1200
-allowed_domains = ["nexus--transcode.modal.run"]
+allowed_domains = ["klyro--transcode.modal.run"]
 
 [provider.modal_transcode.pricing]
 compute_per_second_usd = 0.00022

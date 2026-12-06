@@ -20,8 +20,8 @@ export function BucketBrowserModal({
   const busy = signal(false);
 
   // Quick upload form
-  const keyInput = signal("nexus-test.txt");
-  const bodyInput = signal("Hello from Nexus Transparent Cloud Offload!");
+  const keyInput = signal("klyro-test.txt");
+  const bodyInput = signal("Hello from Klyro Transparent Cloud Offload!");
 
   async function refresh(id: string) {
     loading.set(true);

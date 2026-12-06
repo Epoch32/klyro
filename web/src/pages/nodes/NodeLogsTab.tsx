@@ -131,7 +131,7 @@ export function NodeLogsTab() {
           <input
             class="input mono"
             style="width: 170px"
-            placeholder="Unit (e.g. nexusd)"
+            placeholder="Unit (e.g. klyrod)"
             value={unit}
             onInput={(e: Event) => unit.set((e.target as HTMLInputElement).value)}
             onKeyDown={(e: KeyboardEvent) => {

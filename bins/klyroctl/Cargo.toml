@@ -1,0 +1,20 @@
+[package]
+name = "klyroctl"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Command-line interface, manifest validator, and mTLS gRPC client for Klyro."
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+klyro-container.workspace = true
+klyro-core.workspace = true
+klyro-proto.workspace = true
+rustls.workspace = true
+tokio.workspace = true
+toml.workspace = true
+tonic.workspace = true
+walkdir.workspace = true

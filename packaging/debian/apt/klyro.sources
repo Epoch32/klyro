@@ -1,0 +1,6 @@
+Types: deb
+URIs: https://epoch32.github.io/klyro/apt
+Suites: bookworm
+Components: stable
+Architectures: amd64 arm64
+Signed-By: /usr/share/keyrings/klyro-archive-keyring.gpg

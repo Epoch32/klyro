@@ -6,7 +6,7 @@ kind = "oci"
 image = "ghcr.io/jellyfin/jellyfin:latest"
 restart = "unless_stopped"
 network = "sdn.default"
-dns_name = "jellyfin.oci.nexus"
+dns_name = "jellyfin.oci.klyro"
 
 [workload.jellyfin.resources]
 vcpus = 4
@@ -26,7 +26,7 @@ kind = "vm"
 vmm = "cloud_hypervisor"
 image = "debian-12-cloud"
 network = "sdn.default"
-dns_name = "analytics.vm.nexus"
+dns_name = "analytics.vm.klyro"
 
 [workload.analytics_vm.resources]
 vcpus = 4
@@ -44,7 +44,7 @@ template = "debian-12"
 unprivileged = true
 rootfs_size = "40GiB"
 network = "sdn.default"
-dns_name = "build.lxc.nexus"
+dns_name = "build.lxc.klyro"
 
 [workload.build_box.resources]
 vcpus = 4
@@ -59,6 +59,6 @@ control_plane_nodes = 1
 worker_nodes = 2
 node_spec = { vcpus = 4, memory = "8GiB", disk = "60GiB" }
 network = "sdn.k8s_prod"
-storage_csi = "nexus-csi"
+storage_csi = "klyro-csi"
 inject_offload_dns = true
 edge_offload = "offload.public_web"

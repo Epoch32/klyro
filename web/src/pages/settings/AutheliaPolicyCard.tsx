@@ -12,8 +12,8 @@ export function AutheliaPolicyCard(props: {
   const section = signal<PolicySection>("security");
   const savingCfg = signal(false);
   const defaultPolicy = signal("one_factor");
-  const totpIssuer = signal("Nexus");
-  const webauthnName = signal("Nexus Appliance");
+  const totpIssuer = signal("Klyro");
+  const webauthnName = signal("Klyro Appliance");
   const maxRetries = signal("5");
   const findTime = signal("2m");
   const banTime = signal("5m");
@@ -36,8 +36,8 @@ export function AutheliaPolicyCard(props: {
     if (syncedFor() === sig) return;
     syncedFor.set(sig);
     defaultPolicy.set(data.config.default_policy || "one_factor");
-    totpIssuer.set(data.config.totp_issuer || "Nexus");
-    webauthnName.set(data.config.webauthn_display_name || "Nexus Appliance");
+    totpIssuer.set(data.config.totp_issuer || "Klyro");
+    webauthnName.set(data.config.webauthn_display_name || "Klyro Appliance");
     maxRetries.set(String(data.config.regulation.max_retries || 5));
     findTime.set(data.config.regulation.find_time || "2m");
     banTime.set(data.config.regulation.ban_time || "5m");
@@ -69,8 +69,8 @@ export function AutheliaPolicyCard(props: {
     try {
       await api.updateAutheliaConfig({
         default_policy: defaultPolicy(),
-        totp_issuer: totpIssuer().trim() || "Nexus",
-        webauthn_display_name: webauthnName().trim() || "Nexus Appliance",
+        totp_issuer: totpIssuer().trim() || "Klyro",
+        webauthn_display_name: webauthnName().trim() || "Klyro Appliance",
         regulation: {
           max_retries: Math.max(1, Number(maxRetries()) || 5),
           find_time: findTime().trim() || "2m",
@@ -264,7 +264,7 @@ export function AutheliaPolicyCard(props: {
                   <label class="field-label">Subject (optional)</label>
                   <input
                     class="input mono"
-                    placeholder="group:nexus-admins"
+                    placeholder="group:klyro-admins"
                     value={newRuleSubject}
                     onInput={(e: Event) => newRuleSubject.set((e.target as HTMLInputElement).value)}
                   />
@@ -351,7 +351,7 @@ export function AutheliaPolicyCard(props: {
                       notifierMode.set((e.target as HTMLSelectElement).value)
                     }
                   >
-                    <option value="filesystem">Filesystem (Show Link in Nexus UI)</option>
+                    <option value="filesystem">Filesystem (Show Link in Klyro UI)</option>
                     <option value="smtp">SMTP Email Server</option>
                   </select>
                 </div>
@@ -373,7 +373,7 @@ export function AutheliaPolicyCard(props: {
                         <label class="field-label">Sender</label>
                         <input
                           class="input mono"
-                          placeholder="Nexus SSO <noreply@example.com>"
+                          placeholder="Klyro SSO <noreply@example.com>"
                           value={smtpSender}
                           onInput={(e: Event) =>
                             smtpSender.set((e.target as HTMLInputElement).value)

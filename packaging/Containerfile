@@ -34,9 +34,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable \
     && rustc --version && cargo --version
 
-COPY container-build.sh /usr/local/bin/nexus-build
-RUN chmod +x /usr/local/bin/nexus-build
+COPY container-build.sh /usr/local/bin/klyro-build
+RUN chmod +x /usr/local/bin/klyro-build
 
 WORKDIR /src
-ENTRYPOINT ["/usr/local/bin/nexus-build"]
+ENTRYPOINT ["/usr/local/bin/klyro-build"]
 CMD ["deb"]

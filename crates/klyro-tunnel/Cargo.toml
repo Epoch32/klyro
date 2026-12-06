@@ -1,0 +1,21 @@
+[package]
+name = "klyro-tunnel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Mutually-authenticated QUIC outbound reverse tunnel and worker stream multiplexer for Klyro."
+
+[dependencies]
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
+rustls.workspace = true
+rustls-pemfile = "2"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+klyro-vault.workspace = true

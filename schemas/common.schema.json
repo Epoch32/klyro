@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://schemas.nexus.dev/v1/common.schema.json",
-  "title": "Nexus Common Schema Definitions",
-  "description": "Shared canonical primitive types, URIs, pricing models, and routing policy structures reused across Nexus TOML manifests.",
+  "$id": "https://schemas.klyro.dev/v1/common.schema.json",
+  "title": "Klyro Common Schema Definitions",
+  "description": "Shared canonical primitive types, URIs, pricing models, and routing policy structures reused across Klyro TOML manifests.",
   "definitions": {
     "SchemaVersion": {
       "type": "string",
@@ -28,7 +28,7 @@
     "VaultUri": {
       "type": "string",
       "pattern": "^vault://[a-zA-Z0-9._/-]+$",
-      "description": "Reference to a secret stored in the encrypted Nexus Vault (e.g., 'vault://providers/cloudflare_r2')."
+      "description": "Reference to a secret stored in the encrypted Klyro Vault (e.g., 'vault://providers/cloudflare_r2')."
     },
     "DriverUri": {
       "type": "string",
@@ -43,12 +43,12 @@
     "PolicyExpr": {
       "type": "string",
       "minLength": 3,
-      "description": "Boolean telemetry predicate evaluated by nexus-offload-router (e.g., 'local.gpu.util > 80% || local.gpu.sessions >= 3')."
+      "description": "Boolean telemetry predicate evaluated by klyro-offload-router (e.g., 'local.gpu.util > 80% || local.gpu.sessions >= 3')."
     },
     "Hostname": {
       "type": "string",
       "pattern": "^(\\*\\.)?[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$",
-      "description": "Valid DNS hostname or wildcard domain (e.g., 'stream.example.com', 's3.offload.nexus')."
+      "description": "Valid DNS hostname or wildcard domain (e.g., 'stream.example.com', 's3.offload.klyro')."
     },
     "PricingSpec": {
       "type": "object",

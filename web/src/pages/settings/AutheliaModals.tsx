@@ -57,7 +57,7 @@ export function EnableLldapModal({
             <div>
               <h2 class="panel-title">Enable LLDAP Directory</h2>
               <p class="panel-sub">
-                Starts lldap.service, creates nexus-admins / nexus-operators / nexus-viewers groups,
+                Starts lldap.service, creates klyro-admins / klyro-operators / klyro-viewers groups,
                 and switches Authelia to LDAP authentication.
               </p>
             </div>
@@ -69,7 +69,7 @@ export function EnableLldapModal({
             <label class="field-label">Directory Domain (for Base DN)</label>
             <input
               class="input mono"
-              placeholder="nexus.example.com"
+              placeholder="klyro.example.com"
               value={domain}
               onInput={(e: Event) => domain.set((e.target as HTMLInputElement).value)}
             />
@@ -113,7 +113,7 @@ export function UserEditorModal({
   const displayName = signal("");
   const email = signal("");
   const password = signal("");
-  const selectedGroups = signal<string[]>(["nexus-viewers"]);
+  const selectedGroups = signal<string[]>(["klyro-viewers"]);
   const busy = signal(false);
 
   effect(() => {
@@ -130,7 +130,7 @@ export function UserEditorModal({
       displayName.set("");
       email.set("");
       password.set("");
-      selectedGroups.set(["nexus-viewers"]);
+      selectedGroups.set(["klyro-viewers"]);
     }
   });
 
@@ -190,7 +190,7 @@ export function UserEditorModal({
           .filter((n) => !n.startsWith("lldap_"));
         const groupList = assignable.length
           ? assignable
-          : ["nexus-admins", "nexus-operators", "nexus-viewers"];
+          : ["klyro-admins", "klyro-operators", "klyro-viewers"];
         return (
           <form class="dialog-form" onSubmit={(e: Event) => void handleSubmit(e)}>
             <div class="dialog-head">
@@ -259,7 +259,7 @@ export function UserEditorModal({
             </div>
 
             <div class="field">
-              <label class="field-label">Groups &amp; Nexus RBAC Roles</label>
+              <label class="field-label">Groups &amp; Klyro RBAC Roles</label>
               <div class="pills" style="flex-wrap: wrap">
                 {groupList.map((g) => (
                   <button

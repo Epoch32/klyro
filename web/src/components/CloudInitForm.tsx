@@ -102,7 +102,7 @@ export function CloudInitFields(props: { draft: CloudInitDraft; alwaysExpanded?:
                 <label class="field-label">Username</label>
                 <input
                   class="input mono"
-                  placeholder="nexus"
+                  placeholder="klyro"
                   value={d.username}
                   onInput={(e: Event) => d.username.set((e.target as HTMLInputElement).value)}
                 />

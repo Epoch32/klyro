@@ -1,0 +1,184 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without leading v (e.g. 0.40.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  meta:
+    name: Resolve Release Version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+      prerelease: ${{ steps.ver.outputs.prerelease }}
+    steps:
+      - id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="${{ inputs.version }}"
+            VERSION="${VERSION#v}"
+            TAG="v${VERSION}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            VERSION="${TAG#v}"
+          fi
+          if echo "${VERSION}" | grep -q '-'; then
+            PRERELEASE="true"
+          else
+            PRERELEASE="false"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
+
+  build-ui:
+    name: Build Web UI
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci
+      - run: npm --prefix web run typecheck
+      - run: npm --prefix web run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: klyro-web-dist
+          path: web/dist
+
+  build-packages:
+    name: Build Debian Packages (${{ matrix.arch }})
+    needs: [meta, build-ui]
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.arch }}
+      - name: Install packaging dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake pkg-config dpkg-dev apt-utils
+      - uses: actions/download-artifact@v4
+        with:
+          name: klyro-web-dist
+          path: web/dist
+      - name: Build .deb packages
+        run: ./packaging/debian/build-deb.sh "${{ needs.meta.outputs.version }}" "${{ matrix.arch }}"
+      - name: Build standalone binary tarball
+        run: |
+          VER="${{ needs.meta.outputs.version }}"
+          ARCH="${{ matrix.arch }}"
+          STAGE="$(mktemp -d)"
+          mkdir -p "${STAGE}/klyro-v${VER}-linux-${ARCH}/web"
+          cp target/release/klyrod target/release/klyroctl target/release/klyro-worker target/release/klyro-ffmpeg target/release/klyro-setup "${STAGE}/klyro-v${VER}-linux-${ARCH}/"
+          cp -a web/dist/. "${STAGE}/klyro-v${VER}-linux-${ARCH}/web/"
+          tar -czf "dist/deb/klyro-v${VER}-linux-${ARCH}.tar.gz" -C "${STAGE}" "klyro-v${VER}-linux-${ARCH}"
+          rm -rf "${STAGE}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-${{ matrix.arch }}
+          path: dist/deb/*
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [meta, build-packages]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-assets-*
+          path: release-out
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-out
+        run: sha256sum *.deb *.tar.gz > SHA256SUMS.txt
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.meta.outputs.tag }}
+          name: Klyro ${{ needs.meta.outputs.tag }}
+          prerelease: ${{ needs.meta.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+          files: release-out/*
+
+  publish-apt-repo:
+    name: Publish APT Repository (GitHub Pages)
+    needs: [meta, publish-release]
+    if: needs.meta.outputs.prerelease == 'false'
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install APT repo tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends dpkg-dev apt-utils gnupg
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-assets-*
+          path: dist/deb
+          merge-multiple: true
+      - name: Import GPG key (if configured)
+        id: gpg
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        run: |
+          if [ -n "$GPG_PRIVATE_KEY" ]; then
+            echo "$GPG_PRIVATE_KEY" | gpg --batch --import
+            KEY_ID=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')
+            echo "key_id=${KEY_ID}" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build multi-arch static APT repository
+        env:
+          KLYRO_GPG_KEY_ID: ${{ steps.gpg.outputs.key_id }}
+          KLYRO_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          ./packaging/repo/build-apt-repo.sh stable bookworm amd64 arm64
+          mkdir -p pages-site/apt
+          cp -a dist/apt-repo/. pages-site/apt/
+          cat > pages-site/index.html <<'HTML'
+          <!doctype html>
+          <html lang="en">
+          <head><meta charset="utf-8"><title>Klyro APT Repository</title></head>
+          <body style="font-family:system-ui,sans-serif;max-width:680px;margin:48px auto;padding:0 18px;background:#0a0a0c;color:#f3f3f7">
+            <h1>Klyro Debian APT Repository</h1>
+            <p>Install Klyro on Debian 12/13 (amd64 / arm64):</p>
+            <pre style="background:#131317;padding:14px;border-radius:10px;overflow:auto">curl -fsSL https://raw.githubusercontent.com/Epoch32/klyro/main/packaging/debian/install.sh | sudo bash</pre>
+            <p><a href="https://github.com/Epoch32/klyro/releases" style="color:#b4a7e8">View GitHub Releases →</a></p>
+          </body>
+          </html>
+          HTML
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages-site
+      - id: deployment
+        uses: actions/deploy-pages@v4

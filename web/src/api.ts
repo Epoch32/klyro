@@ -272,12 +272,12 @@ export const api = {
       body: JSON.stringify({ files, dry_run: dryRun })
     }),
   checkUpdates: () => apiFetch<UpdateCheckResponse>("/v1/updates/check"),
-  applyUpdates: (nexusOnly: boolean, dryRun = false) =>
+  applyUpdates: (klyroOnly: boolean, dryRun = false) =>
     apiFetch<{ applied: boolean; snapshot_id?: string; message: string; reboot_required: boolean }>(
       "/v1/updates/apply",
       {
         method: "POST",
-        body: JSON.stringify({ nexus_only: nexusOnly, dry_run: dryRun })
+        body: JSON.stringify({ klyro_only: klyroOnly, dry_run: dryRun })
       }
     ),
   snapshots: () => apiFetch<{ snapshots: SnapshotItem[] }>("/v1/updates/snapshots"),

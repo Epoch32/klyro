@@ -336,7 +336,7 @@ export function AutheliaTab() {
                   <div>
                     <div class="panel-title">Directory Users &amp; Groups (LLDAP)</div>
                     <div class="panel-sub">
-                      Groups nexus-admins, nexus-operators, and nexus-viewers map directly to Nexus RBAC.
+                      Groups klyro-admins, klyro-operators, and klyro-viewers map directly to Klyro RBAC.
                     </div>
                   </div>
                   <button
@@ -393,7 +393,7 @@ export function AutheliaTab() {
                                 .map((g) => (
                                   <span
                                     class={
-                                      g === "nexus-admins"
+                                      g === "klyro-admins"
                                         ? "badge badge-accent"
                                         : "badge badge-muted"
                                     }
@@ -450,9 +450,9 @@ export function AutheliaTab() {
                     >
                       {(g) => {
                         const builtin =
-                          g.display_name === "nexus-admins" ||
-                          g.display_name === "nexus-operators" ||
-                          g.display_name === "nexus-viewers";
+                          g.display_name === "klyro-admins" ||
+                          g.display_name === "klyro-operators" ||
+                          g.display_name === "klyro-viewers";
                         return (
                           <span class="badge badge-muted" style="gap: 6px">
                             <span>{g.display_name}</span>
@@ -525,8 +525,8 @@ export function AutheliaTab() {
               <tbody>
                 <tr>
                   <td>
-                    <div style="font-weight: 700">Nexus Control Plane</div>
-                    <div class="mono panel-sub">nexus-ui</div>
+                    <div style="font-weight: 700">Klyro Control Plane</div>
+                    <div class="mono panel-sub">klyro-ui</div>
                   </td>
                   <td>
                     <span class="badge badge-sage">Built-in</span>

@@ -51,7 +51,7 @@ export function AddFirewallRuleModal({
           <div class="dialog-head">
             <div>
               <h2 class="panel-title">Add Firewall Rule</h2>
-              <p class="panel-sub">Adds an nftables rule to table inet nexus_fw.</p>
+              <p class="panel-sub">Adds an nftables rule to table inet klyro_fw.</p>
             </div>
             <button type="button" class="btn btn-ghost btn-sm" onClick={() => open.set(false)}>
               ✕

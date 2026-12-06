@@ -1,5 +1,5 @@
 {
-  "$id": "https://schemas.nexus.dev/v1/providers.schema.json",
+  "$id": "https://schemas.klyro.dev/v1/providers.schema.json",
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
@@ -140,7 +140,7 @@
             },
             "kind": {
               "enum": [
-                "nexus_worker"
+                "klyro_worker"
               ],
               "type": "string"
             },
@@ -328,7 +328,7 @@
       "type": "string"
     },
     "VaultUri": {
-      "description": "Encrypted Nexus Vault secret URI (e.g., 'vault://providers/cloudflare_r2').",
+      "description": "Encrypted Klyro Vault secret URI (e.g., 'vault://providers/cloudflare_r2').",
       "pattern": "^vault://[a-zA-Z0-9._/-]+$",
       "type": "string"
     },
@@ -359,6 +359,6 @@
   "required": [
     "provider"
   ],
-  "title": "Nexus Providers Manifest (providers.toml)",
+  "title": "Klyro Providers Manifest (providers.toml)",
   "type": "object"
 }

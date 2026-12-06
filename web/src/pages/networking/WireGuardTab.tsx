@@ -158,7 +158,7 @@ export function WireGuardTab() {
     const blob = new Blob([bundle.client_config], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    const safe = bundle.peer.name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-") || "nexus-vpn";
+    const safe = bundle.peer.name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-") || "klyro-vpn";
     a.href = url;
     a.download = `${safe}.conf`;
     a.click();
@@ -228,7 +228,7 @@ export function WireGuardTab() {
                 </span>
               </div>
               <div class="panel-sub">
-                Private encrypted access to 10.88.0.0/24 workloads and .nexus Split-DNS — zero third-party
+                Private encrypted access to 10.88.0.0/24 workloads and .klyro Split-DNS — zero third-party
                 accounts. Remember to forward UDP port on your router if behind NAT.
               </div>
             </div>
@@ -262,7 +262,7 @@ export function WireGuardTab() {
               <label class="field-label">Public Endpoint (Hostname or Static IP)</label>
               <input
                 class="input mono"
-                placeholder="nexus.example.com"
+                placeholder="klyro.example.com"
                 value={endpoint}
                 onInput={(e: Event) => endpoint.set((e.target as HTMLInputElement).value)}
               />

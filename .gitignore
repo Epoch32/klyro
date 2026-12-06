@@ -2,7 +2,8 @@
 /target
 **/*.rs.bk
 
-# Nexus local runtime, generated plugin schema cache, and packaged artifacts
+# Klyro local runtime, generated plugin schema cache, and packaged artifacts
+/.klyro
 /.nexus
 /dist
 /web/node_modules

@@ -137,7 +137,7 @@ function Shell() {
         <div class="row" style="justify-content: space-between; flex-wrap: nowrap">
           <Link href="/" class="brand" activeClass="" onClick={closeNav}>
             <span class="brand-mark">◆</span>
-            <span>nexus</span>
+            <span>klyro</span>
           </Link>
           <button
             type="button"
@@ -332,7 +332,7 @@ function Shell() {
               <span>
                 {() =>
                   connectionState() === "live"
-                    ? host()?.hostname ?? "nexusd"
+                    ? host()?.hostname ?? "klyrod"
                     : "Reconnecting…"
                 }
               </span>
@@ -447,11 +447,11 @@ export function App() {
                 <div class="auth-card" style="gap: 14px">
                   <div class="brand" style="padding: 0">
                     <span class="brand-mark">◆</span>
-                    <span>nexus</span>
+                    <span>klyro</span>
                   </div>
                   <div class="skeleton" style="height: 16px; width: 62%" />
                   <div class="skeleton" style="height: 12px; width: 90%" />
-                  <span class="panel-sub">Connecting to Nexus control plane…</span>
+                  <span class="panel-sub">Connecting to Klyro control plane…</span>
                 </div>
               </div>
             }
@@ -464,10 +464,10 @@ export function App() {
                     <div class="auth-card">
                       <div class="brand" style="padding: 0">
                         <span class="brand-mark">◆</span>
-                        <span>nexus</span>
+                        <span>klyro</span>
                       </div>
                       <div>
-                        <h1 class="page-title">Sign in to Nexus</h1>
+                        <h1 class="page-title">Sign in to Klyro</h1>
                         <p class="page-subtitle">
                           Authenticate via OIDC + PKCE using your bundled Authelia identity provider.
                         </p>

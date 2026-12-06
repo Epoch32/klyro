@@ -58,7 +58,7 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
   const detailCi: CloudInitDraft = {
     enabled: signal(true),
     hostname: signal(""),
-    username: signal("nexus"),
+    username: signal("klyro"),
     password: signal(""),
     sshPwauth: signal(true),
     sshKeysText: signal(""),

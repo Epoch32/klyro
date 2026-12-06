@@ -18,7 +18,7 @@ export function SplitDnsTab() {
 
   // DNS / DHCP config modal
   const cfgOpen = signal(false);
-  const cfgDomain = signal("nexus");
+  const cfgDomain = signal("klyro");
   const cfgUpstreams = signal("1.1.1.1, 8.8.8.8");
   const cfgDhcp = signal(true);
   const cfgBusy = signal(false);
@@ -37,7 +37,7 @@ export function SplitDnsTab() {
 
   function openConfigDialog() {
     const d = dnsmasq();
-    cfgDomain.set(d?.domain || "nexus");
+    cfgDomain.set(d?.domain || "klyro");
     cfgUpstreams.set((d?.upstream_servers ?? ["1.1.1.1", "8.8.8.8"]).join(", "));
     cfgDhcp.set(d?.dhcp_enabled ?? true);
     cfgOpen.set(true);
@@ -109,7 +109,7 @@ export function SplitDnsTab() {
     cfgBusy.set(true);
     try {
       const res = await api.updateDnsConfig({
-        domain: cfgDomain().trim() || "nexus",
+        domain: cfgDomain().trim() || "klyro",
         upstream_servers: servers,
         enable_dhcp: cfgDhcp()
       });
@@ -278,7 +278,7 @@ export function SplitDnsTab() {
           <tbody>
             <tr>
               <td class="mono" style="font-weight: 700">
-                {() => `*.offload.${dnsmasq()?.domain ?? "nexus"}`}
+                {() => `*.offload.${dnsmasq()?.domain ?? "klyro"}`}
               </td>
               <td>
                 <span class="badge badge-accent">WILDCARD A</span>
@@ -335,7 +335,7 @@ export function SplitDnsTab() {
                 <h2 class="panel-title">Add Custom DNS Record</h2>
                 <p class="panel-sub">
                   Resolve any internal hostname from VMs and LXCs. Bare names automatically get{" "}
-                  <span class="mono">{`.${dnsmasq()?.domain ?? "nexus"}`}</span> appended.
+                  <span class="mono">{`.${dnsmasq()?.domain ?? "klyro"}`}</span> appended.
                 </p>
               </div>
               <button type="button" class="btn btn-ghost btn-sm" onClick={() => addOpen.set(false)}>
@@ -391,7 +391,7 @@ export function SplitDnsTab() {
               <label class="field-label">Internal Zone Domain</label>
               <input
                 class="input mono"
-                placeholder="nexus"
+                placeholder="klyro"
                 value={cfgDomain}
                 onInput={(e: Event) => cfgDomain.set((e.target as HTMLInputElement).value)}
               />

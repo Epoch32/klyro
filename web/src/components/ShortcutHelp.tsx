@@ -26,7 +26,7 @@ export function ShortcutHelpDialog() {
               <Keyboard size={16} color="#b4a7e8" />
               <div>
                 <h2 class="panel-title">Keyboard Shortcuts</h2>
-                <p class="panel-sub">Navigate Nexus without leaving the keyboard.</p>
+                <p class="panel-sub">Navigate Klyro without leaving the keyboard.</p>
               </div>
             </div>
             <button

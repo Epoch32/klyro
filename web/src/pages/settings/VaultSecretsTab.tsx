@@ -144,7 +144,7 @@ export function VaultSecretsTab() {
                         <div class="empty">
                           {() =>
                             secretPaths().length === 0
-                              ? "No secrets stored in Nexus Vault yet."
+                              ? "No secrets stored in Klyro Vault yet."
                               : "No secrets match your filter."
                           }
                         </div>

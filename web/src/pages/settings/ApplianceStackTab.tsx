@@ -100,11 +100,11 @@ export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
   const ssoBusy = signal(false);
 
   const allServices = computed<HostServiceInfo[]>(() => host()?.services ?? []);
-  const nexusdSvc = computed(() => allServices().find((s) => s.name === "nexusd"));
+  const klyrodSvc = computed(() => allServices().find((s) => s.name === "klyrod"));
   const kvmSvc = computed(() => allServices().find((s) => s.name === "kvm"));
 
   const managedServices = computed(() =>
-    allServices().filter((s) => s.name !== "nexusd" && s.name !== "kvm")
+    allServices().filter((s) => s.name !== "klyrod" && s.name !== "kvm")
   );
   const readyCount = computed(
     () =>
@@ -385,7 +385,7 @@ export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
           <div class="kv-item">
             <span class="kv-key">Control Plane</span>
             <span class="kv-val mono">
-              {() => (nexusdSvc() ? `nexusd (${nexusdSvc()!.detail})` : "nexusd")}
+              {() => (klyrodSvc() ? `klyrod (${klyrodSvc()!.detail})` : "klyrod")}
             </span>
           </div>
         </div>
@@ -437,7 +437,7 @@ export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
                   <label class="field-label">Hostname or Public Domain</label>
                   <input
                     class="input mono"
-                    placeholder={() => `${host()?.hostname ?? "nexus"}.local`}
+                    placeholder={() => `${host()?.hostname ?? "klyro"}.local`}
                     value={ssoDomain}
                     onInput={(e: Event) => ssoDomain.set((e.target as HTMLInputElement).value)}
                   />

@@ -134,7 +134,7 @@ export function ConsolePage() {
                     target={item.target}
                     title={
                       item.target === "host"
-                        ? `Host Shell · ${host()?.hostname ?? "nexus"}`
+                        ? `Host Shell · ${host()?.hostname ?? "klyro"}`
                         : `Workload Console · ${item.target.replace("workload:", "")}`
                     }
                     height="max(460px, calc(100vh - 220px))"

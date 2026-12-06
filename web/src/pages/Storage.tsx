@@ -141,7 +141,7 @@ export function StoragePage() {
             <div>
               <div class="panel-title">Host Storage Pools</div>
               <div class="panel-sub mono">
-                {() => `Image store: ${storage().images_dir || "/var/lib/nexus/images"}`}
+                {() => `Image store: ${storage().images_dir || "/var/lib/klyro/images"}`}
               </div>
             </div>
           </div>

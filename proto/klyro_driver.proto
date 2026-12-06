@@ -1,0 +1,101 @@
+syntax = "proto3";
+
+package klyro.driver.v1;
+
+// Out-of-process gRPC driver contract mirroring `wit/klyro-offload.wit`.
+service OffloadDriver {
+  rpc GetPluginInfo(PluginInfoRequest) returns (PluginInfoResponse);
+  rpc GetConfigSchema(ConfigSchemaRequest) returns (ConfigSchemaResponse);
+  rpc EvaluatePolicy(PolicyRequest) returns (PolicyDecision);
+  rpc InvokeServerless(ServerlessRequest) returns (ServerlessResponse);
+  rpc SpawnWorker(SpawnWorkerRequest) returns (InstanceHandle);
+  rpc TerminateWorker(TerminateWorkerRequest) returns (TerminateWorkerResponse);
+  rpc HealthCheck(HealthCheckRequest) returns (HealthCheckResponse);
+}
+
+message PluginInfoRequest {}
+
+message PluginInfoResponse {
+  string name = 1;
+  string version = 2;
+  string description = 3;
+  repeated string allowed_domains = 4;
+}
+
+message ConfigSchemaRequest {}
+
+message ConfigSchemaResponse {
+  string json_schema = 1;
+}
+
+message MetricSnapshot {
+  float local_cpu_pct = 1;
+  float local_gpu_pct = 2;
+  uint32 local_gpu_sessions = 3;
+  float local_disk_pct = 4;
+  double monthly_spend_usd = 5;
+  double monthly_budget_usd = 6;
+  double monthly_egress_gb = 7;
+  optional double max_egress_gb = 8;
+}
+
+message RequestContext {
+  string route_id = 1;
+  string engine = 2;
+  string operation = 3;
+  optional uint64 content_length = 4;
+  map<string, string> headers = 5;
+}
+
+message PolicyRequest {
+  RequestContext context = 1;
+  MetricSnapshot metrics = 2;
+}
+
+message PolicyDecision {
+  string action = 1;
+  optional string backend_id = 2;
+  double estimated_cost_usd = 3;
+  string reason = 4;
+}
+
+message ServerlessRequest {
+  RequestContext context = 1;
+  string secret_handle = 2;
+  string config_json = 3;
+  bytes payload = 4;
+}
+
+message ServerlessResponse {
+  uint32 status = 1;
+  bytes body = 2;
+  double cost_usd = 3;
+}
+
+message SpawnWorkerRequest {
+  string provider_id = 1;
+  optional string region = 2;
+  string bootstrap_token = 3;
+  string tunnel_endpoint = 4;
+  uint32 deadman_timeout_seconds = 5;
+  string config_json = 6;
+}
+
+message InstanceHandle {
+  string provider_instance_id = 1;
+  double hourly_cost_usd = 2;
+}
+
+message TerminateWorkerRequest {
+  string provider_instance_id = 1;
+}
+
+message TerminateWorkerResponse {}
+
+message HealthCheckRequest {
+  string provider_instance_id = 1;
+}
+
+message HealthCheckResponse {
+  bool healthy = 1;
+}

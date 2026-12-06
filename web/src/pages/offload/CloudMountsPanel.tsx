@@ -57,7 +57,7 @@ export function CloudMountsPanel() {
   function openAddModal() {
     const first = s3Routes()[0]?.id ?? "";
     selRoute.set(first);
-    mountPath.set(first ? `/run/nexus/fuse/${first}` : "");
+    mountPath.set(first ? `/run/klyro/fuse/${first}` : "");
     cacheMax.set("10G");
     readOnly.set(false);
     autoMount.set(true);
@@ -181,7 +181,7 @@ export function CloudMountsPanel() {
               <span class="panel-title">Tiered Cloud Filesystem Mounts</span>
             </div>
             <div class="panel-sub">
-              Mounts any S3 offload route locally through Nexus (NVMe VFS cache + Vault AES-256-GCM +
+              Mounts any S3 offload route locally through Klyro (NVMe VFS cache + Vault AES-256-GCM +
               budget guardrails). Attach to workloads as offload.&lt;route&gt;.
             </div>
           </div>
@@ -322,7 +322,7 @@ export function CloudMountsPanel() {
                   onChange={(e: Event) => {
                     const v = (e.target as HTMLSelectElement).value;
                     selRoute.set(v);
-                    mountPath.set(`/run/nexus/fuse/${v}`);
+                    mountPath.set(`/run/klyro/fuse/${v}`);
                   }}
                 >
                   <For<OffloadRouteInfo> each={s3Routes} by={(r) => r.id}>
@@ -349,7 +349,7 @@ export function CloudMountsPanel() {
                 onInput={(e: Event) => mountPath.set((e.target as HTMLInputElement).value)}
               />
               <span class="panel-sub">
-                Keep default /run/nexus/fuse/&lt;route&gt; so workloads attach it via offload.&lt;route&gt;.
+                Keep default /run/klyro/fuse/&lt;route&gt; so workloads attach it via offload.&lt;route&gt;.
               </span>
             </div>
 

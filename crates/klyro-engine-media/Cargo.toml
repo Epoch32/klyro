@@ -1,0 +1,24 @@
+[package]
+name = "klyro-engine-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Video streaming HLS/VOD origin proxy and local/cloud GPU transcode dispatcher for Klyro."
+
+[dependencies]
+axum.workspace = true
+bytes = "1"
+klyro-core.workspace = true
+klyro-engine-s3.workspace = true
+klyro-offload-router.workspace = true
+klyro-provisioner.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+klyro-telemetry.workspace = true
+tower = { version = "0.5", features = ["util"] }

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Turnkey Nexus installer for stock Debian 12/13 bare-metal hosts.
+# Turnkey Klyro installer for stock Debian 12/13 bare-metal hosts.
 # Installs the full appliance stack: Caddy, Authelia, Avahi, Cloud Hypervisor,
-# QEMU/KVM, LXC, containerd, SDN networking, and Nexus packages.
+# QEMU/KVM, LXC, containerd, SDN networking, and Klyro packages.
 #
 # Usage: sudo ./packaging/debian/install-debian.sh [deb-dir]
 
@@ -46,7 +46,7 @@ echo "==> Installing Cloud Hypervisor + rust-hypervisor-firmware..."
 if compgen -G "${DEB_DIR}/cloud-hypervisor_*.deb" > /dev/null; then
   apt-get install -y "${DEB_DIR}"/cloud-hypervisor_*.deb
 elif [[ -x "${ROOT_DIR}/packaging/cloud-hypervisor/fetch-cloud-hypervisor-deb.sh" ]]; then
-  "${ROOT_DIR}/packaging/cloud-hypervisor/fetch-cloud-hypervisor-deb.sh" "${NEXUS_CH_VERSION:-44.0}" "${NEXUS_CH_FW_VERSION:-0.4.2}" "${ARCH}"
+  "${ROOT_DIR}/packaging/cloud-hypervisor/fetch-cloud-hypervisor-deb.sh" "${KLYRO_CH_VERSION:-44.0}" "${KLYRO_CH_FW_VERSION:-0.4.2}" "${ARCH}"
   apt-get install -y "${ROOT_DIR}/dist/deb"/cloud-hypervisor_*.deb
 fi
 
@@ -54,24 +54,24 @@ echo "==> Installing Authelia OIDC identity provider..."
 if compgen -G "${DEB_DIR}/authelia_*.deb" > /dev/null; then
   apt-get install -y "${DEB_DIR}"/authelia_*.deb
 elif [[ -x "${ROOT_DIR}/packaging/authelia/fetch-authelia-deb.sh" ]]; then
-  "${ROOT_DIR}/packaging/authelia/fetch-authelia-deb.sh" "${NEXUS_AUTHELIA_VERSION:-4.38.18}" "${ARCH}"
+  "${ROOT_DIR}/packaging/authelia/fetch-authelia-deb.sh" "${KLYRO_AUTHELIA_VERSION:-4.38.18}" "${ARCH}"
   apt-get install -y "${ROOT_DIR}/dist/deb"/authelia_*.deb
 fi
 if [[ -f "${ROOT_DIR}/packaging/authelia/authelia.service" && ! -f /lib/systemd/system/authelia.service ]]; then
   install -Dm644 "${ROOT_DIR}/packaging/authelia/authelia.service" /lib/systemd/system/authelia.service
 fi
 
-if [[ -d "${DEB_DIR}" ]] && compgen -G "${DEB_DIR}/nexus-daemon_*.deb" > /dev/null; then
-  echo "==> Installing Nexus .deb packages from ${DEB_DIR}..."
-  apt-get install -y "${DEB_DIR}"/nexus-daemon_*.deb "${DEB_DIR}"/nexus-cli_*.deb
+if [[ -d "${DEB_DIR}" ]] && compgen -G "${DEB_DIR}/klyro-daemon_*.deb" > /dev/null; then
+  echo "==> Installing Klyro .deb packages from ${DEB_DIR}..."
+  apt-get install -y "${DEB_DIR}"/klyro-daemon_*.deb "${DEB_DIR}"/klyro-cli_*.deb
 fi
 
-echo "==> Applying Nexus kernel sysctl tuning..."
+echo "==> Applying Klyro kernel sysctl tuning..."
 sysctl --system
 
-echo "==> Enabling core services (avahi-daemon, containerd, nexusd)..."
+echo "==> Enabling core services (avahi-daemon, containerd, klyrod)..."
 systemctl daemon-reload
-systemctl enable --now avahi-daemon.service containerd.service nexusd.service
+systemctl enable --now avahi-daemon.service containerd.service klyrod.service
 
-echo "==> Nexus appliance stack installed!"
-echo "    Run 'sudo nexus-setup' to configure hostname, Caddy HTTPS, and Authelia SSO."
+echo "==> Klyro appliance stack installed!"
+echo "    Run 'sudo klyro-setup' to configure hostname, Caddy HTTPS, and Authelia SSO."

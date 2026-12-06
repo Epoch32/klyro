@@ -15,7 +15,7 @@ mkdir -p "${OUT_DIR}"
 
 echo "==> Building release binaries..."
 cargo build --release --manifest-path "${ROOT_DIR}/Cargo.toml" \
-  --bin nexusd --bin nexusctl --bin nexus-worker --bin nexus-ffmpeg --bin nexus-setup
+  --bin klyrod --bin klyroctl --bin klyro-worker --bin klyro-ffmpeg --bin klyro-setup
 
 build_pkg() {
   local name="$1"
@@ -31,72 +31,99 @@ Version: ${VERSION}
 Section: admin
 Priority: optional
 Architecture: ${ARCH}
-Maintainer: Nexus Maintainers <taco.xr@proton.me>
+Maintainer: Klyro Maintainers <taco.xr@proton.me>
 Depends: ${deps}
 EOF
   if [[ -n "${recommends}" ]]; then
     echo "Recommends: ${recommends}" >> "${pkg_dir}/DEBIAN/control"
   fi
+  local legacy_name="${name/klyro-/nexus-}"
+  if [[ "${legacy_name}" != "${name}" ]]; then
+    echo "Replaces: ${legacy_name}" >> "${pkg_dir}/DEBIAN/control"
+    echo "Breaks: ${legacy_name}" >> "${pkg_dir}/DEBIAN/control"
+  fi
   echo "Description: ${desc}" >> "${pkg_dir}/DEBIAN/control"
 }
 
-# 1. nexus-daemon
-PKG="${STAGE_DIR}/nexus-daemon_${VERSION}_${ARCH}"
-build_pkg "nexus-daemon" \
-  "Nexus control-plane, offload daemon, and first-boot TUI wizard" \
+# 1. klyro-daemon
+PKG="${STAGE_DIR}/klyro-daemon_${VERSION}_${ARCH}"
+QEMU_PKG="qemu-system-x86"
+if [[ "${ARCH}" == "arm64" ]]; then
+  QEMU_PKG="qemu-system-arm"
+fi
+build_pkg "klyro-daemon" \
+  "Klyro control-plane, offload daemon, and first-boot TUI wizard" \
   "ca-certificates, curl, iproute2, nftables" \
-  "dnsmasq-base, caddy, avahi-daemon, libnss-mdns, bridge-utils, qemu-system-x86, qemu-utils, ovmf, lxc, containerd, lvm2, fuse3"
-install -Dm755 "${ROOT_DIR}/target/release/nexusd" "${PKG}/usr/bin/nexusd"
-install -Dm755 "${ROOT_DIR}/target/release/nexus-setup" "${PKG}/usr/bin/nexus-setup"
-install -Dm755 "${ROOT_DIR}/packaging/debian/scripts/nexus-issue-banner.sh" "${PKG}/usr/local/libexec/nexus/nexus-issue-banner.sh"
-install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/nexusd.service" "${PKG}/lib/systemd/system/nexusd.service"
-install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/nexus-firstboot.service" "${PKG}/lib/systemd/system/nexus-firstboot.service"
-install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/nexus-issue-banner.service" "${PKG}/lib/systemd/system/nexus-issue-banner.service"
-install -Dm644 "${ROOT_DIR}/packaging/debian/sysctl/99-nexus.conf" "${PKG}/etc/sysctl.d/99-nexus.conf"
-install -Dm644 "${ROOT_DIR}/packaging/debian/apt/nexus.sources" "${PKG}/etc/apt/sources.list.d/nexus.sources"
-if [[ -f "${ROOT_DIR}/dist/apt-repo/nexus-archive-keyring.gpg" ]]; then
-  install -Dm644 "${ROOT_DIR}/dist/apt-repo/nexus-archive-keyring.gpg" "${PKG}/usr/share/keyrings/nexus-archive-keyring.gpg"
+  "dnsmasq-base, caddy, avahi-daemon, libnss-mdns, bridge-utils, ${QEMU_PKG}, qemu-utils, ovmf, lxc, containerd, lvm2, fuse3"
+install -Dm755 "${ROOT_DIR}/target/release/klyrod" "${PKG}/usr/bin/klyrod"
+install -Dm755 "${ROOT_DIR}/target/release/klyro-setup" "${PKG}/usr/bin/klyro-setup"
+install -Dm755 "${ROOT_DIR}/packaging/debian/scripts/klyro-issue-banner.sh" "${PKG}/usr/local/libexec/klyro/klyro-issue-banner.sh"
+install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/klyrod.service" "${PKG}/lib/systemd/system/klyrod.service"
+install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/klyro-firstboot.service" "${PKG}/lib/systemd/system/klyro-firstboot.service"
+install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/klyro-issue-banner.service" "${PKG}/lib/systemd/system/klyro-issue-banner.service"
+install -Dm644 "${ROOT_DIR}/packaging/debian/sysctl/99-klyro.conf" "${PKG}/etc/sysctl.d/99-klyro.conf"
+install -Dm644 "${ROOT_DIR}/packaging/debian/apt/klyro.sources" "${PKG}/etc/apt/sources.list.d/klyro.sources"
+if [[ -f "${ROOT_DIR}/dist/apt-repo/klyro-archive-keyring.gpg" ]]; then
+  install -Dm644 "${ROOT_DIR}/dist/apt-repo/klyro-archive-keyring.gpg" "${PKG}/usr/share/keyrings/klyro-archive-keyring.gpg"
 fi
 if [[ -d "${ROOT_DIR}/web/dist" ]]; then
-  mkdir -p "${PKG}/usr/share/nexus/web"
-  cp -a "${ROOT_DIR}/web/dist/." "${PKG}/usr/share/nexus/web/"
+  mkdir -p "${PKG}/usr/share/klyro/web"
+  cp -a "${ROOT_DIR}/web/dist/." "${PKG}/usr/share/klyro/web/"
 fi
 cat > "${PKG}/DEBIAN/conffiles" <<EOF
-/etc/apt/sources.list.d/nexus.sources
-/etc/sysctl.d/99-nexus.conf
+/etc/apt/sources.list.d/klyro.sources
+/etc/sysctl.d/99-klyro.conf
 EOF
 cat > "${PKG}/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
+# One-time migration from legacy nexus-daemon -> klyro-daemon
+if [ -d /var/lib/nexus ] && [ ! -e /var/lib/klyro/raft.redb ] && [ ! -e /var/lib/klyro/state.redb ]; then
+  if [ -d /run/systemd/system ]; then
+    systemctl stop nexusd.service >/dev/null 2>&1 || true
+    systemctl disable nexusd.service >/dev/null 2>&1 || true
+  fi
+  mkdir -p /var/lib/klyro
+  cp -a /var/lib/nexus/. /var/lib/klyro/ 2>/dev/null || true
+fi
+if [ -d /etc/nexus ] && [ ! -d /etc/klyro ]; then
+  mkdir -p /etc/klyro
+  cp -a /etc/nexus/. /etc/klyro/ 2>/dev/null || true
+fi
 if [ -d /run/systemd/system ]; then
   systemctl daemon-reload >/dev/null 2>&1 || true
-  # Restart nexusd cleanly on package upgrade (KillMode=process keeps running VMs/LXCs untouched).
-  if [ "$1" = "configure" ] && [ -n "$2" ]; then
-    systemctl try-restart nexusd.service >/dev/null 2>&1 || true
+  if [ "$1" = "configure" ]; then
+    systemctl enable klyrod.service >/dev/null 2>&1 || true
+    # Restart klyrod cleanly on upgrade (KillMode=process keeps running VMs/LXCs untouched).
+    if systemctl is-active --quiet klyrod.service; then
+      systemctl try-restart klyrod.service >/dev/null 2>&1 || true
+    else
+      systemctl start klyrod.service >/dev/null 2>&1 || true
+    fi
   fi
 fi
 EOF
 chmod 0755 "${PKG}/DEBIAN/postinst"
-dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/nexus-daemon_${VERSION}_${ARCH}.deb"
+dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/klyro-daemon_${VERSION}_${ARCH}.deb"
 
-# 2. nexus-cli
-PKG="${STAGE_DIR}/nexus-cli_${VERSION}_${ARCH}"
-build_pkg "nexus-cli" "Nexus CLI, manifest validator, and schema sync tool" "ca-certificates"
-install -Dm755 "${ROOT_DIR}/target/release/nexusctl" "${PKG}/usr/bin/nexusctl"
-dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/nexus-cli_${VERSION}_${ARCH}.deb"
+# 2. klyro-cli
+PKG="${STAGE_DIR}/klyro-cli_${VERSION}_${ARCH}"
+build_pkg "klyro-cli" "Klyro CLI, manifest validator, and schema sync tool" "ca-certificates"
+install -Dm755 "${ROOT_DIR}/target/release/klyroctl" "${PKG}/usr/bin/klyroctl"
+dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/klyro-cli_${VERSION}_${ARCH}.deb"
 
-# 3. nexus-worker
-PKG="${STAGE_DIR}/nexus-worker_${VERSION}_${ARCH}"
-build_pkg "nexus-worker" "Standalone Nexus remote Edge/GPU offload worker agent" "ca-certificates"
-install -Dm755 "${ROOT_DIR}/target/release/nexus-worker" "${PKG}/usr/bin/nexus-worker"
-install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/nexus-worker.service" "${PKG}/lib/systemd/system/nexus-worker.service"
-dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/nexus-worker_${VERSION}_${ARCH}.deb"
+# 3. klyro-worker
+PKG="${STAGE_DIR}/klyro-worker_${VERSION}_${ARCH}"
+build_pkg "klyro-worker" "Standalone Klyro remote Edge/GPU offload worker agent" "ca-certificates"
+install -Dm755 "${ROOT_DIR}/target/release/klyro-worker" "${PKG}/usr/bin/klyro-worker"
+install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/klyro-worker.service" "${PKG}/lib/systemd/system/klyro-worker.service"
+dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/klyro-worker_${VERSION}_${ARCH}.deb"
 
-# 4. nexus-media
-PKG="${STAGE_DIR}/nexus-media_${VERSION}_${ARCH}"
-build_pkg "nexus-media" "Nexus drop-in ffmpeg cloud-GPU offload shim" "ffmpeg"
-install -Dm755 "${ROOT_DIR}/target/release/nexus-ffmpeg" "${PKG}/usr/local/libexec/nexus/nexus-ffmpeg"
-dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/nexus-media_${VERSION}_${ARCH}.deb"
+# 4. klyro-media
+PKG="${STAGE_DIR}/klyro-media_${VERSION}_${ARCH}"
+build_pkg "klyro-media" "Klyro drop-in ffmpeg cloud-GPU offload shim" "ffmpeg"
+install -Dm755 "${ROOT_DIR}/target/release/klyro-ffmpeg" "${PKG}/usr/local/libexec/klyro/klyro-ffmpeg"
+dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/klyro-media_${VERSION}_${ARCH}.deb"
 
 echo "==> Built packages in ${OUT_DIR}:"
 ls -lh "${OUT_DIR}"/*.deb

@@ -1,5 +1,5 @@
 {
-  "$id": "https://schemas.nexus.dev/v1/offloads.schema.json",
+  "$id": "https://schemas.klyro.dev/v1/offloads.schema.json",
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
@@ -100,7 +100,7 @@
       "type": "string"
     },
     "Hostname": {
-      "description": "Valid DNS hostname or wildcard domain (e.g., 'stream.example.com', 's3.offload.nexus').",
+      "description": "Valid DNS hostname or wildcard domain (e.g., 'stream.example.com', 's3.offload.klyro').",
       "pattern": "^(\\*\\.)?[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$",
       "type": "string"
     },
@@ -580,6 +580,6 @@
   "required": [
     "offload"
   ],
-  "title": "Nexus Offloads Manifest (offloads.toml)",
+  "title": "Klyro Offloads Manifest (offloads.toml)",
   "type": "object"
 }

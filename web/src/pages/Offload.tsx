@@ -127,7 +127,7 @@ export function OffloadPage() {
         <div>
           <h1 class="page-title">Cloud Offload</h1>
           <p class="page-subtitle">
-            Transparent NVMe-cached S3 gateway on s3.offload.nexus:9000, client-side encryption, and
+            Transparent NVMe-cached S3 gateway on s3.offload.klyro:9000, client-side encryption, and
             persistent monthly spend guardrails.
           </p>
         </div>
@@ -198,7 +198,7 @@ export function OffloadPage() {
           </div>
           <span class="stat-val mono">{() => offloads().routes.length}</span>
           <span class="stat-hint mono">
-            <CopyChip value={offloads().s3_gateway_endpoint || "http://s3.offload.nexus:9000"} />
+            <CopyChip value={offloads().s3_gateway_endpoint || "http://s3.offload.klyro:9000"} />
           </span>
         </div>
 

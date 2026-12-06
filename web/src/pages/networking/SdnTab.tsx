@@ -11,7 +11,7 @@ export function SdnTab() {
   async function handleDeleteNetwork(name: string) {
     const ok = await askConfirm({
       title: `Delete SDN network '${name}'?`,
-      description: "Removes this IPAM subnet pool from Nexus networking.",
+      description: "Removes this IPAM subnet pool from Klyro networking.",
       confirmLabel: "Delete Network",
       danger: true
     });

@@ -5,7 +5,7 @@ schema_version = "v1"
 # 1. Transparent S3 Object Storage Gateway (Hot NVMe cache + Cloudflare R2 tiering)
 [offload.media_objects]
 engine = "s3"
-listen_host = "s3.offload.nexus"
+listen_host = "s3.offload.klyro"
 bucket = "media"
 client_encryption = false # Public HLS segments served via Edge
 
@@ -67,8 +67,8 @@ on_budget_exceeded = "fallback_local"
 # 4. Transparent Video Streaming & Transcoding (Local GPU -> Cloud GPU Spillover)
 [offload.video_transcode]
 engine = "media"
-listen_rtmp = "rtmp://stream.offload.nexus/live"
-listen_http = "http://stream.offload.nexus"
+listen_rtmp = "rtmp://stream.offload.klyro/live"
+listen_http = "http://stream.offload.klyro"
 enable_ffmpeg_shim = true
 hw_accel = "auto"
 segment_storage = "offload.media_objects"
@@ -93,8 +93,8 @@ cache_paths = ["/hls/*", "/static/*"]
 
 [[offload.public_web.upstreams]]
 domain = "stream.example.com"
-target = "http://stream.offload.nexus"
+target = "http://stream.offload.klyro"
 
 [[offload.public_web.upstreams]]
 domain = "app.example.com"
-target = "http://jellyfin.oci.nexus:8096"
+target = "http://jellyfin.oci.klyro:8096"

@@ -342,7 +342,7 @@ export function NodesPage() {
               <div>
                 <h2 class="panel-title">Add Machine to Cluster</h2>
                 <p class="panel-sub">
-                  Run a single join command on the new Debian/Nexus host or register a peer manually.
+                  Run a single join command on the new Debian/Klyro host or register a peer manually.
                 </p>
               </div>
               <button

@@ -129,7 +129,7 @@ export function GamesPage() {
               <div>
                 <div class="panel-title">containerd Required for OCI Game Servers</div>
                 <div class="panel-sub">
-                  Install containerd so Nexus can pull and run isolated SteamCMD game server
+                  Install containerd so Klyro can pull and run isolated SteamCMD game server
                   containers.
                 </div>
               </div>

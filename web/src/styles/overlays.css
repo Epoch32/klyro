@@ -1,10 +1,10 @@
 /* Entrance Micro-Animations */
-@keyframes nexus-fade-in {
+@keyframes klyro-fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 
-@keyframes nexus-dialog-in {
+@keyframes klyro-dialog-in {
   from {
     opacity: 0;
     transform: translate(-50%, -48%) scale(0.97);
@@ -15,7 +15,7 @@
   }
 }
 
-@keyframes nexus-drawer-in {
+@keyframes klyro-drawer-in {
   from {
     opacity: 0.5;
     transform: translateX(28px);
@@ -34,7 +34,7 @@
   background: rgba(0, 0, 0, 0.82);
   backdrop-filter: blur(6px);
   z-index: 300;
-  animation: nexus-fade-in 0.14s ease;
+  animation: klyro-fade-in 0.14s ease;
 }
 
 .v-cmd-dialog,
@@ -46,7 +46,7 @@
   border-radius: var(--radius-lg);
   overflow: hidden;
   box-shadow: 0 28px 80px rgba(0, 0, 0, 0.96);
-  animation: nexus-fade-in 0.14s ease;
+  animation: klyro-fade-in 0.14s ease;
 }
 
 .v-cmd-root {
@@ -149,7 +149,7 @@
   background: rgba(0, 0, 0, 0.82);
   backdrop-filter: blur(6px);
   z-index: 200;
-  animation: nexus-fade-in 0.14s ease;
+  animation: klyro-fade-in 0.14s ease;
 }
 
 .v-dialog,
@@ -171,7 +171,7 @@
   gap: 16px;
   z-index: 201;
   box-shadow: 0 28px 80px rgba(0, 0, 0, 0.96);
-  animation: nexus-dialog-in 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: klyro-dialog-in 0.16s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .v-dialog-wide {
@@ -211,10 +211,10 @@
   color: var(--peach);
   font-size: 12.5px;
   line-height: 1.5;
-  animation: nexus-warn-flash 0.55s ease;
+  animation: klyro-warn-flash 0.55s ease;
 }
 
-@keyframes nexus-warn-flash {
+@keyframes klyro-warn-flash {
   0% {
     opacity: 0;
     transform: translateY(-3px);
@@ -348,7 +348,7 @@
   backdrop-filter: blur(4px);
   display: flex;
   justify-content: flex-end;
-  animation: nexus-fade-in 0.14s ease;
+  animation: klyro-fade-in 0.14s ease;
 }
 
 .drawer {
@@ -359,7 +359,7 @@
   border-left: 1px solid var(--border-strong);
   display: flex;
   flex-direction: column;
-  animation: nexus-drawer-in 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: klyro-drawer-in 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .drawer-header {

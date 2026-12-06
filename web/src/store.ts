@@ -78,10 +78,10 @@ export const publishedRoutes = signal<RoutesResponse>({
     authelia_active: false,
     base_domain: null,
     custom_base_domain: null,
-    nexus_domain: null,
+    klyro_domain: null,
     cookie_domain: null,
     cookie_domains: [],
-    routes_file: "/etc/caddy/conf.d/nexus-routes.caddy",
+    routes_file: "/etc/caddy/conf.d/klyro-routes.caddy",
     last_error: null
   }
 });
@@ -110,7 +110,7 @@ export const updateBusy = signal<boolean>(false);
 export const tokens = signal<ApiTokenItem[]>([]);
 export const secretPaths = signal<string[]>([]);
 
-export const pinnedNodeIds = signal<number[]>([], { persist: "nexus.ui.pinnedNodes" });
+export const pinnedNodeIds = signal<number[]>([], { persist: "klyro.ui.pinnedNodes" });
 export const paletteOpen = signal<boolean>(false);
 export const taskDrawerOpen = signal<boolean>(false);
 
@@ -380,10 +380,10 @@ export async function runCheckUpdates(): Promise<void> {
   }
 }
 
-export async function runApplyUpdates(nexusOnly: boolean): Promise<void> {
+export async function runApplyUpdates(klyroOnly: boolean): Promise<void> {
   updateBusy.set(true);
   try {
-    const res = await api.applyUpdates(nexusOnly);
+    const res = await api.applyUpdates(klyroOnly);
     toast.success(res.message);
     await refreshCore();
   } catch (err: any) {

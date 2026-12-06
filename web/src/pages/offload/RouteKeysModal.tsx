@@ -80,7 +80,7 @@ export function RouteKeysModal({
               <h2 class="panel-title">Local SDN S3 Credentials</h2>
               <p class="panel-sub">
                 Point VMs, LXC containers, or apps (Immich, Nextcloud, restic) at this local
-                endpoint. Nexus handles NVMe caching, AES-256-GCM encryption, and cloud forwarding.
+                endpoint. Klyro handles NVMe caching, AES-256-GCM encryption, and cloud forwarding.
               </p>
             </div>
             <button type="button" class="btn btn-ghost btn-sm" onClick={onClose}>

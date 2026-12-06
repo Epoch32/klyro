@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh Klyro Console Login Banner (/etc/issue)
+After=network-online.target
+Wants=network-online.target
+Before=getty@tty1.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/klyro/klyro-issue-banner.sh
+
+[Install]
+WantedBy=multi-user.target

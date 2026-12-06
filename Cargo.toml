@@ -1,37 +1,37 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/nexus-core",
-    "crates/nexus-proto",
-    "crates/nexus-vault",
-    "crates/nexus-raft",
-    "crates/nexus-telemetry",
-    "crates/nexus-offload-router",
-    "crates/nexus-wasm-host",
-    "crates/nexus-tunnel",
-    "crates/nexus-engine-s3",
-    "crates/nexus-engine-edge",
-    "crates/nexus-engine-storage",
-    "crates/nexus-provisioner",
-    "crates/nexus-engine-media",
-    "crates/nexus-sdn",
-    "crates/nexus-vmm",
-    "crates/nexus-lxc",
-    "crates/nexus-container",
-    "crates/nexus-updater",
-    "crates/nexus-auth",
-    "crates/nexus-daemon",
-    "bins/nexusctl",
-    "bins/nexus-worker",
-    "bins/nexus-ffmpeg",
-    "bins/nexus-setup",
+    "crates/klyro-core",
+    "crates/klyro-proto",
+    "crates/klyro-vault",
+    "crates/klyro-raft",
+    "crates/klyro-telemetry",
+    "crates/klyro-offload-router",
+    "crates/klyro-wasm-host",
+    "crates/klyro-tunnel",
+    "crates/klyro-engine-s3",
+    "crates/klyro-engine-edge",
+    "crates/klyro-engine-storage",
+    "crates/klyro-provisioner",
+    "crates/klyro-engine-media",
+    "crates/klyro-sdn",
+    "crates/klyro-vmm",
+    "crates/klyro-lxc",
+    "crates/klyro-container",
+    "crates/klyro-updater",
+    "crates/klyro-auth",
+    "crates/klyro-daemon",
+    "bins/klyroctl",
+    "bins/klyro-worker",
+    "bins/klyro-ffmpeg",
+    "bins/klyro-setup",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-repository = "https://github.com/thehazell/Nexus"
+repository = "https://github.com/Epoch32/klyro"
 rust-version = "1.85"
 
 [workspace.dependencies]
@@ -51,21 +51,21 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 walkdir = "2"
 
-nexus-core = { path = "crates/nexus-core" }
-nexus-proto = { path = "crates/nexus-proto" }
-nexus-vault = { path = "crates/nexus-vault" }
-nexus-raft = { path = "crates/nexus-raft" }
-nexus-telemetry = { path = "crates/nexus-telemetry" }
-nexus-offload-router = { path = "crates/nexus-offload-router" }
-nexus-wasm-host = { path = "crates/nexus-wasm-host" }
-nexus-tunnel = { path = "crates/nexus-tunnel" }
-nexus-engine-s3 = { path = "crates/nexus-engine-s3" }
-nexus-engine-edge = { path = "crates/nexus-engine-edge" }
-nexus-provisioner = { path = "crates/nexus-provisioner" }
-nexus-engine-media = { path = "crates/nexus-engine-media" }
-nexus-sdn = { path = "crates/nexus-sdn" }
-nexus-vmm = { path = "crates/nexus-vmm" }
-nexus-lxc = { path = "crates/nexus-lxc" }
-nexus-container = { path = "crates/nexus-container" }
-nexus-updater = { path = "crates/nexus-updater" }
-nexus-auth = { path = "crates/nexus-auth" }
+klyro-core = { path = "crates/klyro-core" }
+klyro-proto = { path = "crates/klyro-proto" }
+klyro-vault = { path = "crates/klyro-vault" }
+klyro-raft = { path = "crates/klyro-raft" }
+klyro-telemetry = { path = "crates/klyro-telemetry" }
+klyro-offload-router = { path = "crates/klyro-offload-router" }
+klyro-wasm-host = { path = "crates/klyro-wasm-host" }
+klyro-tunnel = { path = "crates/klyro-tunnel" }
+klyro-engine-s3 = { path = "crates/klyro-engine-s3" }
+klyro-engine-edge = { path = "crates/klyro-engine-edge" }
+klyro-provisioner = { path = "crates/klyro-provisioner" }
+klyro-engine-media = { path = "crates/klyro-engine-media" }
+klyro-sdn = { path = "crates/klyro-sdn" }
+klyro-vmm = { path = "crates/klyro-vmm" }
+klyro-lxc = { path = "crates/klyro-lxc" }
+klyro-container = { path = "crates/klyro-container" }
+klyro-updater = { path = "crates/klyro-updater" }
+klyro-auth = { path = "crates/klyro-auth" }

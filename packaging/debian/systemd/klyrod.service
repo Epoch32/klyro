@@ -1,0 +1,30 @@
+[Unit]
+Description=Klyro Control Plane & Offload Engine Daemon
+Documentation=https://github.com/Epoch32/klyro
+After=network-online.target zfs.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+EnvironmentFile=-/etc/klyro/klyrod.env
+EnvironmentFile=-/etc/klyro/oidc.env
+ExecStart=/usr/bin/klyrod \
+  --data-dir /var/lib/klyro \
+  --grpc-listen 0.0.0.0:50051 \
+  --http-listen 127.0.0.1:8080 \
+  --s3-listen 0.0.0.0:9000 \
+  --media-listen 0.0.0.0:8081 \
+  --dns-listen 127.0.0.1:5354
+Restart=on-failure
+RestartSec=3s
+# Keep detached VM (Cloud Hypervisor/QEMU), LXC, and container workloads alive across klyrod upgrades.
+KillMode=process
+LimitNOFILE=1048576
+LimitNPROC=infinity
+TasksMax=infinity
+StateDirectory=klyro
+RuntimeDirectory=klyro
+
+[Install]
+WantedBy=multi-user.target

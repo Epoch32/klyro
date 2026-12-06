@@ -10,7 +10,7 @@ interface WebTerminalProps {
   height?: string;
 }
 
-const NEXUS_XTERM_THEME = {
+const KLYRO_XTERM_THEME = {
   background: "#000000",
   foreground: "#ededf0",
   cursor: "#b4a7e8",
@@ -108,7 +108,7 @@ export function WebTerminal(props: WebTerminalProps) {
         scrollback: 5000,
         convertEol: false,
         minimumContrastRatio: 4.5,
-        theme: NEXUS_XTERM_THEME
+        theme: KLYRO_XTERM_THEME
       });
       const fit = new FitAddon();
       xterm.loadAddon(fit);

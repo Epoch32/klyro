@@ -105,7 +105,7 @@ export function AccessTokensTab() {
                 {() => (
                   <div class="row" style="gap: 4px; flex-wrap: wrap">
                     {(auth()?.user?.groups ?? []).map((g) => (
-                      <span class={g === "nexus-admins" ? "badge badge-accent" : "badge badge-muted"}>
+                      <span class={g === "klyro-admins" ? "badge badge-accent" : "badge badge-muted"}>
                         {g}
                       </span>
                     ))}
@@ -164,7 +164,7 @@ export function AccessTokensTab() {
                 <div>
                   <div class="panel-title">Scoped API Tokens</div>
                   <div class="panel-sub">
-                    Bearer tokens for nexusctl, Terraform, and CI automation.
+                    Bearer tokens for klyroctl, Terraform, and CI automation.
                   </div>
                 </div>
               </div>
@@ -236,7 +236,7 @@ export function AccessTokensTab() {
             <div>
               <div class="panel-title">Create Scoped API Token</div>
               <div class="panel-sub">
-                Grant programmatic access to nexusctl or automation with a least-privilege role.
+                Grant programmatic access to klyroctl or automation with a least-privilege role.
               </div>
             </div>
             <form class="dialog-form" onSubmit={(e: Event) => void handleMint(e)}>

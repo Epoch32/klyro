@@ -1,0 +1,20 @@
+[package]
+name = "klyro-raft"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Embedded openraft consensus engine backed by redb for Klyro control-plane state."
+
+[dependencies]
+klyro-core.workspace = true
+klyro-proto.workspace = true
+klyro-vault.workspace = true
+openraft = { version = "0.9", features = ["serde", "storage-v2"] }
+redb = "2"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tonic.workspace = true

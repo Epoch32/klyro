@@ -1,0 +1,21 @@
+[Unit]
+Description=Klyro First-Boot Interactive Setup Wizard
+ConditionPathExists=!/var/lib/klyro/.setup-complete
+After=network-online.target local-fs.target
+Wants=network-online.target
+Before=getty@tty1.service klyrod.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/klyro-setup --etc-dir /etc/klyro --state-dir /var/lib/klyro
+ExecStartPost=/usr/local/libexec/klyro/klyro-issue-banner.sh
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+
+[Install]
+WantedBy=multi-user.target

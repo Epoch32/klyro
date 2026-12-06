@@ -174,7 +174,7 @@ export function WorkloadEditTab({
             <label class="field-label">Split-DNS Hostname</label>
             <input
               class="input mono"
-              placeholder={`${workloadId}.nexus`}
+              placeholder={`${workloadId}.klyro`}
               value={dnsName}
               onInput={(e: Event) => dnsName.set((e.target as HTMLInputElement).value)}
             />
@@ -391,7 +391,7 @@ export function WorkloadEditTab({
         <Show when={() => isVm() && mounts().length > 0}>
           {() => (
             <div class="panel-sub mono">
-              QEMU guests mount virtfs tags with: mount -t 9p -o trans=virtio nexus_0 /mnt/cloud
+              QEMU guests mount virtfs tags with: mount -t 9p -o trans=virtio klyro_0 /mnt/cloud
             </div>
           )}
         </Show>

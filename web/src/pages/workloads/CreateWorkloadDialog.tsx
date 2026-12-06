@@ -35,7 +35,7 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
   const createCi: CloudInitDraft = {
     enabled: signal(true),
     hostname: signal(""),
-    username: signal("nexus"),
+    username: signal("klyro"),
     password: signal(""),
     sshPwauth: signal(true),
     sshKeysText: signal(""),
@@ -340,7 +340,7 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
                 <label class="field-label">Split-DNS (optional)</label>
                 <input
                   class="input mono"
-                  placeholder="app.local.nexus"
+                  placeholder="app.local.klyro"
                   value={newDns}
                   onInput={(e: Event) => newDns.set((e.target as HTMLInputElement).value)}
                 />

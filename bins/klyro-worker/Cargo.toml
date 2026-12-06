@@ -1,0 +1,20 @@
+[package]
+name = "klyro-worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Standalone static remote worker agent (VPS / Edge / ephemeral GPU) for Klyro."
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+clap.workspace = true
+klyro-core.workspace = true
+klyro-engine-edge.workspace = true
+klyro-telemetry.workspace = true
+klyro-tunnel.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

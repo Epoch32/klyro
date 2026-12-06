@@ -20,7 +20,7 @@ case "${MODE}" in
     exec /bin/bash
     ;;
   *)
-    echo "usage: nexus-build [deb|repo|iso|shell] [version] [channel]" >&2
+    echo "usage: klyro-build [deb|repo|iso|shell] [version] [channel]" >&2
     exit 1
     ;;
 esac
