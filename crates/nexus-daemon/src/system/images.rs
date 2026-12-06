@@ -67,7 +67,7 @@ pub fn catalog_templates() -> Vec<CatalogImage> {
             label: "Debian 12 Unprivileged LXC".into(),
             kind: "lxc".into(),
             description: "Minimal Debian 12 rootfs template for unprivileged LXC 5 containers".into(),
-            filename: "debian-12".into(),
+            filename: "debian-12.tar.xz".into(),
             download_url: "lxc:debian:bookworm:amd64".into(),
             approx_size: "~95 MB".into(),
             installed: false,
@@ -77,7 +77,7 @@ pub fn catalog_templates() -> Vec<CatalogImage> {
             label: "Alpine 3.20 Unprivileged LXC".into(),
             kind: "lxc".into(),
             description: "Tiny 4 MB Alpine rootfs template for LXC 5".into(),
-            filename: "alpine-3.20".into(),
+            filename: "alpine-3.20.tar.xz".into(),
             download_url: "lxc:alpine:3.20:amd64".into(),
             approx_size: "~4 MB".into(),
             installed: false,
@@ -305,33 +305,75 @@ pub fn spawn_image_pull(
         if let Some(lxc_spec) = url.strip_prefix("lxc:") {
             let parts: Vec<&str> = lxc_spec.split(':').collect();
             if parts.len() == 3 {
+                let (distro, release, arch) = (parts[0], parts[1], parts[2]);
                 tasks.append_log(
                     &task_id_clone,
                     format!(
-                        "$ lxc-create -t download -- -d {} -r {} -a {}",
-                        parts[0], parts[1], parts[2]
+                        "Resolving latest {distro}/{release}/{arch} rootfs from images.linuxcontainers.org…"
                     ),
                     None,
                 );
-                let out = tokio::process::Command::new("which")
-                    .arg("lxc-create")
+                let index_out = tokio::process::Command::new("curl")
+                    .args([
+                        "-fsSL",
+                        "--connect-timeout",
+                        "10",
+                        "https://images.linuxcontainers.org/meta/1.0/index-user",
+                    ])
                     .output()
                     .await;
-                if matches!(out, Ok(o) if o.status.success()) {
-                    tasks.finish_task(
-                        &task_id_clone,
-                        true,
-                        format!(
-                            "LXC template {}:{} verified ready via lxc-create",
-                            parts[0], parts[1]
-                        ),
-                    );
-                } else {
-                    tasks.finish_task(
-                        &task_id_clone,
-                        false,
-                        "lxc-create is not installed on this host — install lxc to fetch LXC templates",
-                    );
+                let resolved_url = match index_out {
+                    Ok(o) if o.status.success() => {
+                        let body = String::from_utf8_lossy(&o.stdout);
+                        resolve_lxc_rootfs_url(&body, distro, release, arch)
+                    }
+                    Ok(o) => Err(format!(
+                        "failed to fetch LXC image index (exit {})",
+                        o.status
+                    )),
+                    Err(e) => Err(format!("failed to invoke curl: {e}")),
+                };
+                match resolved_url {
+                    Ok(rootfs_url) => {
+                        let dest_name = if filename.ends_with(".tar.xz") {
+                            filename.clone()
+                        } else {
+                            format!("{filename}.tar.xz")
+                        };
+                        let dest = images_dir.join(&dest_name);
+                        tasks.append_log(
+                            &task_id_clone,
+                            format!("Downloading {rootfs_url} -> {}", dest.display()),
+                            None,
+                        );
+                        match download_file_with_progress(
+                            &tasks,
+                            &task_id_clone,
+                            &rootfs_url,
+                            &dest,
+                            &dest_name,
+                            ProgressWindow::full(),
+                        )
+                        .await
+                        {
+                            Ok(size) => {
+                                let pretty = fmt_bytes(size);
+                                tasks.finish_task(
+                                    &task_id_clone,
+                                    true,
+                                    format!("Downloaded LXC template {dest_name} ({pretty})"),
+                                );
+                            }
+                            Err(err) => {
+                                tasks.append_log(&task_id_clone, err.clone(), None);
+                                tasks.finish_task(&task_id_clone, false, err);
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        tasks.append_log(&task_id_clone, err.clone(), None);
+                        tasks.finish_task(&task_id_clone, false, err);
+                    }
                 }
                 tasks.notify_state_changed("storage");
                 return;
@@ -384,6 +426,40 @@ pub fn spawn_image_pull(
     task_id
 }
 
+/// Resolves the latest `rootfs.tar.xz` download URL from LinuxContainers `index-user`.
+pub fn resolve_lxc_rootfs_url(
+    index_body: &str,
+    distro: &str,
+    release: &str,
+    arch: &str,
+) -> Result<String, String> {
+    let mut exact: Vec<&str> = Vec::new();
+    let mut fallback: Vec<&str> = Vec::new();
+    for line in index_body.lines() {
+        let cols: Vec<&str> = line.trim().split(';').collect();
+        if cols.len() < 6 {
+            continue;
+        }
+        if cols[0].eq_ignore_ascii_case(distro)
+            && cols[2].eq_ignore_ascii_case(arch)
+            && cols[3].eq_ignore_ascii_case("default")
+        {
+            if cols[1].eq_ignore_ascii_case(release) {
+                exact.push(cols[5]);
+            } else {
+                fallback.push(cols[5]);
+            }
+        }
+    }
+    let chosen = exact
+        .into_iter()
+        .max()
+        .or_else(|| fallback.into_iter().max())
+        .ok_or_else(|| format!("no LXC rootfs found for {distro}:{release}:{arch} in image index"))?;
+    let path = chosen.trim_end_matches('/');
+    Ok(format!("https://images.linuxcontainers.org{path}/rootfs.tar.xz"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -399,6 +475,18 @@ mod tests {
         assert!(image_match_aliases(&imgs[0].name).contains(&"nginx:alpine".to_string()));
         assert!(
             image_match_aliases(&imgs[1].name).contains(&"jellyfin/jellyfin:latest".to_string())
+        );
+
+        let lxc_idx = "debian;bookworm;amd64;default;20260401_05:24;/images/debian/bookworm/amd64/default/20260401_05:24/\nalpine;3.21;amd64;default;20260401_13:00;/images/alpine/3.21/amd64/default/20260401_13:00/\n";
+        assert_eq!(
+            resolve_lxc_rootfs_url(lxc_idx, "debian", "bookworm", "amd64").unwrap(),
+            "https://images.linuxcontainers.org/images/debian/bookworm/amd64/default/20260401_05:24/rootfs.tar.xz"
+        );
+        // Falls back cleanly to latest release if exact point release was retired upstream
+        assert!(
+            resolve_lxc_rootfs_url(lxc_idx, "alpine", "3.20", "amd64")
+                .unwrap()
+                .contains("/images/alpine/3.21/")
         );
     }
 }

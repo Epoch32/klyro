@@ -39,7 +39,7 @@ impl WorkloadSupervisor {
         fs::create_dir_all(&self.pids_dir).map_err(|e| e.to_string())?;
         fs::create_dir_all(&self.logs_dir).map_err(|e| e.to_string())?;
 
-        if let Workload::Lxc(_) = workload {
+        if let Workload::Lxc(lxc) = workload {
             nexus_sdn::ensure_sdn_bridge("nxbr0", plan.gateway, plan.prefix_len).await?;
             if !self.dns_resolv_conf.exists() {
                 if let Some(parent) = self.dns_resolv_conf.parent() {
@@ -54,7 +54,37 @@ impl WorkloadSupervisor {
                 );
             }
             let lxc_dir = self.lxc_paths.lxc_root.join(id);
-            fs::create_dir_all(&lxc_dir).map_err(|e| e.to_string())?;
+            let rootfs_dir = lxc_dir.join("rootfs");
+            fs::create_dir_all(&rootfs_dir).map_err(|e| e.to_string())?;
+            let rootfs_empty = fs::read_dir(&rootfs_dir)
+                .map(|mut d| d.next().is_none())
+                .unwrap_or(true);
+            if rootfs_empty {
+                let tpl = lxc.template.trim();
+                let img_root = std::path::Path::new(&self.vmm.images_dir);
+                let candidates = [
+                    img_root.join(tpl),
+                    img_root.join(format!("{tpl}.tar.xz")),
+                    img_root.join(format!("{tpl}.tar.gz")),
+                ];
+                let Some(tarball) = candidates.into_iter().find(|p| p.is_file()) else {
+                    return Err(format!(
+                        "LXC template '{tpl}' not found in {} — pull it in Storage & Images first",
+                        self.vmm.images_dir
+                    ));
+                };
+                let st = Command::new("tar")
+                    .args(["-xpf"])
+                    .arg(&tarball)
+                    .arg("-C")
+                    .arg(&rootfs_dir)
+                    .status()
+                    .await
+                    .map_err(|e| format!("failed to extract LXC template: {e}"))?;
+                if !st.success() {
+                    return Err(format!("tar extraction of LXC template exited with {st}"));
+                }
+            }
             fs::write(lxc_dir.join("config"), &plan.config_preview).map_err(|e| e.to_string())?;
         }
         if let Workload::Vm(vm) = workload {
