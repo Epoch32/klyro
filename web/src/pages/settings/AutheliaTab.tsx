@@ -198,7 +198,7 @@ export function AutheliaTab() {
                     <span
                       class={() => (snap()?.authelia_active ? "dot dot-sage" : "dot dot-rose")}
                     />
-                    <span>{() => (snap()?.authelia_active ? "Active" : "Stopped")}</span>
+                    <span>{() => (snap()?.authelia_active ? "Running" : "Stopped")}</span>
                   </span>
                 </span>
               </div>
@@ -355,11 +355,10 @@ export function AutheliaTab() {
                 <table>
                   <thead>
                     <tr>
-                      <th>Username</th>
-                      <th>Display Name</th>
+                      <th>User</th>
                       <th>Email</th>
                       <th>Groups</th>
-                      <th style="width: 140px; text-align: right">Actions</th>
+                      <th style="width: 130px; text-align: right">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -368,7 +367,7 @@ export function AutheliaTab() {
                       by={(u) => `${u.id}:${u.display_name}:${u.email}:${u.groups.join(",")}`}
                       fallback={
                         <tr>
-                          <td colSpan={5}>
+                          <td colSpan={4}>
                             <div class="empty">
                               {() =>
                                 snap()?.directory_error
@@ -382,10 +381,10 @@ export function AutheliaTab() {
                     >
                       {(u) => (
                         <tr>
-                          <td class="mono" style="font-weight: 700">
-                            {u.id}
+                          <td>
+                            <div style="font-weight: 700">{u.display_name || u.id}</div>
+                            <div class="mono panel-sub">{u.id}</div>
                           </td>
-                          <td>{u.display_name || "—"}</td>
                           <td class="mono panel-sub">{u.email || "—"}</td>
                           <td>
                             <div class="row" style="gap: 4px; flex-wrap: wrap">
@@ -517,19 +516,18 @@ export function AutheliaTab() {
             <table>
               <thead>
                 <tr>
-                  <th>Client ID</th>
-                  <th>App Name</th>
-                  <th>Policy</th>
+                  <th>Application</th>
+                  <th style="width: 120px">Policy</th>
                   <th>Redirect URIs</th>
                   <th style="width: 72px; text-align: right">Action</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td class="mono" style="font-weight: 700">
-                    nexus-ui
+                  <td>
+                    <div style="font-weight: 700">Nexus Control Plane</div>
+                    <div class="mono panel-sub">nexus-ui</div>
                   </td>
-                  <td>Nexus Control Plane</td>
                   <td>
                     <span class="badge badge-sage">Built-in</span>
                   </td>
@@ -538,14 +536,14 @@ export function AutheliaTab() {
                 </tr>
                 <For<AutheliaOidcClientView>
                   each={() => snap()?.oidc_clients ?? []}
-                  by={(c) => c.client_id}
+                  by={(c) => `${c.client_id}:${c.client_name}:${c.authorization_policy}:${c.redirect_uris.join(",")}`}
                 >
                   {(c) => (
                     <tr>
-                      <td class="mono" style="font-weight: 700">
-                        {c.client_id}
+                      <td>
+                        <div style="font-weight: 700">{c.client_name || c.client_id}</div>
+                        <div class="mono panel-sub">{c.client_id}</div>
                       </td>
-                      <td>{c.client_name}</td>
                       <td>
                         <span class="badge badge-accent">{c.authorization_policy}</span>
                       </td>

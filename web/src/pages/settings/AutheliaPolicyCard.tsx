@@ -1,12 +1,15 @@
 import { For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { api, type AutheliaAccessRule, type AutheliaSnapshot } from "../../api";
+
+type PolicySection = "security" | "rules" | "notifier";
 
 export function AutheliaPolicyCard(props: {
   snap: () => AutheliaSnapshot | null;
   onSaved: () => Promise<void>;
 }) {
+  const section = signal<PolicySection>("security");
   const savingCfg = signal(false);
   const defaultPolicy = signal("one_factor");
   const totpIssuer = signal("Nexus");
@@ -95,7 +98,6 @@ export function AutheliaPolicyCard(props: {
 
   return (
     <section class="panel">
-      {/* Keep form synchronized whenever snapshot updates */}
       <span style="display: none">
         {() => {
           syncFromSnapshot();
@@ -106,11 +108,14 @@ export function AutheliaPolicyCard(props: {
         style="display: flex; flex-direction: column; gap: 16px"
         onSubmit={(e: Event) => void handleSaveConfig(e)}
       >
-        <div class="panel-header">
-          <div>
-            <div class="panel-title">Authentication Policy, Access Rules &amp; Notifier</div>
-            <div class="panel-sub">
-              Every change is validated with authelia validate-config before applying.
+        <div class="panel-header" style="flex-wrap: wrap; gap: 10px">
+          <div class="row" style="gap: 8px">
+            <SlidersHorizontal size={15} color="#b4a7e8" />
+            <div>
+              <div class="panel-title">Authelia Configuration</div>
+              <div class="panel-sub">
+                Validated with authelia validate-config before applying and restarting.
+              </div>
             </div>
           </div>
           <button
@@ -122,114 +127,160 @@ export function AutheliaPolicyCard(props: {
           </button>
         </div>
 
-        <div class="field-row">
-          <div class="field">
-            <label class="field-label">Default Auth Policy</label>
-            <select
-              class="input"
-              value={defaultPolicy}
-              onChange={(e: Event) => defaultPolicy.set((e.target as HTMLSelectElement).value)}
-            >
-              <option value="one_factor">One-Factor (Password)</option>
-              <option value="two_factor">Two-Factor (Password + TOTP / Passkey)</option>
-            </select>
-          </div>
-          <div class="field">
-            <label class="field-label">TOTP Issuer Name</label>
-            <input
-              class="input"
-              value={totpIssuer}
-              onInput={(e: Event) => totpIssuer.set((e.target as HTMLInputElement).value)}
-            />
-          </div>
-          <div class="field">
-            <label class="field-label">WebAuthn / Passkey Label</label>
-            <input
-              class="input"
-              value={webauthnName}
-              onInput={(e: Event) => webauthnName.set((e.target as HTMLInputElement).value)}
-            />
-          </div>
+        {/* Clean Segmented Sub-Navigation */}
+        <div class="row" style="gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--border)">
+          <button
+            type="button"
+            class={() =>
+              section() === "security" ? "v-tab-trigger" : "v-tab-trigger"
+            }
+            data-state={() => (section() === "security" ? "active" : "inactive")}
+            onClick={() => section.set("security")}
+          >
+            Policy &amp; Security
+          </button>
+          <button
+            type="button"
+            class="v-tab-trigger"
+            data-state={() => (section() === "rules" ? "active" : "inactive")}
+            onClick={() => section.set("rules")}
+          >
+            <span>Access Rules</span>
+            <Show when={() => rules().length > 0}>
+              {() => (
+                <span class="nav-count" style="margin-left: 6px">
+                  {() => rules().length}
+                </span>
+              )}
+            </Show>
+          </button>
+          <button
+            type="button"
+            class="v-tab-trigger"
+            data-state={() => (section() === "notifier" ? "active" : "inactive")}
+            onClick={() => section.set("notifier")}
+          >
+            Email &amp; Notifier
+          </button>
         </div>
 
-        <div class="field-row">
-          <div class="field">
-            <label class="field-label">Brute-Force Max Retries</label>
-            <input
-              class="input mono"
-              type="number"
-              min={1}
-              max={50}
-              value={maxRetries}
-              onInput={(e: Event) => maxRetries.set((e.target as HTMLInputElement).value)}
-            />
-          </div>
-          <div class="field">
-            <label class="field-label">Find Window (e.g. 2m)</label>
-            <input
-              class="input mono"
-              value={findTime}
-              onInput={(e: Event) => findTime.set((e.target as HTMLInputElement).value)}
-            />
-          </div>
-          <div class="field">
-            <label class="field-label">Ban Duration (e.g. 5m)</label>
-            <input
-              class="input mono"
-              value={banTime}
-              onInput={(e: Event) => banTime.set((e.target as HTMLInputElement).value)}
-            />
-          </div>
-        </div>
+        <Show when={() => section() === "security"}>
+          {() => (
+            <div style="display: flex; flex-direction: column; gap: 14px">
+              <div class="field-row">
+                <div class="field">
+                  <label class="field-label">Default Auth Policy</label>
+                  <select
+                    class="input"
+                    value={defaultPolicy}
+                    onChange={(e: Event) =>
+                      defaultPolicy.set((e.target as HTMLSelectElement).value)
+                    }
+                  >
+                    <option value="one_factor">One-Factor (Password)</option>
+                    <option value="two_factor">Two-Factor (Password + TOTP / Passkey)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="field-label">TOTP Issuer Name</label>
+                  <input
+                    class="input"
+                    value={totpIssuer}
+                    onInput={(e: Event) => totpIssuer.set((e.target as HTMLInputElement).value)}
+                  />
+                </div>
+                <div class="field">
+                  <label class="field-label">Passkey / WebAuthn Label</label>
+                  <input
+                    class="input"
+                    value={webauthnName}
+                    onInput={(e: Event) => webauthnName.set((e.target as HTMLInputElement).value)}
+                  />
+                </div>
+              </div>
 
-        <div style="display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border)">
-          <div class="field-label">Per-Domain Access Control Rules</div>
-          <div class="field-row" style="align-items: flex-end">
-            <div class="field">
-              <label class="field-label">Domain / Wildcard</label>
-              <input
-                class="input mono"
-                placeholder="admin.example.com"
-                value={newRuleDomain}
-                onInput={(e: Event) => newRuleDomain.set((e.target as HTMLInputElement).value)}
-              />
+              <div class="field-row">
+                <div class="field">
+                  <label class="field-label">Brute-Force Max Retries</label>
+                  <input
+                    class="input mono"
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={maxRetries}
+                    onInput={(e: Event) => maxRetries.set((e.target as HTMLInputElement).value)}
+                  />
+                </div>
+                <div class="field">
+                  <label class="field-label">Find Window (e.g. 2m)</label>
+                  <input
+                    class="input mono"
+                    value={findTime}
+                    onInput={(e: Event) => findTime.set((e.target as HTMLInputElement).value)}
+                  />
+                </div>
+                <div class="field">
+                  <label class="field-label">Ban Duration (e.g. 5m)</label>
+                  <input
+                    class="input mono"
+                    value={banTime}
+                    onInput={(e: Event) => banTime.set((e.target as HTMLInputElement).value)}
+                  />
+                </div>
+              </div>
             </div>
-            <div class="field" style="max-width: 170px">
-              <label class="field-label">Policy</label>
-              <select
-                class="input"
-                value={newRulePolicy}
-                onChange={(e: Event) => newRulePolicy.set((e.target as HTMLSelectElement).value)}
-              >
-                <option value="two_factor">two_factor</option>
-                <option value="one_factor">one_factor</option>
-                <option value="bypass">bypass</option>
-                <option value="deny">deny</option>
-              </select>
-            </div>
-            <div class="field">
-              <label class="field-label">Subject (optional)</label>
-              <input
-                class="input mono"
-                placeholder="group:nexus-admins"
-                value={newRuleSubject}
-                onInput={(e: Event) => newRuleSubject.set((e.target as HTMLInputElement).value)}
-              />
-            </div>
-            <button type="button" class="btn btn-sm" onClick={addAccessRule}>
-              <Plus size={12} />
-              <span>Add Rule</span>
-            </button>
-          </div>
+          )}
+        </Show>
 
-          <Show when={() => rules().length > 0}>
-            {() => (
+        <Show when={() => section() === "rules"}>
+          {() => (
+            <div style="display: flex; flex-direction: column; gap: 12px">
+              <div class="field-row" style="align-items: flex-end">
+                <div class="field">
+                  <label class="field-label">Domain or Wildcard</label>
+                  <input
+                    class="input mono"
+                    placeholder="admin.example.com"
+                    value={newRuleDomain}
+                    onInput={(e: Event) => newRuleDomain.set((e.target as HTMLInputElement).value)}
+                  />
+                </div>
+                <div class="field" style="max-width: 170px">
+                  <label class="field-label">Policy</label>
+                  <select
+                    class="input"
+                    value={newRulePolicy}
+                    onChange={(e: Event) =>
+                      newRulePolicy.set((e.target as HTMLSelectElement).value)
+                    }
+                  >
+                    <option value="two_factor">two_factor</option>
+                    <option value="one_factor">one_factor</option>
+                    <option value="bypass">bypass</option>
+                    <option value="deny">deny</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="field-label">Subject (optional)</label>
+                  <input
+                    class="input mono"
+                    placeholder="group:nexus-admins"
+                    value={newRuleSubject}
+                    onInput={(e: Event) => newRuleSubject.set((e.target as HTMLInputElement).value)}
+                  />
+                </div>
+                <button type="button" class="btn btn-sm" onClick={addAccessRule}>
+                  <Plus size={12} />
+                  <span>Add Rule</span>
+                </button>
+              </div>
+
               <div class="table-shell">
                 <table>
                   <thead>
                     <tr>
                       <th>Domain</th>
-                      <th>Policy</th>
+                      <th style="width: 130px">Policy</th>
                       <th>Subject</th>
                       <th style="width: 56px" />
                     </tr>
@@ -238,6 +289,16 @@ export function AutheliaPolicyCard(props: {
                     <For<AutheliaAccessRule>
                       each={rules}
                       by={(r) => `${r.domain}:${r.policy}:${r.subject}`}
+                      fallback={
+                        <tr>
+                          <td colSpan={4}>
+                            <div class="empty">
+                              No per-domain overrides configured — all domains use the default
+                              policy.
+                            </div>
+                          </td>
+                        </tr>
+                      }
                     >
                       {(r) => (
                         <tr>
@@ -273,77 +334,87 @@ export function AutheliaPolicyCard(props: {
                   </tbody>
                 </table>
               </div>
-            )}
-          </Show>
-        </div>
-
-        <div style="display: flex; flex-direction: column; gap: 10px; padding-top: 8px; border-top: 1px solid var(--border)">
-          <div class="field-row">
-            <div class="field" style="max-width: 240px">
-              <label class="field-label">2FA &amp; Reset Notifier</label>
-              <select
-                class="input"
-                value={notifierMode}
-                onChange={(e: Event) => notifierMode.set((e.target as HTMLSelectElement).value)}
-              >
-                <option value="filesystem">Filesystem (View Link in Nexus UI)</option>
-                <option value="smtp">SMTP Email Server</option>
-              </select>
             </div>
-            <Show when={() => notifierMode() === "smtp"}>
-              {() => (
-                <>
-                  <div class="field">
-                    <label class="field-label">SMTP Address</label>
-                    <input
-                      class="input mono"
-                      placeholder="submission://smtp.example.com:587"
-                      value={smtpAddr}
-                      onInput={(e: Event) => smtpAddr.set((e.target as HTMLInputElement).value)}
-                    />
-                  </div>
-                  <div class="field">
-                    <label class="field-label">Sender</label>
-                    <input
-                      class="input mono"
-                      placeholder="Nexus SSO <noreply@example.com>"
-                      value={smtpSender}
-                      onInput={(e: Event) => smtpSender.set((e.target as HTMLInputElement).value)}
-                    />
-                  </div>
-                </>
-              )}
-            </Show>
-          </div>
-          <Show when={() => notifierMode() === "smtp"}>
-            {() => (
+          )}
+        </Show>
+
+        <Show when={() => section() === "notifier"}>
+          {() => (
+            <div style="display: flex; flex-direction: column; gap: 12px">
               <div class="field-row">
-                <div class="field">
-                  <label class="field-label">SMTP Username</label>
-                  <input
-                    class="input mono"
-                    value={smtpUser}
-                    onInput={(e: Event) => smtpUser.set((e.target as HTMLInputElement).value)}
-                  />
-                </div>
-                <div class="field">
-                  <label class="field-label">SMTP Password</label>
-                  <input
+                <div class="field" style="max-width: 260px">
+                  <label class="field-label">2FA &amp; Password Reset Notifier</label>
+                  <select
                     class="input"
-                    type="password"
-                    placeholder={
-                      props.snap()?.config.notifier.has_password
-                        ? "Leave blank to keep saved password"
-                        : "••••••••"
+                    value={notifierMode}
+                    onChange={(e: Event) =>
+                      notifierMode.set((e.target as HTMLSelectElement).value)
                     }
-                    value={smtpPass}
-                    onInput={(e: Event) => smtpPass.set((e.target as HTMLInputElement).value)}
-                  />
+                  >
+                    <option value="filesystem">Filesystem (Show Link in Nexus UI)</option>
+                    <option value="smtp">SMTP Email Server</option>
+                  </select>
                 </div>
+                <Show when={() => notifierMode() === "smtp"}>
+                  {() => (
+                    <>
+                      <div class="field">
+                        <label class="field-label">SMTP Address</label>
+                        <input
+                          class="input mono"
+                          placeholder="submission://smtp.example.com:587"
+                          value={smtpAddr}
+                          onInput={(e: Event) =>
+                            smtpAddr.set((e.target as HTMLInputElement).value)
+                          }
+                        />
+                      </div>
+                      <div class="field">
+                        <label class="field-label">Sender</label>
+                        <input
+                          class="input mono"
+                          placeholder="Nexus SSO <noreply@example.com>"
+                          value={smtpSender}
+                          onInput={(e: Event) =>
+                            smtpSender.set((e.target as HTMLInputElement).value)
+                          }
+                        />
+                      </div>
+                    </>
+                  )}
+                </Show>
               </div>
-            )}
-          </Show>
-        </div>
+              <Show when={() => notifierMode() === "smtp"}>
+                {() => (
+                  <div class="field-row">
+                    <div class="field">
+                      <label class="field-label">SMTP Username</label>
+                      <input
+                        class="input mono"
+                        value={smtpUser}
+                        onInput={(e: Event) => smtpUser.set((e.target as HTMLInputElement).value)}
+                      />
+                    </div>
+                    <div class="field">
+                      <label class="field-label">SMTP Password</label>
+                      <input
+                        class="input"
+                        type="password"
+                        placeholder={
+                          props.snap()?.config.notifier.has_password
+                            ? "Leave blank to keep saved password"
+                            : "••••••••"
+                        }
+                        value={smtpPass}
+                        onInput={(e: Event) => smtpPass.set((e.target as HTMLInputElement).value)}
+                      />
+                    </div>
+                  </div>
+                )}
+              </Show>
+            </div>
+          )}
+        </Show>
       </form>
     </section>
   );
