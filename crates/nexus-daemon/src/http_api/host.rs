@@ -160,11 +160,19 @@ pub(crate) async fn http_storage(
     .await
     .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    let local_names: std::collections::BTreeSet<String> =
-        local_images.iter().map(|i| i.name.clone()).collect();
+    let mut local_names: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for img in &local_images {
+        for alias in crate::system::images::image_match_aliases(&img.name) {
+            local_names.insert(alias);
+        }
+    }
     let mut catalog = catalog_templates();
     for item in &mut catalog {
-        if local_names.contains(&item.filename) || local_names.contains(&item.id) {
+        let oci_ref = item.download_url.strip_prefix("oci:");
+        if local_names.contains(&item.filename)
+            || local_names.contains(&item.id)
+            || oci_ref.is_some_and(|r| local_names.contains(r))
+        {
             item.installed = true;
         }
     }
@@ -202,18 +210,32 @@ pub(crate) async fn http_delete_image(
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
     svc.auth.authorize(&headers, Role::Admin)?;
-    if name.contains('/') || name.contains('\\') || name.contains("..") {
-        return Err(api_err(StatusCode::BAD_REQUEST, "invalid image filename"));
+    if name.contains('\\') || name.contains("..") {
+        return Err(api_err(StatusCode::BAD_REQUEST, "invalid image name"));
     }
     let mut removed = false;
-    for sub in ["images", "isos"] {
-        let p = svc.data_dir.join(sub).join(&name);
-        if p.is_file() {
-            tokio::fs::remove_file(&p)
+    if !name.contains('/') {
+        for sub in ["images", "isos"] {
+            let p = svc.data_dir.join(sub).join(&name);
+            if p.is_file() {
+                tokio::fs::remove_file(&p)
+                    .await
+                    .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+                removed = true;
+                break;
+            }
+        }
+    }
+    if !removed && name.contains(':') {
+        if let Some(ctr) = crate::system::host::resolve_binary("ctr") {
+            let st = tokio::process::Command::new(ctr)
+                .args(["-n", "nexus", "images", "rm", &name])
+                .status()
                 .await
                 .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-            removed = true;
-            break;
+            if st.success() {
+                removed = true;
+            }
         }
     }
     if !removed {

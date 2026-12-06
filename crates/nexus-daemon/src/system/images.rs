@@ -1,10 +1,12 @@
 use super::TaskHub;
+use super::host::resolve_binary;
 use super::progress::{
     ProgressWindow, download_file_with_progress, fmt_bytes, run_ctr_pull_with_progress,
 };
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command as StdCommand;
 use std::time::UNIX_EPOCH;
 
 #[derive(Debug, Clone, Serialize)]
@@ -149,8 +151,93 @@ pub fn scan_local_images(data_dir: &Path) -> Vec<LocalImageInfo> {
             });
         }
     }
+    images.extend(scan_containerd_oci_images());
     images.sort_by(|a, b| a.name.cmp(&b.name));
     images
+}
+
+fn parse_human_size(num_str: &str, unit_opt: Option<&str>) -> u64 {
+    let trimmed = num_str.trim();
+    let (digits, inline_unit) = match trimmed.find(|c: char| !c.is_ascii_digit() && c != '.') {
+        Some(idx) => (&trimmed[..idx], &trimmed[idx..]),
+        None => (trimmed, ""),
+    };
+    let Ok(val) = digits.parse::<f64>() else {
+        return 0;
+    };
+    let unit = if !inline_unit.is_empty() {
+        inline_unit
+    } else {
+        unit_opt.unwrap_or("B")
+    };
+    let mult: f64 = match unit.to_ascii_lowercase().as_str() {
+        "kib" | "k" => 1024.0,
+        "kb" => 1000.0,
+        "mib" | "m" => 1024.0 * 1024.0,
+        "mb" => 1_000_000.0,
+        "gib" | "g" => 1024.0 * 1024.0 * 1024.0,
+        "gb" => 1_000_000_000.0,
+        "tib" | "t" => 1024.0 * 1024.0 * 1024.0 * 1024.0,
+        "tb" => 1_000_000_000_000.0,
+        _ => 1.0,
+    };
+    (val * mult).max(0.0) as u64
+}
+
+pub fn parse_ctr_images_ls(output: &str) -> Vec<LocalImageInfo> {
+    let mut out = Vec::new();
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with("REF") {
+            continue;
+        }
+        let cols: Vec<&str> = trimmed.split_whitespace().collect();
+        if cols.len() < 4 {
+            continue;
+        }
+        let image_ref = cols[0].to_string();
+        // Skip digest-only entries like `sha256:...`
+        if image_ref.starts_with("sha256:") {
+            continue;
+        }
+        let size_bytes = parse_human_size(cols[3], cols.get(4).copied());
+        out.push(LocalImageInfo {
+            name: image_ref.clone(),
+            kind: "oci".into(),
+            size_bytes,
+            modified_ms: 0,
+            path: format!("containerd://nexus/{image_ref}"),
+        });
+    }
+    out
+}
+
+fn scan_containerd_oci_images() -> Vec<LocalImageInfo> {
+    let Some(ctr) = resolve_binary("ctr") else {
+        return Vec::new();
+    };
+    let Ok(out) = StdCommand::new(ctr)
+        .args(["-n", "nexus", "images", "ls"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    parse_ctr_images_ls(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// Returns all normalized name aliases for a local image (including Docker Hub short names).
+pub fn image_match_aliases(name: &str) -> Vec<String> {
+    let mut aliases = vec![name.to_string()];
+    if let Some(short) = name.strip_prefix("docker.io/library/") {
+        aliases.push(short.to_string());
+    }
+    if let Some(short) = name.strip_prefix("docker.io/") {
+        aliases.push(short.to_string());
+    }
+    aliases
 }
 
 pub fn spawn_image_pull(
@@ -297,7 +384,22 @@ pub fn spawn_image_pull(
     task_id
 }
 
-/* -------------------------------------------------------------------------- */
-/* Real Interactive Linux PTY Console Manager                                 */
-/* -------------------------------------------------------------------------- */
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_ctr_images_ls_and_matches_catalog_aliases() {
+        let sample = "REF                                TYPE                                    DIGEST          SIZE      PLATFORMS   LABELS\ndocker.io/library/nginx:alpine     application/vnd.oci.image.index.v1+json sha256:abc      18.5 MiB  linux/amd64 -\ndocker.io/jellyfin/jellyfin:latest application/vnd.oci.image.index.v1+json sha256:def      320 MB    linux/amd64 -\n";
+        let imgs = parse_ctr_images_ls(sample);
+        assert_eq!(imgs.len(), 2);
+        assert_eq!(imgs[0].name, "docker.io/library/nginx:alpine");
+        assert_eq!(imgs[0].kind, "oci");
+        assert!(imgs[0].size_bytes > 18_000_000);
+        assert!(image_match_aliases(&imgs[0].name).contains(&"nginx:alpine".to_string()));
+        assert!(
+            image_match_aliases(&imgs[1].name).contains(&"jellyfin/jellyfin:latest".to_string())
+        );
+    }
+}
 

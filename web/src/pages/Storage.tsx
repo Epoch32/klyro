@@ -268,7 +268,7 @@ export function StoragePage() {
         </div>
 
         <div class="catalog-grid">
-          <For<CatalogImage> each={filteredCatalog} by={(c) => c.id}>
+          <For<CatalogImage> each={filteredCatalog} by={(c) => `${c.id}:${c.installed}`}>
             {(c) => (
               <div class="catalog-card">
                 <div class="row" style="justify-content: space-between; align-items: flex-start">
