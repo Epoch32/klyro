@@ -34,13 +34,23 @@ fn default_mode() -> String {
     "split".into()
 }
 
+fn collect_sdn_cidrs(svc: &ControlService) -> Vec<String> {
+    svc.workloads
+        .ipam()
+        .snapshot()
+        .into_values()
+        .map(|p| p.cidr())
+        .collect()
+}
+
 pub(crate) async fn http_get_wireguard(
     State(svc): State<ControlService>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
     svc.auth.authorize(&headers, Role::Viewer)?;
     let default_dom = svc.routes.default_base_domain();
-    let snap = svc.wireguard.snapshot(default_dom.as_deref()).await;
+    let cidrs = collect_sdn_cidrs(&svc);
+    let snap = svc.wireguard.snapshot(default_dom.as_deref(), &cidrs).await;
     Ok(Json(serde_json::to_value(snap).unwrap_or_default()))
 }
 
@@ -67,7 +77,8 @@ pub(crate) async fn http_update_wireguard_config(
     );
     svc.tasks.notify_state_changed("networking");
     let default_dom = svc.routes.default_base_domain();
-    let snap = svc.wireguard.snapshot(default_dom.as_deref()).await;
+    let cidrs = collect_sdn_cidrs(&svc);
+    let snap = svc.wireguard.snapshot(default_dom.as_deref(), &cidrs).await;
     Ok(Json(serde_json::to_value(snap).unwrap_or_default()))
 }
 
@@ -78,9 +89,10 @@ pub(crate) async fn http_create_wireguard_peer(
 ) -> Result<Json<serde_json::Value>, ApiErr> {
     svc.auth.authorize(&headers, Role::Admin)?;
     let default_dom = svc.routes.default_base_domain();
+    let cidrs = collect_sdn_cidrs(&svc);
     let bundle = svc
         .wireguard
-        .create_peer(body.name, body.tunnel_mode, default_dom.as_deref())
+        .create_peer(body.name, body.tunnel_mode, default_dom.as_deref(), &cidrs)
         .await
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     let _ = svc.sync_dnsmasq().await;

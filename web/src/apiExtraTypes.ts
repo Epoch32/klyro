@@ -39,6 +39,8 @@ export interface WireGuardPeerView {
   public_key: string;
   assigned_ip: string;
   tunnel_mode: "split" | "full" | string;
+  allowed_ips?: string[];
+  missing_cidrs?: string[];
   enabled: boolean;
   created_at_ms: number;
   latest_handshake_sec: number;
@@ -65,6 +67,7 @@ export interface WireGuardSnapshot {
   interface_up: boolean;
   last_error: string | null;
   config: WireGuardConfigView;
+  split_allowed_ips?: string[];
   peers: WireGuardPeerView[];
 }
 

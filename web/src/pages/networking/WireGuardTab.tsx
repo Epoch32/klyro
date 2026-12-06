@@ -342,7 +342,7 @@ export function WireGuardTab() {
             <For<WireGuardPeerView>
               each={() => snap()?.peers ?? []}
               by={(p) =>
-                `${p.id}:${p.enabled}:${p.online}:${p.rx_bytes}:${p.tx_bytes}:${p.latest_handshake_sec}`
+                `${p.id}:${p.enabled}:${p.online}:${p.rx_bytes}:${p.tx_bytes}:${p.latest_handshake_sec}:${(p.missing_cidrs ?? []).join(",")}`
               }
               fallback={
                 <tr>
@@ -360,9 +360,28 @@ export function WireGuardTab() {
                   <td style="font-weight: 700">{p.name}</td>
                   <td class="mono">{p.assigned_ip}</td>
                   <td>
-                    <span class={p.tunnel_mode === "full" ? "badge badge-peach" : "badge badge-accent"}>
-                      {p.tunnel_mode === "full" ? "Full-Tunnel" : "Split-Tunnel"}
-                    </span>
+                    <div class="row" style="gap: 6px; flex-wrap: wrap">
+                      <span
+                        class={p.tunnel_mode === "full" ? "badge badge-peach" : "badge badge-accent"}
+                      >
+                        {p.tunnel_mode === "full" ? "Full-Tunnel" : "Split-Tunnel"}
+                      </span>
+                      {(p.missing_cidrs?.length ?? 0) > 0 ? (
+                        <button
+                          type="button"
+                          class="btn btn-sm"
+                          style="padding: 2px 7px; font-size: 11px; border-color: var(--peach)"
+                          title={`Missing SDN route(s): ${(p.missing_cidrs ?? []).join(", ")}. Click to copy updated AllowedIPs line.`}
+                          onClick={() => {
+                            const updated = (snap()?.split_allowed_ips ?? []).join(", ");
+                            void copyConf(`AllowedIPs = ${updated}`);
+                          }}
+                        >
+                          <Copy size={10} />
+                          <span>{`+${p.missing_cidrs!.length} subnet`}</span>
+                        </button>
+                      ) : null}
+                    </div>
                   </td>
                   <td>
                     <span
@@ -460,7 +479,9 @@ export function WireGuardTab() {
                 }
               >
                 <option value="split">
-                  Split-Tunnel (10.88.0.0/24 &amp; .nexus DNS only — recommended)
+                  {() =>
+                    `Split-Tunnel (${(snap()?.split_allowed_ips ?? ["10.88.0.0/16", "10.89.0.0/24"]).join(", ")})`
+                  }
                 </option>
                 <option value="full">
                   Full-Tunnel (0.0.0.0/0 — route all internet traffic through this server)

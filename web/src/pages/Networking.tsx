@@ -23,8 +23,22 @@ export function NetworkingPage() {
   ]);
   const createOpen = signal(false);
   const netName = signal("");
-  const netCidr = signal("10.89.0.0/24");
+  const netCidr = signal("10.88.1.0/24");
   const busy = signal(false);
+
+  function openCreateNetwork() {
+    const used = new Set(networks().networks.map((n) => n.cidr));
+    let suggested = "10.88.1.0/24";
+    for (let i = 1; i < 250; i++) {
+      const cand = `10.88.${i}.0/24`;
+      if (!used.has(cand)) {
+        suggested = cand;
+        break;
+      }
+    }
+    netCidr.set(suggested);
+    createOpen.set(true);
+  }
 
   const totalLeases = computed(() =>
     networks().networks.reduce((sum, n) => sum + n.allocated_count, 0)
@@ -70,7 +84,7 @@ export function NetworkingPage() {
             <button
               type="button"
               class="btn btn-primary"
-              onClick={() => createOpen.set(true)}
+              onClick={openCreateNetwork}
             >
               <Plus size={14} />
               <span>Create Network</span>
@@ -224,7 +238,7 @@ export function NetworkingPage() {
               <label class="field-label">IPv4 CIDR (/8 – /29)</label>
               <input
                 class="input mono"
-                placeholder="10.89.0.0/24"
+                placeholder="10.88.1.0/24"
                 value={netCidr}
                 onInput={(e: Event) => netCidr.set((e.target as HTMLInputElement).value)}
               />

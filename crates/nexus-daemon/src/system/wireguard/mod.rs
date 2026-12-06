@@ -2,8 +2,9 @@ mod host;
 pub mod qr;
 
 use self::host::{
-    allocate_peer_ip, apply_wg_nft_tables, derive_wg_pubkey, generate_wg_keypair, generate_wg_psk,
-    read_wg_dump, remove_wg_nft_tables, render_client_config, render_server_wg_conf,
+    allocate_peer_ip, apply_wg_nft_tables, compute_split_allowed_ips, derive_wg_pubkey,
+    generate_wg_keypair, generate_wg_psk, missing_cidrs_for_peer, read_wg_dump,
+    remove_wg_nft_tables, render_client_config, render_server_wg_conf,
 };
 use crate::system::host::{binary_exists, resolve_binary};
 use crate::system::now_unix_ms;
@@ -25,6 +26,8 @@ pub struct WireGuardPeer {
     pub preshared_key: Option<String>,
     pub assigned_ip: String,
     pub tunnel_mode: String, // "split" | "full"
+    #[serde(default)]
+    pub allowed_ips: Vec<String>,
     pub enabled: bool,
     pub created_at_ms: u64,
 }
@@ -76,6 +79,8 @@ pub struct WireGuardPeerView {
     pub public_key: String,
     pub assigned_ip: String,
     pub tunnel_mode: String,
+    pub allowed_ips: Vec<String>,
+    pub missing_cidrs: Vec<String>,
     pub enabled: bool,
     pub created_at_ms: u64,
     pub latest_handshake_sec: u64,
@@ -92,6 +97,7 @@ pub struct WireGuardSnapshot {
     pub interface_up: bool,
     pub last_error: Option<String>,
     pub config: WireGuardConfigView,
+    pub split_allowed_ips: Vec<String>,
     pub peers: Vec<WireGuardPeerView>,
 }
 
@@ -154,7 +160,11 @@ impl WireGuardManager {
         Ok(())
     }
 
-    pub async fn snapshot(&self, default_domain: Option<&str>) -> WireGuardSnapshot {
+    pub async fn snapshot(
+        &self,
+        default_domain: Option<&str>,
+        sdn_cidrs: &[String],
+    ) -> WireGuardSnapshot {
         let mut cfg = self.config.read().expect("wg read").clone();
         if cfg.endpoint.is_empty()
             && let Some(dom) = default_domain
@@ -162,6 +172,7 @@ impl WireGuardManager {
         {
             cfg.endpoint = dom.trim().to_string();
         }
+        let split_allowed_ips = compute_split_allowed_ips(&cfg.subnet_cidr, sdn_cidrs);
         let wg_installed = binary_exists("wg");
         let qrencode_installed = binary_exists("qrencode");
         let interface_up = Path::new(&format!("/sys/class/net/{}", cfg.interface)).exists();
@@ -175,12 +186,23 @@ impl WireGuardManager {
             .iter()
             .map(|p| {
                 let st = live.get(&p.public_key).cloned().unwrap_or_default();
+                let missing_cidrs = missing_cidrs_for_peer(p, &split_allowed_ips);
                 WireGuardPeerView {
                     id: p.id.clone(),
                     name: p.name.clone(),
                     public_key: p.public_key.clone(),
                     assigned_ip: p.assigned_ip.clone(),
                     tunnel_mode: p.tunnel_mode.clone(),
+                    allowed_ips: if p.allowed_ips.is_empty() {
+                        if p.tunnel_mode == "full" {
+                            vec!["0.0.0.0/0".into(), "::/0".into()]
+                        } else {
+                            vec!["10.88.0.0/24".into(), "10.89.0.0/24".into()]
+                        }
+                    } else {
+                        p.allowed_ips.clone()
+                    },
+                    missing_cidrs,
                     enabled: p.enabled,
                     created_at_ms: p.created_at_ms,
                     latest_handshake_sec: st.latest_handshake_sec,
@@ -207,6 +229,7 @@ impl WireGuardManager {
                 dns_server: cfg.dns_server,
                 server_public_key: cfg.server_public_key,
             },
+            split_allowed_ips,
             peers,
         }
     }
@@ -258,6 +281,7 @@ impl WireGuardManager {
         name: String,
         tunnel_mode: String,
         fallback_endpoint: Option<&str>,
+        sdn_cidrs: &[String],
     ) -> Result<CreatedPeerBundle, String> {
         let clean_name = name.trim();
         if clean_name.is_empty() || clean_name.len() > 48 {
@@ -286,6 +310,11 @@ impl WireGuardManager {
         let (peer_priv, peer_pub) = generate_wg_keypair().await?;
         let psk = generate_wg_psk().await.ok();
         let assigned_ip = allocate_peer_ip(&cfg.peers)?;
+        let allowed_ips = if mode == "full" {
+            vec!["0.0.0.0/0".into(), "::/0".into()]
+        } else {
+            compute_split_allowed_ips(&cfg.subnet_cidr, sdn_cidrs)
+        };
 
         let peer = WireGuardPeer {
             id: format!("wg-{}", now_unix_ms()),
@@ -294,6 +323,7 @@ impl WireGuardManager {
             preshared_key: psk.clone(),
             assigned_ip: assigned_ip.clone(),
             tunnel_mode: mode.clone(),
+            allowed_ips: allowed_ips.clone(),
             enabled: true,
             created_at_ms: now_unix_ms(),
         };
@@ -309,7 +339,7 @@ impl WireGuardManager {
             *self.last_error.write().expect("wg err") = None;
         }
 
-        let client_config = render_client_config(&cfg, &peer, &peer_priv);
+        let client_config = render_client_config(&cfg, &peer, &peer_priv, &allowed_ips);
         let qr_rows = qr::encode_qr_matrix(&client_config)?;
 
         Ok(CreatedPeerBundle {
@@ -319,6 +349,8 @@ impl WireGuardManager {
                 public_key: peer.public_key,
                 assigned_ip: peer.assigned_ip,
                 tunnel_mode: peer.tunnel_mode,
+                allowed_ips: peer.allowed_ips,
+                missing_cidrs: Vec::new(),
                 enabled: peer.enabled,
                 created_at_ms: peer.created_at_ms,
                 latest_handshake_sec: 0,

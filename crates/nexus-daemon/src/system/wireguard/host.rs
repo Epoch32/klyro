@@ -2,9 +2,79 @@ use super::{LivePeerStats, WireGuardConfig, WireGuardPeer};
 use crate::system::host::resolve_binary;
 use crate::system::now_unix_ms;
 use std::collections::BTreeMap;
+use std::net::Ipv4Addr;
 use std::process::Stdio;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
+
+fn parse_ipv4_cidr(cidr: &str) -> Option<(u32, u8)> {
+    let (ip_s, pref_s) = cidr.trim().split_once('/')?;
+    let ip: Ipv4Addr = ip_s.parse().ok()?;
+    let prefix: u8 = pref_s.parse().ok()?;
+    if prefix > 32 {
+        return None;
+    }
+    let mask = if prefix == 0 {
+        0u32
+    } else {
+        !0u32 << (32 - prefix)
+    };
+    Some((u32::from(ip) & mask, prefix))
+}
+
+/// Returns true when every IPv4 address in `child` is contained within `parent`.
+pub fn cidr_covered_by(child: &str, parent: &str) -> bool {
+    let (Some((c_net, c_pref)), Some((p_net, p_pref))) =
+        (parse_ipv4_cidr(child), parse_ipv4_cidr(parent))
+    else {
+        return child.trim() == parent.trim();
+    };
+    if p_pref > c_pref {
+        return false;
+    }
+    let p_mask = if p_pref == 0 {
+        0u32
+    } else {
+        !0u32 << (32 - p_pref)
+    };
+    (c_net & p_mask) == p_net
+}
+
+/// Computes the recommended Split-Tunnel `AllowedIPs` list: always covers the `10.88.0.0/16`
+/// Nexus SDN supernet + the WireGuard VPN subnet + any custom SDN CIDRs outside that range.
+pub fn compute_split_allowed_ips(wg_subnet: &str, sdn_cidrs: &[String]) -> Vec<String> {
+    let mut out = vec!["10.88.0.0/16".to_string()];
+    if !out.iter().any(|p| cidr_covered_by(wg_subnet, p)) {
+        out.push(wg_subnet.to_string());
+    }
+    for cidr in sdn_cidrs {
+        let trimmed = cidr.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if !out.iter().any(|p| cidr_covered_by(trimmed, p)) {
+            out.push(trimmed.to_string());
+        }
+    }
+    out
+}
+
+/// Returns any currently active split-tunnel CIDRs not covered by an existing peer's `AllowedIPs`.
+pub fn missing_cidrs_for_peer(peer: &WireGuardPeer, current_split: &[String]) -> Vec<String> {
+    if peer.tunnel_mode == "full" {
+        return Vec::new();
+    }
+    let recorded: Vec<String> = if peer.allowed_ips.is_empty() {
+        vec!["10.88.0.0/24".into(), "10.89.0.0/24".into()]
+    } else {
+        peer.allowed_ips.clone()
+    };
+    current_split
+        .iter()
+        .filter(|cidr| !recorded.iter().any(|have| cidr_covered_by(cidr, have)))
+        .cloned()
+        .collect()
+}
 
 pub fn render_server_wg_conf(cfg: &WireGuardConfig, private_key: &str) -> String {
     let mut out = format!(
@@ -29,11 +99,14 @@ pub fn render_client_config(
     cfg: &WireGuardConfig,
     peer: &WireGuardPeer,
     peer_private_key: &str,
+    allowed_ips: &[String],
 ) -> String {
     let allowed = if peer.tunnel_mode == "full" {
-        "0.0.0.0/0, ::/0"
+        "0.0.0.0/0, ::/0".to_string()
+    } else if !allowed_ips.is_empty() {
+        allowed_ips.join(", ")
     } else {
-        "10.88.0.0/24, 10.89.0.0/24"
+        format!("10.88.0.0/16, {}", cfg.subnet_cidr)
     };
     let mut out = format!(
         "[Interface]\nPrivateKey = {peer_private_key}\nAddress = {}/32\nDNS = {}\n\n[Peer]\nPublicKey = {}\n",
@@ -223,6 +296,19 @@ mod tests {
             server_public_key: "srvPub".into(),
             ..Default::default()
         };
+        let split_cidrs = compute_split_allowed_ips(
+            "10.89.0.0/24",
+            &[
+                "10.88.0.0/24".into(),
+                "10.88.5.0/24".into(),
+                "172.20.0.0/24".into(),
+            ],
+        );
+        assert_eq!(
+            split_cidrs,
+            vec!["10.88.0.0/16", "10.89.0.0/24", "172.20.0.0/24"]
+        );
+
         let split_peer = WireGuardPeer {
             id: "1".into(),
             name: "iPhone".into(),
@@ -230,11 +316,16 @@ mod tests {
             preshared_key: Some("psk1".into()),
             assigned_ip: "10.89.0.2".into(),
             tunnel_mode: "split".into(),
+            allowed_ips: vec!["10.88.0.0/16".into(), "10.89.0.0/24".into()],
             enabled: true,
             created_at_ms: 0,
         };
-        let rendered = render_client_config(&cfg, &split_peer, "peerPriv1");
-        assert!(rendered.contains("AllowedIPs = 10.88.0.0/24, 10.89.0.0/24"));
+        assert_eq!(
+            missing_cidrs_for_peer(&split_peer, &split_cidrs),
+            vec!["172.20.0.0/24"]
+        );
+        let rendered = render_client_config(&cfg, &split_peer, "peerPriv1", &split_cidrs);
+        assert!(rendered.contains("AllowedIPs = 10.88.0.0/16, 10.89.0.0/24, 172.20.0.0/24"));
         assert!(rendered.contains("DNS = 10.88.0.1"));
         assert!(rendered.contains("PresharedKey = psk1"));
     }
