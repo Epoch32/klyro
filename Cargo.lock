@@ -1791,7 +1791,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-auth"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "axum 0.8.9",
  "base64 0.22.1",
@@ -1813,7 +1813,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-container"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "klyro-core",
  "serde",
@@ -1824,7 +1824,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-core"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "schemars 0.8.22",
  "serde",
@@ -1836,7 +1836,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-daemon"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "anyhow",
  "axum 0.8.9",
@@ -1873,7 +1873,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-engine-edge"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "axum 0.8.9",
  "bytes",
@@ -1889,7 +1889,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-engine-media"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "axum 0.8.9",
  "bytes",
@@ -1907,7 +1907,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-engine-s3"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "axum 0.8.9",
  "bytes",
@@ -1933,7 +1933,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-engine-storage"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "klyro-core",
  "klyro-engine-s3",
@@ -1947,7 +1947,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-ffmpeg"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "klyro-engine-media",
  "serde_json",
@@ -1955,7 +1955,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-lxc"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "klyro-core",
  "thiserror 2.0.21",
@@ -1963,7 +1963,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-offload-router"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "klyro-core",
  "klyro-telemetry",
@@ -1973,7 +1973,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-proto"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "prost",
  "protoc-bin-vendored",
@@ -1983,7 +1983,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-provisioner"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "klyro-core",
  "klyro-telemetry",
@@ -1996,7 +1996,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-raft"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "klyro-core",
  "klyro-proto",
@@ -2012,7 +2012,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-sdn"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2023,7 +2023,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-setup"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2035,7 +2035,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-telemetry"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "klyro-core",
  "serde",
@@ -2045,7 +2045,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-tunnel"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "klyro-vault",
  "quinn",
@@ -2060,7 +2060,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-updater"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -2070,7 +2070,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-vault"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -2084,7 +2084,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-vmm"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "klyro-core",
  "serde",
@@ -2095,7 +2095,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-wasm-host"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "klyro-core",
  "klyro-offload-router",
@@ -2105,7 +2105,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-worker"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "anyhow",
  "axum 0.8.9",
@@ -2121,7 +2121,7 @@ dependencies = [
 
 [[package]]
 name = "klyroctl"
-version = "0.40.30"
+version = "0.41.0"
 dependencies = [
  "anyhow",
  "clap",
