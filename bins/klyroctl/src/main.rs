@@ -1,4 +1,5 @@
 mod auth_cmd;
+mod auth_lldap;
 mod hostname_cmd;
 mod ui;
 mod update_cmd;

@@ -206,18 +206,22 @@ fn cmd_get(json: bool) -> Result<bool> {
     let caddy_domain = fs::read_to_string(CADDYFILE_PATH)
         .ok()
         .and_then(|s| extract_caddy_domain(&s));
-    let oidc_issuer = fs::read_to_string(OIDC_ENV_PATH)
-        .ok()
-        .and_then(|s| {
+    let (oidc_issuer, oidc_denied) = match fs::read_to_string(OIDC_ENV_PATH) {
+        Ok(s) => (
             s.lines()
-                .find_map(|l| l.trim().strip_prefix("KLYRO_OIDC_ISSUER=").map(str::to_string))
-        });
+                .find_map(|l| l.trim().strip_prefix("KLYRO_OIDC_ISSUER=").map(str::to_string)),
+            false,
+        ),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => (None, true),
+        Err(_) => (None, false),
+    };
 
     if json {
         ui::print_json(&serde_json::json!({
             "os_hostname": os_host,
             "caddy_domain": caddy_domain,
             "oidc_issuer": oidc_issuer,
+            "needs_sudo": oidc_denied,
         }))?;
         return Ok(true);
     }
@@ -231,7 +235,13 @@ fn cmd_get(json: bool) -> Result<bool> {
         ),
         (
             "OIDC Issuer",
-            oidc_issuer.unwrap_or_else(|| ui::dim("not configured")),
+            oidc_issuer.unwrap_or_else(|| {
+                if oidc_denied {
+                    ui::warn("requires sudo")
+                } else {
+                    ui::dim("not configured")
+                }
+            }),
         ),
     ]);
     Ok(true)

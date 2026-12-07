@@ -1,15 +1,30 @@
+use crate::auth_lldap::reset_lldap_password;
 use crate::ui;
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::IsTerminal;
+use std::io::{ErrorKind, IsTerminal};
 use std::path::Path;
 
 const OIDC_ENV_PATH: &str = "/etc/klyro/oidc.env";
 const AUTHELIA_CFG_PATH: &str = "/etc/authelia/configuration.yml";
 const AUTHELIA_USERS_PATH: &str = "/etc/authelia/users_database.yml";
+
+enum FileReadState {
+    Ok(String),
+    NotFound,
+    PermissionDenied,
+}
+
+fn read_secret_file(path: &str) -> FileReadState {
+    match fs::read_to_string(path) {
+        Ok(s) => FileReadState::Ok(s),
+        Err(e) if e.kind() == ErrorKind::PermissionDenied => FileReadState::PermissionDenied,
+        Err(_) => FileReadState::NotFound,
+    }
+}
 
 #[derive(Debug, Subcommand)]
 pub enum AuthAction {
@@ -40,8 +55,10 @@ struct AuthStatusReport {
     redirect_uri: Option<String>,
     authelia_backend: String,
     authelia_service: String,
+    lldap_service: String,
     caddy_service: String,
     klyrod_service: String,
+    needs_sudo: bool,
 }
 
 pub async fn run(action: AuthAction, json: bool) -> Result<bool> {
@@ -105,35 +122,48 @@ pub fn detect_authelia_backend(cfg_yaml: &str) -> &'static str {
 }
 
 async fn cmd_status(json: bool) -> Result<bool> {
-    let env_raw = fs::read_to_string(OIDC_ENV_PATH).ok();
-    let env_map = env_raw.as_deref().map(parse_env_file).unwrap_or_default();
-    let cfg_raw = fs::read_to_string(AUTHELIA_CFG_PATH).ok();
-    let backend = cfg_raw
-        .as_deref()
-        .map(detect_authelia_backend)
-        .unwrap_or("not configured");
+    let env_state = read_secret_file(OIDC_ENV_PATH);
+    let cfg_state = read_secret_file(AUTHELIA_CFG_PATH);
+    let needs_sudo = matches!(env_state, FileReadState::PermissionDenied)
+        || matches!(cfg_state, FileReadState::PermissionDenied);
 
-    let (authelia_svc, caddy_svc, klyrod_svc) = tokio::join!(
+    let env_map = match &env_state {
+        FileReadState::Ok(raw) => parse_env_file(raw),
+        _ => BTreeMap::new(),
+    };
+    let backend = match &cfg_state {
+        FileReadState::Ok(raw) => detect_authelia_backend(raw),
+        FileReadState::PermissionDenied => "permission denied (run with sudo)",
+        FileReadState::NotFound => "not configured",
+    };
+
+    let (authelia_svc, lldap_svc, caddy_svc, klyrod_svc) = tokio::join!(
         systemd_state("authelia"),
+        systemd_state("lldap"),
         systemd_state("caddy"),
         systemd_state("klyrod")
     );
 
     let oidc_present = env_map.contains_key("KLYRO_OIDC_ISSUER");
+    let mode = if needs_sudo {
+        "permission_denied"
+    } else if oidc_present {
+        "oidc"
+    } else {
+        "local_bootstrap"
+    };
     let report = AuthStatusReport {
-        mode: if oidc_present {
-            "oidc".into()
-        } else {
-            "local_bootstrap".into()
-        },
+        mode: mode.into(),
         oidc_env_present: oidc_present,
         issuer: env_map.get("KLYRO_OIDC_ISSUER").cloned(),
         internal_url: env_map.get("KLYRO_OIDC_INTERNAL_URL").cloned(),
         redirect_uri: env_map.get("KLYRO_OIDC_REDIRECT_URI").cloned(),
         authelia_backend: backend.into(),
         authelia_service: authelia_svc.clone(),
+        lldap_service: lldap_svc.clone(),
         caddy_service: caddy_svc.clone(),
         klyrod_service: klyrod_svc.clone(),
+        needs_sudo,
     };
 
     if json {
@@ -142,28 +172,48 @@ async fn cmd_status(json: bool) -> Result<bool> {
     }
 
     ui::header_line("Klyro Authentication & SSO");
+    let mode_display = if needs_sudo {
+        format!(
+            "{}  {}",
+            ui::warn("● permission denied"),
+            ui::dim("(re-run with `sudo klyroctl auth status`)")
+        )
+    } else if oidc_present {
+        ui::state_badge("active") + "  (Authelia OIDC enforced)"
+    } else {
+        ui::state_badge("bootstrap") + "  (loopback 127.0.0.1:8080 admin)"
+    };
+    let missing_label = if needs_sudo {
+        ui::warn("requires sudo")
+    } else {
+        ui::dim("not configured")
+    };
     ui::print_kv(&[
-        (
-            "Mode",
-            if oidc_present {
-                ui::state_badge("active") + "  (Authelia OIDC enforced)"
-            } else {
-                ui::state_badge("bootstrap") + "  (loopback 127.0.0.1:8080 admin)"
-            },
-        ),
+        ("Mode", mode_display),
         (
             "OIDC Issuer",
-            report.issuer.clone().unwrap_or_else(|| ui::dim("not configured")),
+            report.issuer.clone().unwrap_or_else(|| missing_label.clone()),
         ),
         (
             "Internal OIDC",
-            report
-                .internal_url
-                .clone()
-                .unwrap_or_else(|| ui::dim("none (uses public issuer)")),
+            report.internal_url.clone().unwrap_or_else(|| {
+                if needs_sudo {
+                    ui::warn("requires sudo")
+                } else {
+                    ui::dim("none (uses public issuer)")
+                }
+            }),
         ),
-        ("Auth Backend", report.authelia_backend.clone()),
+        (
+            "Auth Backend",
+            if needs_sudo {
+                ui::warn("requires sudo")
+            } else {
+                report.authelia_backend.clone()
+            },
+        ),
         ("authelia.service", ui::state_badge(&authelia_svc)),
+        ("lldap.service", ui::state_badge(&lldap_svc)),
         ("caddy.service", ui::state_badge(&caddy_svc)),
         ("klyrod.service", ui::state_badge(&klyrod_svc)),
     ]);
@@ -285,19 +335,20 @@ async fn cmd_reset_password(
     no_restart: bool,
     json: bool,
 ) -> Result<bool> {
-    if let Ok(cfg_raw) = fs::read_to_string(AUTHELIA_CFG_PATH)
-        && detect_authelia_backend(&cfg_raw).starts_with("ldap")
-    {
-        bail!(
-            "Authelia is using LLDAP (not users_database.yml). Reset passwords via Settings → Identity & SSO or update LLDAP directly."
-        );
-    }
+    let use_lldap = match read_secret_file(AUTHELIA_CFG_PATH) {
+        FileReadState::Ok(cfg_raw) => detect_authelia_backend(&cfg_raw).starts_with("ldap"),
+        FileReadState::PermissionDenied => {
+            bail!("permission denied reading {AUTHELIA_CFG_PATH} — re-run with sudo");
+        }
+        FileReadState::NotFound => false,
+    };
 
     let interactive = !json && password_arg.is_none() && std::io::stdin().is_terminal();
     let password = if let Some(pw) = password_arg {
         pw
     } else if interactive {
-        cliclack::intro(format!("Reset Authelia password for '{username}'"))?;
+        let target_label = if use_lldap { "LLDAP" } else { "Authelia" };
+        cliclack::intro(format!("Reset {target_label} password for '{username}'"))?;
         let pw1: String = cliclack::password("New password (8+ characters)")
             .validate(|input: &String| {
                 if input.len() < 8 {
@@ -319,6 +370,34 @@ async fn cmd_reset_password(
 
     if password.len() < 8 {
         bail!("password must be at least 8 characters");
+    }
+
+    if use_lldap {
+        let spinner = if interactive {
+            let sp = cliclack::spinner();
+            sp.start("Updating user password in LLDAP...");
+            Some(sp)
+        } else {
+            None
+        };
+        reset_lldap_password(username, &password).await?;
+        if let Some(sp) = spinner {
+            sp.stop(format!("Updated LLDAP password for '{username}'"));
+            cliclack::outro("Done — sign in with your new LLDAP/Authelia password.")?;
+        } else if json {
+            ui::print_json(&serde_json::json!({
+                "username": username,
+                "backend": "lldap",
+                "updated": true,
+            }))?;
+        } else {
+            println!(
+                "{} Updated LLDAP password for '{}'",
+                ui::ok("✓"),
+                ui::bold(username),
+            );
+        }
+        return Ok(true);
     }
 
     let spinner = if interactive {

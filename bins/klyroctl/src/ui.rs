@@ -73,7 +73,8 @@ pub fn header_line(title: &str) {
 pub fn print_kv(rows: &[(&str, String)]) {
     let width = rows.iter().map(|(k, _)| k.len()).max().unwrap_or(8) + 2;
     for (k, v) in rows {
-        println!("  {:width$} {}", dim(k), v, width = width);
+        let padded = format!("{k:<width$}");
+        println!("  {} {}", dim(&padded), v);
     }
 }
 
