@@ -29,6 +29,26 @@ export default defineConfig({
   },
   build: {
     outDir: "dist",
-    emptyOutDir: true
+    emptyOutDir: true,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "xterm",
+              test: /node_modules\/@xterm\//
+            },
+            {
+              name: "visage",
+              test: /node_modules\/@epoch32\/visage\//
+            },
+            {
+              name: "icons",
+              test: /node_modules\/lucide\//
+            }
+          ]
+        }
+      }
+    }
   }
 });

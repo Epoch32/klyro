@@ -1,4 +1,4 @@
-import { computed, For, onCleanup, Show } from "@epoch32/visage";
+import { computed, For, lazy, onCleanup, Show, Suspense } from "@epoch32/visage";
 import { Link, Route, Router, Routes, useNavigate } from "@epoch32/visage/router";
 import { ToastProvider, ToastViewport } from "@epoch32/visage/ui";
 import {
@@ -23,16 +23,38 @@ import { CommandPalette } from "./CommandPalette";
 import { ConfirmHost } from "./components/ConfirmDialog";
 import { ShortcutHelpDialog } from "./components/ShortcutHelp";
 import { TaskDrawer } from "./components/TaskDrawer";
-import { ConsolePage } from "./pages/Console";
-import { GamesPage } from "./pages/Games";
-import { GameDetailPage } from "./pages/games/GameDetailPage";
-import { NetworkingPage } from "./pages/Networking";
-import { NodeDetailPage, NodesPage } from "./pages/Nodes";
-import { OffloadPage } from "./pages/Offload";
-import { OverviewPage } from "./pages/Overview";
-import { SettingsPage } from "./pages/Settings";
-import { StoragePage } from "./pages/Storage";
-import { WorkloadDetailPage, WorkloadsPage } from "./pages/Workloads";
+const ConsolePage = lazy(() =>
+  import("./pages/Console").then((m) => ({ default: m.ConsolePage }))
+);
+const GamesPage = lazy(() => import("./pages/Games").then((m) => ({ default: m.GamesPage })));
+const GameDetailPage = lazy(() =>
+  import("./pages/games/GameDetailPage").then((m) => ({ default: m.GameDetailPage }))
+);
+const NetworkingPage = lazy(() =>
+  import("./pages/Networking").then((m) => ({ default: m.NetworkingPage }))
+);
+const NodesPage = lazy(() => import("./pages/Nodes").then((m) => ({ default: m.NodesPage })));
+const NodeDetailPage = lazy(() =>
+  import("./pages/nodes/NodeDetailPage").then((m) => ({ default: m.NodeDetailPage }))
+);
+const OffloadPage = lazy(() =>
+  import("./pages/Offload").then((m) => ({ default: m.OffloadPage }))
+);
+const OverviewPage = lazy(() =>
+  import("./pages/Overview").then((m) => ({ default: m.OverviewPage }))
+);
+const SettingsPage = lazy(() =>
+  import("./pages/Settings").then((m) => ({ default: m.SettingsPage }))
+);
+const StoragePage = lazy(() =>
+  import("./pages/Storage").then((m) => ({ default: m.StoragePage }))
+);
+const WorkloadsPage = lazy(() =>
+  import("./pages/Workloads").then((m) => ({ default: m.WorkloadsPage }))
+);
+const WorkloadDetailPage = lazy(() =>
+  import("./pages/workloads/WorkloadDetailPage").then((m) => ({ default: m.WorkloadDetailPage }))
+);
 import {
   auth,
   bootstrapApp,
@@ -392,33 +414,44 @@ function Shell() {
         </header>
 
         <main class="main">
-          <Routes
-            fallback={() => (
-              <div class="panel">
-                <div class="panel-title">Page not found</div>
-                <Link href="/" class="btn btn-primary btn-sm" style="align-self: flex-start">
-                  Back to Overview
-                </Link>
+          <Suspense
+            fallback={
+              <div class="panel" style="gap: 12px">
+                <div class="skeleton" style="height: 20px; width: 32%" />
+                <div class="skeleton" style="height: 120px; width: 100%" />
               </div>
-            )}
+            }
           >
             {() => (
-              <>
-                <Route path="/" component={OverviewPage} />
-                <Route path="/nodes" component={NodesPage} />
-                <Route path="/nodes/:id" component={NodeDetailPage} />
-                <Route path="/workloads" component={WorkloadsPage} />
-                <Route path="/workloads/:id" component={WorkloadDetailPage} />
-                <Route path="/games" component={GamesPage} />
-                <Route path="/games/:id" component={GameDetailPage} />
-                <Route path="/networking" component={NetworkingPage} />
-                <Route path="/storage" component={StoragePage} />
-                <Route path="/offload" component={OffloadPage} />
-                <Route path="/console" component={ConsolePage} />
-                <Route path="/settings" component={SettingsPage} />
-              </>
+              <Routes
+                fallback={() => (
+                  <div class="panel">
+                    <div class="panel-title">Page not found</div>
+                    <Link href="/" class="btn btn-primary btn-sm" style="align-self: flex-start">
+                      Back to Overview
+                    </Link>
+                  </div>
+                )}
+              >
+                {() => (
+                  <>
+                    <Route path="/" component={OverviewPage} />
+                    <Route path="/nodes" component={NodesPage} />
+                    <Route path="/nodes/:id" component={NodeDetailPage} />
+                    <Route path="/workloads" component={WorkloadsPage} />
+                    <Route path="/workloads/:id" component={WorkloadDetailPage} />
+                    <Route path="/games" component={GamesPage} />
+                    <Route path="/games/:id" component={GameDetailPage} />
+                    <Route path="/networking" component={NetworkingPage} />
+                    <Route path="/storage" component={StoragePage} />
+                    <Route path="/offload" component={OffloadPage} />
+                    <Route path="/console" component={ConsolePage} />
+                    <Route path="/settings" component={SettingsPage} />
+                  </>
+                )}
+              </Routes>
             )}
-          </Routes>
+          </Suspense>
         </main>
       </div>
     </div>
