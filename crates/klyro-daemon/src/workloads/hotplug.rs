@@ -270,41 +270,74 @@ async fn hotunplug_lxc_nic(pid: u32, nic_idx: usize) -> Result<(), String> {
 }
 
 /// Sends an HTTP/1.1 `PUT` JSON request over a Cloud Hypervisor Unix domain API socket.
+/// Parses headers + `Content-Length` directly instead of waiting for EOF so Cloud Hypervisor's
+/// keep-alive `micro_http` server never causes a read timeout.
 async fn ch_api_put(sock: &Path, endpoint: &str, body: &serde_json::Value) -> Result<(), String> {
     let payload = body.to_string();
     let req = format!(
-        "PUT {endpoint} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+        "PUT {endpoint} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{payload}",
         payload.len()
     );
-    let mut stream = tokio::time::timeout(Duration::from_secs(3), UnixStream::connect(sock))
+    let stream = tokio::time::timeout(Duration::from_secs(3), UnixStream::connect(sock))
         .await
         .map_err(|_| format!("timed out connecting to Cloud Hypervisor socket '{}'", sock.display()))?
         .map_err(|e| format!("cannot connect to Cloud Hypervisor socket '{}': {e}", sock.display()))?;
-    stream
+    let (read_half, mut write_half) = stream.into_split();
+    write_half
         .write_all(req.as_bytes())
         .await
         .map_err(|e| format!("Cloud Hypervisor API write failed: {e}"))?;
-    let mut resp = Vec::new();
-    tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut resp))
+
+    let mut reader = BufReader::new(read_half);
+    let mut status_line = String::new();
+    tokio::time::timeout(Duration::from_secs(5), reader.read_line(&mut status_line))
         .await
         .map_err(|_| "Cloud Hypervisor API response timed out".to_string())?
         .map_err(|e| format!("Cloud Hypervisor API read failed: {e}"))?;
-    let text = String::from_utf8_lossy(&resp);
-    let status_line = text.lines().next().unwrap_or("");
+
     let code: u16 = status_line
         .split_whitespace()
         .nth(1)
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
+
+    let mut content_length: usize = 0;
+    loop {
+        let mut hdr = String::new();
+        let n = tokio::time::timeout(Duration::from_secs(5), reader.read_line(&mut hdr))
+            .await
+            .map_err(|_| "Cloud Hypervisor API header read timed out".to_string())?
+            .map_err(|e| format!("Cloud Hypervisor API read failed: {e}"))?;
+        if n == 0 || hdr == "\r\n" || hdr == "\n" {
+            break;
+        }
+        if let Some((k, v)) = hdr.split_once(':')
+            && k.trim().eq_ignore_ascii_case("content-length")
+            && let Ok(len) = v.trim().parse::<usize>()
+        {
+            content_length = len;
+        }
+    }
+
+    let mut resp_body = vec![0u8; content_length.min(64 * 1024)];
+    if !resp_body.is_empty() {
+        tokio::time::timeout(Duration::from_secs(5), reader.read_exact(&mut resp_body))
+            .await
+            .map_err(|_| "Cloud Hypervisor API body read timed out".to_string())?
+            .map_err(|e| format!("Cloud Hypervisor API body read failed: {e}"))?;
+    }
+
     if (200..300).contains(&code) {
         Ok(())
     } else {
-        let detail = text
-            .split_once("\r\n\r\n")
-            .map(|(_, b)| b.trim())
-            .filter(|b| !b.is_empty())
-            .unwrap_or(status_line);
-        Err(format!("Cloud Hypervisor {endpoint} failed (HTTP {code}): {detail}"))
+        let body_text = String::from_utf8_lossy(&resp_body);
+        let detail = body_text.trim();
+        let msg = if detail.is_empty() {
+            status_line.trim()
+        } else {
+            detail
+        };
+        Err(format!("Cloud Hypervisor {endpoint} failed (HTTP {code}): {msg}"))
     }
 }
 
@@ -363,4 +396,36 @@ async fn qmp_execute(sock: &Path, commands: &[serde_json::Value]) -> Result<(), 
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::net::UnixListener;
+
+    #[tokio::test]
+    async fn ch_api_put_handles_keepalive_unix_socket() {
+        let sock = std::env::temp_dir().join(format!("klyro-ch-keepalive-{}.sock", std::process::id()));
+        let _ = fs::remove_file(&sock);
+        let listener = UnixListener::bind(&sock).unwrap();
+
+        let srv = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = s.read(&mut buf).await;
+            let body = r#"{"id":"klyro_net1","bdf":"0000:00:05.0"}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nServer: Cloud Hypervisor API\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            s.write_all(resp.as_bytes()).await.unwrap();
+            // Intentionally keep socket open (HTTP/1.1 keep-alive) to verify client doesn't hang!
+            tokio::time::sleep(Duration::from_secs(10)).await;
+        });
+
+        let res = ch_api_put(&sock, "/api/v1/vm.add-net", &serde_json::json!({"id": "klyro_net1"})).await;
+        srv.abort();
+        let _ = fs::remove_file(&sock);
+        assert!(res.is_ok(), "expected Ok, got: {res:?}");
+    }
 }
