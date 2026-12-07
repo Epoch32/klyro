@@ -1,6 +1,7 @@
 mod auth_cmd;
 mod auth_lldap;
 mod hostname_cmd;
+mod reincarnate_cmd;
 mod ui;
 mod update_cmd;
 mod workload_cmd;
@@ -105,6 +106,23 @@ enum Commands {
     Hostname {
         #[command(subcommand)]
         action: hostname_cmd::HostnameAction,
+    },
+    /// Decrypt and restore a full bare-metal Klyro recovery bundle (.klyro.json).
+    Restore {
+        /// Path to the encrypted .klyro.json recovery bundle.
+        bundle: PathBuf,
+        /// Recovery passphrase (prompted interactively with masking if omitted).
+        #[arg(long)]
+        passphrase: Option<String>,
+        /// Target Klyro data directory.
+        #[arg(long, default_value = "/var/lib/klyro")]
+        data_dir: PathBuf,
+        /// Decrypt and inspect the bundle without writing files.
+        #[arg(long)]
+        dry_run: bool,
+        /// Skip restarting systemd services after restoring.
+        #[arg(long)]
+        no_restart: bool,
     },
 }
 
@@ -476,6 +494,16 @@ async fn run(cli: Cli) -> Result<bool> {
         }
         Commands::Auth { action } => auth_cmd::run(action, json).await,
         Commands::Hostname { action } => hostname_cmd::run(action, json).await,
+        Commands::Restore {
+            bundle,
+            passphrase,
+            data_dir,
+            dry_run,
+            no_restart,
+        } => {
+            reincarnate_cmd::run_restore(&bundle, passphrase, &data_dir, dry_run, no_restart, json)
+                .await
+        }
     }
 }
 

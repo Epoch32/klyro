@@ -2131,6 +2131,7 @@ dependencies = [
  "klyro-container",
  "klyro-core",
  "klyro-proto",
+ "klyro-vault",
  "owo-colors",
  "rustls",
  "serde",

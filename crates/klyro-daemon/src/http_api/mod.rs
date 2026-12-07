@@ -13,6 +13,7 @@ mod host_pci;
 mod networking;
 mod offload;
 pub(crate) mod offload_ops;
+mod reincarnate;
 mod router;
 mod router_pbr;
 mod router_phase2;
@@ -42,6 +43,7 @@ use self::host_pci::*;
 use self::networking::*;
 use self::offload::*;
 use self::offload_ops::*;
+use self::reincarnate::*;
 use self::router::*;
 use self::router_pbr::*;
 use self::router_phase2::*;
@@ -409,6 +411,9 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/updates/rollback", post(http_rollback_update))
         .route("/v1/tokens", get(http_list_tokens).post(http_create_token))
         .route("/v1/tokens/{id}", delete(http_delete_token))
+        .route("/v1/system/recovery/status", get(http_recovery_status))
+        .route("/v1/system/recovery/export", post(http_export_recovery))
+        .route("/v1/system/recovery/restore", post(http_restore_recovery))
         .with_state(svc);
 
     api_routes.merge(auth_routes).fallback(serve_web_ui)

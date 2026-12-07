@@ -5,6 +5,7 @@ import { AccessTokensTab } from "./settings/AccessTokensTab";
 import { ApplianceStackTab } from "./settings/ApplianceStackTab";
 import { AutheliaTab } from "./settings/AutheliaTab";
 import { ManifestsTab } from "./settings/ManifestsTab";
+import { ReincarnationTab } from "./settings/ReincarnationTab";
 import { VaultSecretsTab } from "./settings/VaultSecretsTab";
 
 export function SettingsPage() {
@@ -13,6 +14,7 @@ export function SettingsPage() {
     "sso",
     "access",
     "vault",
+    "recovery",
     "manifests"
   ]);
 
@@ -53,6 +55,13 @@ export function SettingsPage() {
             label: "Vault Secrets",
             content: () => (
               <Show when={() => activeTab() === "vault"}>{() => <VaultSecretsTab />}</Show>
+            )
+          },
+          {
+            value: "recovery",
+            label: "Disaster Recovery",
+            content: () => (
+              <Show when={() => activeTab() === "recovery"}>{() => <ReincarnationTab />}</Show>
             )
           },
           {

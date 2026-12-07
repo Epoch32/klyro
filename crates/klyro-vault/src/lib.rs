@@ -1,7 +1,11 @@
 pub mod envelope;
+pub mod passphrase;
 pub mod pki;
 
 pub use envelope::{CipherSuite, MasterKey, SealedSecret, Vault};
+pub use passphrase::{
+    EncryptedBundle, RECOVERY_BUNDLE_MAGIC, decrypt_with_passphrase, encrypt_with_passphrase,
+};
 pub use pki::{ClusterCa, IssuedCert};
 
 use thiserror::Error;

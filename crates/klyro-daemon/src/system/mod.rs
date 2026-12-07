@@ -12,6 +12,7 @@ mod installer;
 mod installer_caddy;
 pub(crate) mod progress;
 pub(crate) mod registry;
+pub(crate) mod reincarnate;
 pub(crate) mod router;
 mod routes;
 pub(crate) mod routes_tls;
