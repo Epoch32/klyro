@@ -1,5 +1,6 @@
 pub mod cloud_hypervisor;
 pub mod cloud_init;
+mod iso9660;
 pub mod qemu;
 pub mod storage;
 
@@ -53,8 +54,18 @@ pub fn vm_mount_tag(vmm: VmmKind, idx: usize, guest_path: &str) -> String {
 
 /// Derives a stable locally-administered unicast MAC address (`52:54:00:..`) from a workload ID.
 pub fn deterministic_mac(id: &str) -> String {
+    deterministic_mac_indexed(id, 0)
+}
+
+/// Derives a deterministic unicast MAC for NIC `nic_index` (index 0 matches `deterministic_mac(id)`).
+pub fn deterministic_mac_indexed(id: &str, nic_index: usize) -> String {
+    let key = if nic_index == 0 {
+        id.to_string()
+    } else {
+        format!("{id}#nic{nic_index}")
+    };
     let mut hash = 0x811c_9dc5_u32;
-    for b in id.as_bytes() {
+    for b in key.as_bytes() {
         hash ^= *b as u32;
         hash = hash.wrapping_mul(0x0100_0193);
     }
@@ -82,11 +93,33 @@ impl DualVmmDriver {
         spec: &VmWorkload,
         tap_name: &str,
     ) -> Result<LaunchPlan, VmmError> {
+        self.plan_launch_with_nics(id, spec, tap_name, &[])
+    }
+
+    pub fn plan_launch_with_nics(
+        &self,
+        id: &str,
+        spec: &VmWorkload,
+        tap_name: &str,
+        extra_taps: &[String],
+    ) -> Result<LaunchPlan, VmmError> {
         match spec.vmm {
-            VmmKind::CloudHypervisor => {
-                cloud_hypervisor::plan_cloud_hypervisor(id, spec, tap_name, &self.run_dir, &self.images_dir)
-            }
-            VmmKind::Qemu => qemu::plan_qemu(id, spec, tap_name, &self.run_dir, &self.images_dir),
+            VmmKind::CloudHypervisor => cloud_hypervisor::plan_cloud_hypervisor(
+                id,
+                spec,
+                tap_name,
+                extra_taps,
+                &self.run_dir,
+                &self.images_dir,
+            ),
+            VmmKind::Qemu => qemu::plan_qemu(
+                id,
+                spec,
+                tap_name,
+                extra_taps,
+                &self.run_dir,
+                &self.images_dir,
+            ),
         }
     }
 
@@ -112,6 +145,7 @@ mod tests {
             image: "debian-12-cloud".into(),
             cloud_init: None,
             network: NetworkRef::parse("sdn.default").unwrap(),
+            extra_networks: Vec::new(),
             dns_name: None,
             resources: Resources {
                 vcpus: 4,
@@ -203,6 +237,11 @@ mod tests {
             prefix_len: 24,
             gateway: std::net::Ipv4Addr::new(10, 88, 0, 1),
             search_domains: vec!["klyro".into(), "vm.klyro".into()],
+            extra_nics: vec![cloud_init::CloudInitExtraNic {
+                mac_address: deterministic_mac_indexed("web_01", 1),
+                ip: std::net::Ipv4Addr::new(10, 42, 20, 2),
+                prefix_len: 24,
+            }],
         };
         cloud_init::write_nocloud_seed_iso(&iso_path, "web_01", &cfg, &net).unwrap();
         let bytes = std::fs::read(&iso_path).unwrap();
@@ -217,6 +256,8 @@ mod tests {
         assert!(text.contains("#cloud-config"));
         assert!(text.contains("hazel"));
         assert!(text.contains("10.88.0.2/24"));
+        assert!(text.contains("klyro1:"));
+        assert!(text.contains("10.42.20.2/24"));
         assert!(text.contains("bootcmd:"));
         assert!(text.contains("mount -t virtiofs"));
         assert!(text.contains("/mnt/shared"));

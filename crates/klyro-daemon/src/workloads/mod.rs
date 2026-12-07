@@ -1,15 +1,16 @@
+mod hotplug;
 mod lifecycle;
 mod vm_net;
 
-pub(crate) use vm_net::{process_alive, tap_name_for};
+pub(crate) use vm_net::{process_alive, tap_name_for, tap_name_for_nic};
 
 use crate::system::ConsoleManager;
 use crate::system::router::{VlanBridgeConfig, vlan_sdn_network_name};
 use klyro_container::{OciHostConfig, plan_oci_launch};
 use klyro_core::manifest::{VmmKind, Workload};
-use klyro_lxc::{LxcHostPaths, LxcNetConfig, plan_lxc_start, render_lxc_config};
+use klyro_lxc::{LxcExtraNic, LxcHostPaths, LxcNetConfig, plan_lxc_start, render_lxc_config};
 use klyro_sdn::Ipam;
-use klyro_vmm::DualVmmDriver;
+use klyro_vmm::{DualVmmDriver, deterministic_mac_indexed};
 use std::collections::BTreeMap;
 use std::fs;
 use std::net::Ipv4Addr;
@@ -42,6 +43,17 @@ pub(crate) struct RuntimeEntry {
 }
 
 #[derive(Debug, Clone)]
+pub struct PlannedNic {
+    pub network: String,
+    pub bridge: String,
+    pub ip: Ipv4Addr,
+    pub prefix_len: u8,
+    pub gateway: Ipv4Addr,
+    pub tap: String,
+    pub mac: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct WorkloadPlan {
     pub kind: String,
     pub vcpus: u32,
@@ -50,6 +62,7 @@ pub struct WorkloadPlan {
     pub prefix_len: u8,
     pub gateway: Ipv4Addr,
     pub bridge: String,
+    pub extra_nics: Vec<PlannedNic>,
     pub dns_name: String,
     pub binary: String,
     pub args: Vec<String>,
@@ -217,14 +230,55 @@ impl WorkloadSupervisor {
                 let (ip, prefix_len, gateway) = self.allocate_ip(id, vm.network.as_str());
                 let bridge = self.bridge_for_network(vm.network.as_str());
                 let tap = tap_name_for(id);
+                let mut seen = vec![vm.network.as_str().to_string()];
+                let mut extra_nics = Vec::new();
+                let mut extra_taps = Vec::new();
+                for net_ref in &vm.extra_networks {
+                    let net_name = net_ref.as_str();
+                    if seen.iter().any(|s| s == net_name) {
+                        continue;
+                    }
+                    seen.push(net_name.to_string());
+                    let nic_idx = extra_nics.len() + 1;
+                    let owner = format!("{id}:nic{nic_idx}");
+                    let (eip, eprefix, egw) = self.allocate_ip(&owner, net_name);
+                    let ebridge = self.bridge_for_network(net_name);
+                    let etap = tap_name_for_nic(id, nic_idx);
+                    let emac = deterministic_mac_indexed(id, nic_idx);
+                    extra_taps.push(etap.clone());
+                    extra_nics.push(PlannedNic {
+                        network: net_name.to_string(),
+                        bridge: ebridge,
+                        ip: eip,
+                        prefix_len: eprefix,
+                        gateway: egw,
+                        tap: etap,
+                        mac: emac,
+                    });
+                }
                 let launch = self
                     .vmm
-                    .plan_launch(id, vm, &tap)
+                    .plan_launch_with_nics(id, vm, &tap, &extra_taps)
                     .map_err(|e| e.to_string())?;
                 let kind = match vm.vmm {
                     VmmKind::CloudHypervisor => "vm (cloud-hypervisor)",
                     VmmKind::Qemu => "vm (qemu)",
                 };
+                let mut preview = format!(
+                    "socket={}\ntap0={}\nbridge0={}\nip0={}/{}\n",
+                    launch.control_socket.display(),
+                    launch.tap_name,
+                    bridge,
+                    ip,
+                    prefix_len
+                );
+                for (idx, nic) in extra_nics.iter().enumerate() {
+                    let n = idx + 1;
+                    preview.push_str(&format!(
+                        "tap{n}={}\nbridge{n}={}\nip{n}={}/{}\n",
+                        nic.tap, nic.bridge, nic.ip, nic.prefix_len
+                    ));
+                }
                 Ok(WorkloadPlan {
                     kind: kind.into(),
                     vcpus: vm.resources.vcpus,
@@ -232,30 +286,53 @@ impl WorkloadSupervisor {
                     ip,
                     prefix_len,
                     gateway,
-                    bridge: bridge.clone(),
+                    bridge,
+                    extra_nics,
                     dns_name,
                     binary: launch.binary,
                     args: launch.args,
-                    config_preview: format!(
-                        "socket={}\ntap={}\nbridge={}\nip={}/{}\n",
-                        launch.control_socket.display(),
-                        launch.tap_name,
-                        bridge,
-                        ip,
-                        prefix_len
-                    ),
+                    config_preview: preview,
                     log_path,
                 })
             }
             Workload::Lxc(lxc) => {
                 let (ip, prefix_len, gateway) = self.allocate_ip(id, lxc.network.as_str());
                 let bridge = self.bridge_for_network(lxc.network.as_str());
+                let mut seen = vec![lxc.network.as_str().to_string()];
+                let mut extra_nics = Vec::new();
+                let mut lxc_extras = Vec::new();
+                for net_ref in &lxc.extra_networks {
+                    let net_name = net_ref.as_str();
+                    if seen.iter().any(|s| s == net_name) {
+                        continue;
+                    }
+                    seen.push(net_name.to_string());
+                    let nic_idx = extra_nics.len() + 1;
+                    let owner = format!("{id}:nic{nic_idx}");
+                    let (eip, eprefix, egw) = self.allocate_ip(&owner, net_name);
+                    let ebridge = self.bridge_for_network(net_name);
+                    lxc_extras.push(LxcExtraNic {
+                        bridge: ebridge.clone(),
+                        ip: eip,
+                        prefix_len: eprefix,
+                    });
+                    extra_nics.push(PlannedNic {
+                        network: net_name.to_string(),
+                        bridge: ebridge,
+                        ip: eip,
+                        prefix_len: eprefix,
+                        gateway: egw,
+                        tap: String::new(),
+                        mac: String::new(),
+                    });
+                }
                 let net = LxcNetConfig {
                     bridge: bridge.clone(),
                     ip,
                     prefix_len,
                     gateway,
                     resolv_conf: Some(self.dns_resolv_conf.clone()),
+                    extra_nics: lxc_extras,
                 };
                 let config_preview =
                     render_lxc_config(id, lxc, &net, &self.lxc_paths).map_err(|e| e.to_string())?;
@@ -269,6 +346,7 @@ impl WorkloadSupervisor {
                     prefix_len,
                     gateway,
                     bridge,
+                    extra_nics,
                     dns_name,
                     binary,
                     args: start_cmd,
@@ -288,6 +366,7 @@ impl WorkloadSupervisor {
                     prefix_len,
                     gateway,
                     bridge,
+                    extra_nics: Vec::new(),
                     dns_name,
                     binary: launch.binary,
                     args: launch.args,

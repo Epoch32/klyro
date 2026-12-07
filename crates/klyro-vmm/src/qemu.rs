@@ -1,5 +1,8 @@
 use crate::storage::resolve_disk_source;
-use crate::{LaunchPlan, VmmError, deterministic_mac, resolve_host_mount_path, vm_mount_tag};
+use crate::{
+    LaunchPlan, VmmError, deterministic_mac, deterministic_mac_indexed, resolve_host_mount_path,
+    vm_mount_tag,
+};
 use klyro_core::manifest::{DiskBus, MountMode, VmWorkload, VmmKind};
 use std::path::Path;
 
@@ -7,6 +10,7 @@ pub fn plan_qemu(
     id: &str,
     spec: &VmWorkload,
     tap_name: &str,
+    extra_taps: &[String],
     run_dir: &Path,
     images_dir: &str,
 ) -> Result<LaunchPlan, VmmError> {
@@ -79,13 +83,40 @@ pub fn plan_qemu(
         args.push("order=dc,menu=on".into());
     }
 
+    // Pre-wire PCIe root ports so Q35 guests support live NIC hot-plug/unplug via QMP without reboot.
+    for slot in 1..=4usize {
+        let chassis = 10 + slot;
+        args.push("-device".into());
+        args.push(format!(
+            "pcie-root-port,id=klyro_hp{slot},bus=pcie.0,slot={chassis},chassis={chassis}"
+        ));
+    }
+
     let mac = deterministic_mac(id);
     args.push("-netdev".into());
     args.push(format!(
         "tap,id=net0,ifname={tap_name},script=no,downscript=no"
     ));
     args.push("-device".into());
-    args.push(format!("virtio-net-pci,netdev=net0,mac={mac}"));
+    args.push(format!("virtio-net-pci,id=nic0,netdev=net0,mac={mac}"));
+
+    for (idx, extra_tap) in extra_taps.iter().enumerate() {
+        let nic_num = idx + 1;
+        let extra_mac = deterministic_mac_indexed(id, nic_num);
+        let bus_opt = if nic_num <= 4 {
+            format!(",bus=klyro_hp{nic_num}")
+        } else {
+            String::new()
+        };
+        args.push("-netdev".into());
+        args.push(format!(
+            "tap,id=net{nic_num},ifname={extra_tap},script=no,downscript=no"
+        ));
+        args.push("-device".into());
+        args.push(format!(
+            "virtio-net-pci,id=nic{nic_num},netdev=net{nic_num},mac={extra_mac}{bus_opt}"
+        ));
+    }
 
     for bdf in &spec.resources.pci_passthrough {
         args.push("-device".into());

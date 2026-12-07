@@ -14,12 +14,20 @@ pub enum LxcError {
 }
 
 #[derive(Debug, Clone)]
+pub struct LxcExtraNic {
+    pub bridge: String,
+    pub ip: Ipv4Addr,
+    pub prefix_len: u8,
+}
+
+#[derive(Debug, Clone)]
 pub struct LxcNetConfig {
     pub bridge: String,
     pub ip: Ipv4Addr,
     pub prefix_len: u8,
     pub gateway: Ipv4Addr,
     pub resolv_conf: Option<PathBuf>,
+    pub extra_nics: Vec<LxcExtraNic>,
 }
 
 #[derive(Debug, Clone)]
@@ -79,6 +87,18 @@ pub fn render_lxc_config(
     let _ = writeln!(cfg, "lxc.net.0.flags = up");
     let _ = writeln!(cfg, "lxc.net.0.ipv4.address = {}/{}", net.ip, net.prefix_len);
     let _ = writeln!(cfg, "lxc.net.0.ipv4.gateway = {}", net.gateway);
+
+    for (idx, extra) in net.extra_nics.iter().enumerate() {
+        let n = idx + 1;
+        let _ = writeln!(cfg, "lxc.net.{n}.type = veth");
+        let _ = writeln!(cfg, "lxc.net.{n}.link = {}", extra.bridge);
+        let _ = writeln!(cfg, "lxc.net.{n}.flags = up");
+        let _ = writeln!(
+            cfg,
+            "lxc.net.{n}.ipv4.address = {}/{}",
+            extra.ip, extra.prefix_len
+        );
+    }
 
     if let Some(resolv) = &net.resolv_conf {
         let _ = writeln!(
@@ -160,6 +180,7 @@ mod tests {
             unprivileged: true,
             rootfs_size: Some(ByteSize::parse("40GiB").unwrap()),
             network: NetworkRef::parse("sdn.default").unwrap(),
+            extra_networks: Vec::new(),
             dns_name: None,
             resources: Resources {
                 vcpus: 4,
@@ -181,10 +202,17 @@ mod tests {
             prefix_len: 24,
             gateway: Ipv4Addr::new(10, 88, 0, 1),
             resolv_conf: Some(PathBuf::from("/var/lib/klyro/run/dns/resolv.conf")),
+            extra_nics: vec![LxcExtraNic {
+                bridge: "br-vlan20".into(),
+                ip: Ipv4Addr::new(10, 42, 20, 12),
+                prefix_len: 24,
+            }],
         };
 
         let cfg = render_lxc_config("media_ct", &spec, &net, &LxcHostPaths::default()).unwrap();
         assert!(cfg.contains("lxc.idmap = u 0 100000 65536"));
+        assert!(cfg.contains("lxc.net.1.link = br-vlan20"));
+        assert!(cfg.contains("lxc.net.1.ipv4.address = 10.42.20.12/24"));
         assert!(cfg.contains("lxc.cgroup2.cpu.max = 400000 100000"));
         assert!(cfg.contains("/run/klyro/fuse/tiered_media_fs media none bind,ro,create=dir"));
         assert!(cfg.contains("usr/local/bin/ffmpeg none bind,ro,create=file"));

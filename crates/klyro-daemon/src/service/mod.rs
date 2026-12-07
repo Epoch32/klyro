@@ -162,6 +162,14 @@ impl ControlService {
                     fqdn: plan.dns_name,
                     mac,
                 });
+                for (idx, nic) in plan.extra_nics.into_iter().enumerate() {
+                    hosts.push(WorkloadDnsHost {
+                        id: format!("{id}-nic{}", idx + 1),
+                        ip: nic.ip,
+                        fqdn: String::new(),
+                        mac: (!nic.mac.is_empty()).then_some(nic.mac),
+                    });
+                }
             }
         }
         hosts

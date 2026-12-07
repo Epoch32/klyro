@@ -81,11 +81,22 @@ export interface CloudInitConfig {
   custom_user_data: string;
 }
 
+export interface WorkloadNicInfo {
+  index: number;
+  network: string;
+  bridge: string;
+  ip: string;
+  mac: string;
+  primary: boolean;
+}
+
 export interface WorkloadInspect {
   workload: WorkloadItem;
   config_preview: string;
   image?: string | null;
   network?: string | null;
+  extra_networks?: string[];
+  nics?: WorkloadNicInfo[];
   start_on_boot?: boolean;
   mounts?: WorkloadMount[];
   env?: Record<string, string>;

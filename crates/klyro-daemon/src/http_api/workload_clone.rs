@@ -122,6 +122,8 @@ pub(crate) async fn http_clone_workload(
         Workload::Vm(vm) => {
             if let Some(net) = parsed_net {
                 vm.network = net;
+                vm.extra_networks
+                    .retain(|n| n.as_str() != vm.network.as_str());
             }
             vm.dns_name = parsed_dns;
             // Give the cloned VM its own hostname in Cloud-Init so first boot re-identifies cleanly
@@ -142,6 +144,8 @@ pub(crate) async fn http_clone_workload(
         Workload::Lxc(lxc) => {
             if let Some(net) = parsed_net {
                 lxc.network = net;
+                lxc.extra_networks
+                    .retain(|n| n.as_str() != lxc.network.as_str());
             }
             lxc.dns_name = parsed_dns;
             let src_rootfs = svc.data_dir.join("lxc").join(&id).join("rootfs");

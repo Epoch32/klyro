@@ -9,6 +9,7 @@ import {
 } from "../../api";
 import { workloadExtrasApi } from "../../apiWorkloadExtras";
 import { canOperate, fmtMem, networks, offloads, refreshCore, storage } from "../../store";
+import { ExtraNetworksPicker } from "./ExtraNetworksPicker";
 
 function formatMemoryInput(bytes: number): string {
   const gib = bytes / (1024 * 1024 * 1024);
@@ -31,6 +32,7 @@ export function WorkloadEditTab({
   const vmm = signal("cloud_hypervisor");
   const image = signal("");
   const network = signal("sdn.default");
+  const extraNetworks = signal<string[]>([]);
   const dnsName = signal("");
   const startOnBoot = signal(false);
   const restartPolicy = signal("unless_stopped");
@@ -84,6 +86,7 @@ export function WorkloadEditTab({
     vmm.set(det.workload.kind.includes("qemu") ? "qemu" : "cloud_hypervisor");
     image.set(det.image || "");
     network.set(det.network || "sdn.default");
+    extraNetworks.set(det.extra_networks ? [...det.extra_networks] : []);
     dnsName.set(det.workload.dns_name || "");
     startOnBoot.set(Boolean(det.start_on_boot));
     restartPolicy.set(det.restart || "unless_stopped");
@@ -168,6 +171,7 @@ export function WorkloadEditTab({
         vmm: isVm() ? vmm() : undefined,
         image: image().trim() || undefined,
         network: network().trim() || undefined,
+        extra_networks: !isOci() ? extraNetworks() : undefined,
         start_on_boot: startOnBoot(),
         dns_name: dnsName().trim(),
         restart: isOci() ? restartPolicy() : undefined,
@@ -273,11 +277,15 @@ export function WorkloadEditTab({
             )}
           </Show>
           <div class="field">
-            <label class="field-label">SDN / VLAN Network</label>
+            <label class="field-label">Primary SDN / VLAN Network</label>
             <select
               class="input mono"
               value={network}
-              onChange={(e: Event) => network.set((e.target as HTMLSelectElement).value)}
+              onChange={(e: Event) => {
+                const nextNet = (e.target as HTMLSelectElement).value;
+                network.set(nextNet);
+                extraNetworks.update((cur) => cur.filter((n) => n !== nextNet));
+              }}
             >
               <For<string>
                 each={networkChoices}
@@ -292,6 +300,16 @@ export function WorkloadEditTab({
             </select>
           </div>
         </div>
+
+        <Show when={() => !isOci()}>
+          {() => (
+            <ExtraNetworksPicker
+              primaryNetwork={network}
+              extraNetworks={extraNetworks}
+              choices={networkChoices}
+            />
+          )}
+        </Show>
 
         <div class="field-row">
           <Show when={isVm}>

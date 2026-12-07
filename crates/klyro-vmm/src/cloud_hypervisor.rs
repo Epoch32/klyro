@@ -1,5 +1,5 @@
 use crate::storage::resolve_disk_source;
-use crate::{LaunchPlan, VmmError, deterministic_mac, vm_mount_tag};
+use crate::{LaunchPlan, VmmError, deterministic_mac, deterministic_mac_indexed, vm_mount_tag};
 use klyro_core::manifest::{VmWorkload, VmmKind};
 use std::path::Path;
 
@@ -7,6 +7,7 @@ pub fn plan_cloud_hypervisor(
     id: &str,
     spec: &VmWorkload,
     tap_name: &str,
+    extra_taps: &[String],
     run_dir: &Path,
     images_dir: &str,
 ) -> Result<LaunchPlan, VmmError> {
@@ -62,7 +63,12 @@ pub fn plan_cloud_hypervisor(
 
     let mac = deterministic_mac(id);
     args.push("--net".into());
-    args.push(format!("tap={tap_name},mac={mac}"));
+    args.push(format!("id=klyro_net0,tap={tap_name},mac={mac}"));
+    for (idx, extra_tap) in extra_taps.iter().enumerate() {
+        let nic_num = idx + 1;
+        let extra_mac = deterministic_mac_indexed(id, nic_num);
+        args.push(format!("id=klyro_net{nic_num},tap={extra_tap},mac={extra_mac}"));
+    }
 
     if !spec.mounts.is_empty() {
         args.push("--fs".into());

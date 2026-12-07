@@ -131,6 +131,14 @@ impl Workload {
             Self::Kubernetes(_) => false,
         }
     }
+
+    pub fn extra_networks(&self) -> &[NetworkRef] {
+        match self {
+            Self::Vm(v) => &v.extra_networks,
+            Self::Lxc(v) => &v.extra_networks,
+            Self::Oci(_) | Self::Kubernetes(_) => &[],
+        }
+    }
 }
 
 fn default_true() -> bool {
@@ -150,6 +158,8 @@ pub struct VmWorkload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cloud_init: Option<BTreeMap<String, serde_json::Value>>,
     pub network: NetworkRef,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_networks: Vec<NetworkRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dns_name: Option<Hostname>,
     pub resources: Resources,
@@ -172,6 +182,8 @@ pub struct LxcWorkload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rootfs_size: Option<ByteSize>,
     pub network: NetworkRef,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_networks: Vec<NetworkRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dns_name: Option<Hostname>,
     pub resources: Resources,

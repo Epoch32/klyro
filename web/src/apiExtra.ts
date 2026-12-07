@@ -51,6 +51,7 @@ export function createExtraApi(apiFetch: FetchFn) {
         vmm?: string;
         image?: string;
         network?: string;
+        extra_networks?: string[];
         start_on_boot?: boolean;
         dns_name?: string;
         restart?: string;

@@ -279,3 +279,11 @@ pub(crate) fn tap_name_for(id: &str) -> String {
     }
     format!("nxtap{:08x}", hash)
 }
+
+pub(crate) fn tap_name_for_nic(id: &str, nic_index: usize) -> String {
+    if nic_index == 0 {
+        tap_name_for(id)
+    } else {
+        tap_name_for(&format!("{id}:nic{nic_index}"))
+    }
+}

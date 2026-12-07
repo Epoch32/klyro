@@ -18,6 +18,7 @@ import {
   refreshCore,
   storage
 } from "../../store";
+import { ExtraNetworksPicker } from "./ExtraNetworksPicker";
 
 export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
   const navigate = useNavigate();
@@ -30,6 +31,7 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
   const newVcpus = signal("2");
   const newMemory = signal("2GiB");
   const newNetwork = signal("sdn.default");
+  const extraNetworks = signal<string[]>([]);
   const newDns = signal("");
   const submitting = signal(false);
 
@@ -125,12 +127,14 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
         vcpus: Math.max(1, Number(newVcpus()) || 2),
         memory: newMemory().trim() || "2GiB",
         network: newNetwork().trim() || "sdn.default",
+        extra_networks: kind !== "oci" ? extraNetworks() : undefined,
         dns_name: newDns().trim(),
         cloud_init: kind === "vm" && createCi.enabled() ? buildCloudInitPayload(createCi) : undefined
       });
       props.open.set(false);
       newId.set("");
       newDns.set("");
+      extraNetworks.set([]);
       await refreshCore();
       toast.success(`Created ${created.kind} '${created.id}'`);
       navigate(`/workloads/${encodeURIComponent(created.id)}`);
@@ -209,13 +213,14 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
                 />
               </div>
               <div class="field">
-                <label class="field-label">SDN / VLAN Network</label>
+                <label class="field-label">Primary SDN / VLAN Network</label>
                 <select
                   class="input mono"
                   value={newNetwork}
                   onChange={(e: Event) => {
                     const nextNet = (e.target as HTMLSelectElement).value;
                     newNetwork.set(nextNet);
+                    extraNetworks.update((cur) => cur.filter((n) => n !== nextNet));
                     createCi.useDhcp.set(isDhcpNetwork(nextNet));
                   }}
                 >
@@ -229,6 +234,16 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
                 </select>
               </div>
             </div>
+
+            <Show when={() => newKind() !== "oci"}>
+              {() => (
+                <ExtraNetworksPicker
+                  primaryNetwork={newNetwork}
+                  extraNetworks={extraNetworks}
+                  choices={networkNames}
+                />
+              )}
+            </Show>
 
             <Show when={() => newKind() === "vm"}>
               {() => (

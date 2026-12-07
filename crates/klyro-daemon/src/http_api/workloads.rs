@@ -30,6 +30,16 @@ pub(crate) struct HttpWorkload {
 }
 
 #[derive(Serialize)]
+pub(crate) struct HttpWorkloadNic {
+    index: usize,
+    network: String,
+    bridge: String,
+    ip: String,
+    mac: String,
+    primary: bool,
+}
+
+#[derive(Serialize)]
 pub(crate) struct HttpInspectWorkload {
     workload: HttpWorkload,
     config_preview: String,
@@ -37,6 +47,8 @@ pub(crate) struct HttpInspectWorkload {
     image: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     network: Option<String>,
+    extra_networks: Vec<String>,
+    nics: Vec<HttpWorkloadNic>,
     start_on_boot: bool,
     mounts: Vec<HttpWorkloadMount>,
     env: BTreeMap<String, String>,
@@ -89,6 +101,8 @@ pub(crate) struct CreateWorkloadBody {
     #[serde(default = "default_network")]
     network: String,
     #[serde(default)]
+    extra_networks: Vec<String>,
+    #[serde(default)]
     dns_name: String,
     #[serde(default)]
     cloud_init: Option<CloudInitConfig>,
@@ -139,6 +153,18 @@ pub(crate) async fn http_create_workload(
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, format!("invalid memory size: {e}")))?;
     let network = NetworkRef::parse(body.network.trim())
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, format!("invalid network: {e}")))?;
+    let mut extra_networks: Vec<NetworkRef> = Vec::new();
+    for raw in &body.extra_networks {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed == network.as_str() {
+            continue;
+        }
+        let parsed = NetworkRef::parse(trimmed)
+            .map_err(|e| api_err(StatusCode::BAD_REQUEST, format!("invalid extra network '{trimmed}': {e}")))?;
+        if !extra_networks.iter().any(|n| n.as_str() == parsed.as_str()) {
+            extra_networks.push(parsed);
+        }
+    }
     let dns_name = if body.dns_name.trim().is_empty() {
         None
     } else {
@@ -175,6 +201,7 @@ pub(crate) async fn http_create_workload(
                 image,
                 cloud_init,
                 network,
+                extra_networks,
                 dns_name,
                 resources,
                 disks: Vec::new(),
@@ -194,6 +221,7 @@ pub(crate) async fn http_create_workload(
                 unprivileged: body.unprivileged,
                 rootfs_size: Some(ByteSize::parse("20GiB").unwrap()),
                 network,
+                extra_networks,
                 dns_name,
                 resources,
                 mounts: MountMap::default(),
@@ -411,11 +439,44 @@ pub(crate) async fn http_inspect_workload(
         Workload::Oci(v) => (Some(v.image.clone()), Some(v.network.as_str().to_string())),
         Workload::Kubernetes(v) => (None, Some(v.network.as_str().to_string())),
     };
+    let extra_networks: Vec<String> = wk
+        .extra_networks()
+        .iter()
+        .map(|n| n.as_str().to_string())
+        .collect();
+    let mut nics = Vec::new();
+    if let Ok(plan) = svc.workloads.plan(&id, &wk) {
+        let primary_mac = if matches!(wk, Workload::Vm(_)) {
+            klyro_vmm::deterministic_mac(&id)
+        } else {
+            String::new()
+        };
+        nics.push(HttpWorkloadNic {
+            index: 0,
+            network: network.clone().unwrap_or_else(|| "sdn.default".into()),
+            bridge: plan.bridge,
+            ip: plan.ip.to_string(),
+            mac: primary_mac,
+            primary: true,
+        });
+        for (idx, nic) in plan.extra_nics.into_iter().enumerate() {
+            nics.push(HttpWorkloadNic {
+                index: idx + 1,
+                network: nic.network,
+                bridge: nic.bridge,
+                ip: nic.ip.to_string(),
+                mac: nic.mac,
+                primary: false,
+            });
+        }
+    }
     Ok(Json(HttpInspectWorkload {
         workload: to_http_workload(summary),
         config_preview,
         image,
         network,
+        extra_networks,
+        nics,
         start_on_boot,
         mounts,
         env,

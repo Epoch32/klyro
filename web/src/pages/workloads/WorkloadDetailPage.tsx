@@ -1,8 +1,8 @@
-import { onCleanup, Show, signal } from "@epoch32/visage";
+import { For, onCleanup, Show, signal } from "@epoch32/visage";
 import { Link, useNavigate } from "@epoch32/visage/router";
 import { Tabs, toast } from "@epoch32/visage/ui";
-import { Loader2, Play, RotateCw, Square, Trash2 } from "lucide-react";
-import { api, type WorkloadInspect } from "../../api";
+import { Loader2, Network, Play, RotateCw, Square, Trash2 } from "lucide-react";
+import { api, type WorkloadInspect, type WorkloadNicInfo } from "../../api";
 import {
   buildCloudInitPayload,
   type CloudInitDraft,
@@ -327,6 +327,57 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
                   <span class="kv-key">Supervisor Launch Plan</span>
                   <span class="kv-val mono">{() => inspected()?.workload.command_line || "—"}</span>
                 </div>
+
+                <Show when={() => (inspected()?.nics?.length ?? 0) > 1}>
+                  {() => (
+                    <div style="padding-top: 14px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px">
+                      <div class="row" style="gap: 8px">
+                        <Network size={14} color="#b4a7e8" />
+                        <span class="panel-title">Attached Network Interfaces</span>
+                      </div>
+                      <div class="table-shell">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>NIC</th>
+                              <th>SDN / VLAN</th>
+                              <th>Bridge</th>
+                              <th>IPv4</th>
+                              <th>MAC</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <For<WorkloadNicInfo>
+                              each={() => inspected()?.nics ?? []}
+                              by={(n) => `${n.index}:${n.network}:${n.ip}`}
+                            >
+                              {(nic) => (
+                                <tr>
+                                  <td class="mono">
+                                    <div class="row" style="gap: 6px">
+                                      <span>{`nic${nic.index}`}</span>
+                                      {nic.primary ? (
+                                        <span class="badge badge-accent">Primary</span>
+                                      ) : null}
+                                    </div>
+                                  </td>
+                                  <td class="mono">{nic.network}</td>
+                                  <td class="mono">{nic.bridge}</td>
+                                  <td class="mono">
+                                    <CopyChip value={nic.ip} />
+                                  </td>
+                                  <td class="mono" style="color: var(--text-dim)">
+                                    {nic.mac || "—"}
+                                  </td>
+                                </tr>
+                              )}
+                            </For>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </Show>
 
                 <WorkloadPublishedRoutes
                   workloadId={id}

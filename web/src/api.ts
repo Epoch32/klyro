@@ -84,6 +84,7 @@ export const api = {
     vcpus: number;
     memory: string;
     network: string;
+    extra_networks?: string[];
     dns_name?: string;
     cloud_init?: CloudInitConfig;
   }) =>

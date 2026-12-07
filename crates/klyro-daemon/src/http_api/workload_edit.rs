@@ -33,6 +33,7 @@ pub(crate) struct UpdateWorkloadBody {
     vmm: Option<String>,
     image: Option<String>,
     network: Option<String>,
+    extra_networks: Option<Vec<String>>,
     start_on_boot: Option<bool>,
     dns_name: Option<String>,
     restart: Option<String>,
@@ -115,6 +116,7 @@ pub(crate) async fn http_update_workload(
             format!("workload '{id}' not found"),
         ));
     };
+    let previous = wk.clone();
 
     let parsed_mem = match body.memory.as_deref() {
         Some(m) if !m.trim().is_empty() => Some(
@@ -137,6 +139,28 @@ pub(crate) async fn http_update_workload(
                 .map_err(|e| api_err(StatusCode::BAD_REQUEST, format!("invalid network: {e}")))?,
         ),
         _ => None,
+    };
+    let parsed_extra_networks = match body.extra_networks {
+        Some(list) => {
+            let mut out: Vec<NetworkRef> = Vec::new();
+            for raw in list {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let parsed = NetworkRef::parse(trimmed).map_err(|e| {
+                    api_err(
+                        StatusCode::BAD_REQUEST,
+                        format!("invalid extra network '{trimmed}': {e}"),
+                    )
+                })?;
+                if !out.iter().any(|n| n.as_str() == parsed.as_str()) {
+                    out.push(parsed);
+                }
+            }
+            Some(out)
+        }
+        None => None,
     };
     let parsed_mounts = match body.mounts {
         Some(list) => Some(
@@ -166,6 +190,15 @@ pub(crate) async fn http_update_workload(
             if let Some(net) = parsed_network {
                 vm.network = net;
             }
+            if let Some(extras) = parsed_extra_networks {
+                vm.extra_networks = extras
+                    .into_iter()
+                    .filter(|n| n.as_str() != vm.network.as_str())
+                    .collect();
+            } else {
+                vm.extra_networks
+                    .retain(|n| n.as_str() != vm.network.as_str());
+            }
             if let Some(b) = body.start_on_boot {
                 vm.start_on_boot = b;
             }
@@ -188,6 +221,15 @@ pub(crate) async fn http_update_workload(
             }
             if let Some(net) = parsed_network {
                 lxc.network = net;
+            }
+            if let Some(extras) = parsed_extra_networks {
+                lxc.extra_networks = extras
+                    .into_iter()
+                    .filter(|n| n.as_str() != lxc.network.as_str())
+                    .collect();
+            } else {
+                lxc.extra_networks
+                    .retain(|n| n.as_str() != lxc.network.as_str());
             }
             if let Some(b) = body.start_on_boot {
                 lxc.start_on_boot = b;
@@ -294,18 +336,31 @@ pub(crate) async fn http_update_workload(
     let _ = svc.sync_live_engines(&svc.raft.state());
     let _ = svc.sync_dnsmasq().await;
 
+    let mut live_nic_note = String::new();
     if body.restart_now {
         let _ = svc.workloads.stop(&id, &updated, false).await;
         svc.workloads
             .start(&id, &updated, &svc.dns_zone, false)
             .await
             .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
+    } else {
+        match svc
+            .workloads
+            .reconcile_live_extra_nics(&id, &previous, &updated)
+            .await
+        {
+            Ok(Some(note)) => live_nic_note = format!(" ({note})"),
+            Ok(None) => {}
+            Err(err) => {
+                live_nic_note = format!(" — restart workload to apply NIC changes ({err})");
+            }
+        }
     }
 
     let msg = if body.restart_now {
         format!("Updated '{id}'{disk_note} and restarted workload")
     } else {
-        format!("Saved configuration for '{id}'{disk_note}")
+        format!("Saved configuration for '{id}'{disk_note}{live_nic_note}")
     };
     svc.tasks.record_instant(
         "workload.update",
