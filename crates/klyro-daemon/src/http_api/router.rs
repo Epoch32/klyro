@@ -140,6 +140,19 @@ pub(crate) async fn http_get_router(
     Ok(Json(serde_json::to_value(snap).unwrap_or_default()))
 }
 
+pub(crate) async fn http_validate_router(
+    State(svc): State<ControlService>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    svc.auth.authorize(&headers, Role::Viewer)?;
+    let (ok, errors, rendered_nft) = svc.net_router.validate_current();
+    Ok(Json(serde_json::json!({
+        "ok": ok,
+        "errors": errors,
+        "rendered_nft": rendered_nft,
+    })))
+}
+
 pub(crate) async fn http_apply_router(
     State(svc): State<ControlService>,
     headers: HeaderMap,

@@ -1,3 +1,4 @@
+import "@xterm/xterm/css/xterm.css";
 import { onCleanup, Show, signal } from "@epoch32/visage";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal as XTerm } from "@xterm/xterm";

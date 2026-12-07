@@ -189,6 +189,7 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/firewall/forwards/{id}", delete(http_delete_port_forward))
         .route("/v1/firewall/apply", post(http_apply_firewall))
         .route("/v1/router", get(http_get_router))
+        .route("/v1/router/validate", post(http_validate_router))
         .route("/v1/router/apply", post(http_apply_router))
         .route("/v1/router/vlans", post(http_create_router_vlan))
         .route(

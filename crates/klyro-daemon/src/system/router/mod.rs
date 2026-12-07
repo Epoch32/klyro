@@ -4,9 +4,15 @@
 pub mod apply;
 pub mod diagnostics;
 pub mod nft;
+pub mod parse;
 pub mod qos;
 
-use crate::system::{TaskHub, now_unix_ms};
+pub use parse::{
+    parse_wg_client_conf, validate_iface_name, validate_ipv4_cidr, validate_mac_addr,
+    validate_router_config, vlan_sdn_network_name,
+};
+
+use crate::system::TaskHub;
 use klyro_sdn::{ExtraDhcpSubnet, StaticDhcpLease};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -302,147 +308,6 @@ pub struct RouterSnapshot {
     pub last_error: Option<String>,
 }
 
-/// Parses a standard WireGuard client `.conf` (Mullvad, ProtonVPN, IVPN, VPS) into a `VpnExitGateway`.
-pub fn parse_wg_client_conf(
-    name: &str,
-    interface: &str,
-    table_id: u32,
-    raw: &str,
-) -> Result<VpnExitGateway, String> {
-    let mut section = "";
-    let mut address = String::new();
-    let mut private_key = String::new();
-    let mut peer_public_key = String::new();
-    let mut preshared_key = String::new();
-    let mut endpoint = String::new();
-    let mut dns = String::new();
-    let mut mtu = None;
-
-    for line in raw.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with(';') {
-            continue;
-        }
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
-            section = trimmed.trim_matches(|c| c == '[' || c == ']').trim();
-            continue;
-        }
-        let Some((k, v)) = trimmed.split_once('=') else {
-            continue;
-        };
-        let key = k.trim().to_ascii_lowercase();
-        let val = v.trim();
-        match (section.to_ascii_lowercase().as_str(), key.as_str()) {
-            ("interface", "address") => {
-                // Take the first IPv4 CIDR if both IPv4 & IPv6 are listed
-                let v4 = val
-                    .split(',')
-                    .map(str::trim)
-                    .find(|p| p.contains('.'))
-                    .unwrap_or(val);
-                address = v4.to_string();
-            }
-            ("interface", "privatekey") => private_key = val.to_string(),
-            ("interface", "dns") => dns = val.to_string(),
-            ("interface", "mtu") => mtu = val.parse::<u16>().ok(),
-            ("peer", "publickey") => peer_public_key = val.to_string(),
-            ("peer", "presharedkey") => preshared_key = val.to_string(),
-            ("peer", "endpoint") => endpoint = val.to_string(),
-            _ => {}
-        }
-    }
-
-    if private_key.is_empty() || peer_public_key.is_empty() || endpoint.is_empty() || address.is_empty() {
-        return Err(
-            "WireGuard config must include Interface Address, PrivateKey, Peer PublicKey, and Endpoint"
-                .into(),
-        );
-    }
-
-    let id = format!("wg-gw-{}", now_unix_ms());
-    Ok(VpnExitGateway {
-        id,
-        name: if name.trim().is_empty() {
-            endpoint.clone()
-        } else {
-            name.trim().to_string()
-        },
-        interface: interface.to_string(),
-        table_id,
-        address,
-        private_key,
-        peer_public_key,
-        preshared_key,
-        endpoint,
-        dns,
-        mtu,
-        enabled: true,
-    })
-}
-
-pub fn validate_ipv4_cidr(raw: &str) -> Result<String, String> {
-    let s = raw.trim();
-    let (ip_str, pfx_str) = s
-        .split_once('/')
-        .ok_or_else(|| format!("expected IPv4 CIDR like 10.42.20.1/24 (got '{s}')"))?;
-    let ip: Ipv4Addr = ip_str
-        .parse()
-        .map_err(|_| format!("invalid IPv4 address '{ip_str}'"))?;
-    let pfx: u8 = pfx_str
-        .parse()
-        .map_err(|_| format!("invalid CIDR prefix '/{pfx_str}'"))?;
-    if pfx > 32 {
-        return Err(format!("CIDR prefix '/{pfx}' exceeds /32"));
-    }
-    Ok(format!("{ip}/{pfx}"))
-}
-
-/// Converts a router bridge name (e.g. `br-vlan20`) into a valid `NetworkRef` (`sdn.br-vlan20`).
-pub fn vlan_sdn_network_name(bridge_name: &str) -> String {
-    let mut slug: String = bridge_name
-        .trim()
-        .to_ascii_lowercase()
-        .chars()
-        .map(|c| {
-            if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    if slug.is_empty() || !slug.as_bytes()[0].is_ascii_lowercase() {
-        slug.insert(0, 'v');
-    }
-    format!("sdn.{slug}")
-}
-
-pub fn validate_mac_addr(raw: &str) -> Result<String, String> {
-    let s = raw.trim().to_ascii_lowercase().replace('-', ":");
-    let parts: Vec<&str> = s.split(':').collect();
-    if parts.len() != 6
-        || !parts
-            .iter()
-            .all(|p| p.len() == 2 && p.bytes().all(|b| b.is_ascii_hexdigit()))
-    {
-        return Err("MAC address must look like aa:bb:cc:dd:ee:ff".into());
-    }
-    Ok(s)
-}
-
-pub fn validate_iface_name(raw: &str) -> Result<String, String> {
-    let s = raw.trim();
-    if s.is_empty()
-        || s.len() > 15
-        || !s
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-    {
-        return Err("interface name must be 1..=15 letters, digits, '-', '_', or '.'".into());
-    }
-    Ok(s.to_string())
-}
-
 #[derive(Clone)]
 pub struct RouterManager {
     file_path: PathBuf,
@@ -553,31 +418,73 @@ impl RouterManager {
     where
         F: FnOnce(&mut RouterConfig) -> Result<(), String>,
     {
+        self.mutate_and_apply_with(tasks, summary, f, |cfg| {
+            Box::pin(async move { apply::reconcile_router(&cfg).await })
+        })
+        .await
+    }
+
+    /// Atomically mutates, validates, applies, and persists `router.json`.
+    /// If validation or kernel reconciliation fails, neither in-memory state nor `router.json`
+    /// is left half-applied, and any prior active configuration is re-applied as a rollback.
+    pub(crate) async fn mutate_and_apply_with<F, A>(
+        &self,
+        tasks: &TaskHub,
+        summary: &str,
+        f: F,
+        mut apply_fn: A,
+    ) -> Result<RouterSnapshot, String>
+    where
+        F: FnOnce(&mut RouterConfig) -> Result<(), String>,
+        A: FnMut(
+            RouterConfig,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send>>,
+    {
         let prev = self.config();
-        let next = {
-            let mut g = self.config.write().expect("router write");
-            f(&mut g)?;
-            g.clone()
-        };
-        if let Err(e) = self.save_config(&next) {
-            *self.config.write().expect("router rollback") = prev;
-            return Err(e);
-        }
-        let apply_res = apply::reconcile_router(&next).await;
+        let mut next = prev.clone();
+        f(&mut next)?;
+        validate_router_config(&next)?;
+
+        let apply_res = apply_fn(next.clone()).await;
         match apply_res {
             Ok(()) => {
+                if let Err(save_err) = self.save_config(&next) {
+                    let _ = apply_fn(prev.clone()).await;
+                    *self.last_error.write().expect("router err") = Some(save_err.clone());
+                    tasks.record_instant("router.apply", summary, "router", false, &save_err);
+                    return Err(save_err);
+                }
+                *self.config.write().expect("router commit") = next;
                 *self.last_error.write().expect("router err") = None;
                 tasks.record_instant("router.apply", summary, "router", true, summary);
                 tasks.notify_state_changed("networking");
                 Ok(self.snapshot().await)
             }
             Err(e) => {
+                // Roll back any partial kernel state to the last known-good configuration
+                // while keeping `self.config` and `router.json` strictly at `prev`.
+                if self.has_active_config() {
+                    let _ = apply_fn(prev.clone()).await;
+                }
+                if self.file_path.exists() {
+                    let _ = self.save_config(&prev);
+                }
                 *self.last_error.write().expect("router err") = Some(e.clone());
                 tasks.record_instant("router.apply", summary, "router", false, &e);
                 tasks.notify_state_changed("networking");
                 Err(e)
             }
         }
+    }
+
+    pub fn validate_current(&self) -> (bool, Vec<String>, String) {
+        let cfg = self.config();
+        let errors = match validate_router_config(&cfg) {
+            Ok(()) => Vec::new(),
+            Err(e) => vec![e],
+        };
+        let rendered_nft = nft::render_router_nft(&cfg);
+        (errors.is_empty(), errors, rendered_nft)
     }
 
     fn save_config(&self, cfg: &RouterConfig) -> Result<(), String> {

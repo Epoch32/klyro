@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:smoke": "node --test tests/*.test.mjs"
   },
   "dependencies": {
     "@epoch32/visage": "^2.3.0",
