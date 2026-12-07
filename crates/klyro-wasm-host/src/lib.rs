@@ -1,3 +1,10 @@
+pub mod edge;
+
+pub use edge::{
+    CompiledEdgeModule, EdgeLimits, EdgeRequest, EdgeResponse, EdgeTemplate, EdgeWorkerHost,
+    starter_templates,
+};
+
 use klyro_core::policy_expr::TelemetrySnapshot;
 use klyro_offload_router::{
     BudgetState, PolicyPluginEvaluator, RouteAction, RouteDecision, RouteRequest,

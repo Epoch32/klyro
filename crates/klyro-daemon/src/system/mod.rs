@@ -20,6 +20,7 @@ pub(crate) mod snapshots;
 pub(crate) mod sso;
 pub(crate) mod storage_meter;
 mod tasks;
+pub(crate) mod wasm_functions;
 pub(crate) mod wireguard;
 
 pub use backups::BackupManager;
@@ -29,6 +30,7 @@ pub use console::{ConsoleEvent, ConsoleManager, ConsoleSessionInfo, CreateConsol
 pub use dns_filter::DnsFilterManager;
 pub use snapshots::{LocalSnapshotManager, spawn_boot_orchestrator};
 pub use storage_meter::{sample_route_storage, spawn_storage_meter, storage_rate_for_route};
+pub use wasm_functions::WasmFunctionsManager;
 pub use wireguard::WireGuardManager;
 pub use firewall::{FirewallManager, FirewallRule, PortForwardRule};
 pub use host::{

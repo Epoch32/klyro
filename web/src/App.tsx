@@ -16,7 +16,8 @@ import {
   Server,
   Settings,
   Terminal,
-  X
+  X,
+  Zap
 } from "lucide-react";
 import type { ClusterNode, WorkloadItem } from "./api";
 import { CommandPalette } from "./CommandPalette";
@@ -25,6 +26,9 @@ import { ShortcutHelpDialog } from "./components/ShortcutHelp";
 import { TaskDrawer } from "./components/TaskDrawer";
 const ConsolePage = lazy(() =>
   import("./pages/Console").then((m) => ({ default: m.ConsolePage }))
+);
+const FunctionsPage = lazy(() =>
+  import("./pages/Functions").then((m) => ({ default: m.FunctionsPage }))
 );
 const GamesPage = lazy(() => import("./pages/Games").then((m) => ({ default: m.GamesPage })));
 const GameDetailPage = lazy(() =>
@@ -252,6 +256,12 @@ function Shell() {
               <span>Console</span>
             </span>
           </Link>
+          <Link href="/functions" class="nav-link" onClick={closeNav}>
+            <span class="nav-link-inner">
+              <Zap size={15} strokeWidth={1.85} />
+              <span>Edge Functions</span>
+            </span>
+          </Link>
           <Link href="/settings" class="nav-link" onClick={closeNav}>
             <span class="nav-link-inner">
               <Settings size={15} strokeWidth={1.85} />
@@ -445,6 +455,7 @@ function Shell() {
                     <Route path="/networking" component={NetworkingPage} />
                     <Route path="/storage" component={StoragePage} />
                     <Route path="/offload" component={OffloadPage} />
+                    <Route path="/functions" component={FunctionsPage} />
                     <Route path="/console" component={ConsolePage} />
                     <Route path="/settings" component={SettingsPage} />
                   </>

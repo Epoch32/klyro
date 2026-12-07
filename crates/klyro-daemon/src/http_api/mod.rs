@@ -18,6 +18,7 @@ mod router;
 mod router_pbr;
 mod router_phase2;
 mod routes;
+mod wasm_functions;
 mod wireguard;
 mod workload_actions;
 mod workload_clone;
@@ -48,6 +49,7 @@ use self::router::*;
 use self::router_pbr::*;
 use self::router_phase2::*;
 use self::routes::*;
+use self::wasm_functions::*;
 use self::wireguard::*;
 use self::workload_actions::*;
 use self::workload_clone::*;
@@ -63,7 +65,7 @@ use axum::body::Body;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::{HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post, put};
+use axum::routing::{any, delete, get, post, put};
 use axum::{Json, Router};
 use klyro_auth::{AuthErrorBody, auth_router};
 use std::path::PathBuf;
@@ -414,6 +416,10 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/system/recovery/status", get(http_recovery_status))
         .route("/v1/system/recovery/export", post(http_export_recovery))
         .route("/v1/system/recovery/restore", post(http_restore_recovery))
+        .route("/v1/functions", get(http_list_functions).post(http_upsert_function))
+        .route("/v1/functions/{id}", delete(http_delete_function))
+        .route("/v1/functions/{id}/invoke", post(http_invoke_function))
+        .route("/edge/{id}", any(http_edge_gateway))
         .with_state(svc);
 
     api_routes.merge(auth_routes).fallback(serve_web_ui)

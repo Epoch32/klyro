@@ -54,6 +54,7 @@ test("all 12 lazy route chunks are emitted in dist/assets", () => {
     "Networking-",
     "Storage-",
     "Offload-",
+    "Functions-",
     "Games-",
     "GameDetailPage-",
     "Console-",
