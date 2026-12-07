@@ -257,7 +257,7 @@ export function QosDiagnosticsTab() {
                     {(r) => (
                       <tr style={r.enabled ? "" : "opacity: 0.55"}>
                         <td class="mono" style="font-weight: 500">{r.interface}</td>
-                        <td class="mono">{r.bandwidth_mbps} Mbps</td>
+                        <td class="mono">{`${r.bandwidth_mbps} Mbps`}</td>
                         <td>
                           <div class="row" style="gap: 4px; flex-wrap: wrap">
                             <span class="badge">{r.diffserv}</span>
@@ -273,7 +273,7 @@ export function QosDiagnosticsTab() {
                             </span>
                             {r.active ? (
                               <span class="mono" style="font-size: 11px; color: var(--fg-muted)">
-                                {fmtBytes(r.sent_bytes)} / {r.dropped} drop / {r.ecn_marked} ECN
+                                {`${fmtBytes(r.sent_bytes)} / ${r.dropped} drop / ${r.ecn_marked} ECN`}
                               </span>
                             ) : null}
                           </div>
@@ -543,7 +543,7 @@ export function QosDiagnosticsTab() {
                         <td class="mono" style="font-size: 11px">
                           {f.nat_active ? (
                             <span class="badge badge-warn">
-                              NAT → {f.reply_dst}
+                              {`NAT → ${f.reply_dst}`}
                             </span>
                           ) : (
                             <span style="color: var(--fg-muted)">Direct</span>

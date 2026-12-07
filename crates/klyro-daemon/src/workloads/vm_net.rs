@@ -1,7 +1,10 @@
 use super::WorkloadSupervisor;
+use klyro_core::manifest::{MountSpec, VmWorkload, VmmKind};
+use klyro_core::types::MountMap;
 use std::fs;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use tokio::process::Command;
 
 impl WorkloadSupervisor {
@@ -137,6 +140,131 @@ impl WorkloadSupervisor {
         Ok(())
     }
 
+    pub(crate) async fn cleanup_vm_virtiofsd(&self, id: &str) {
+        let pattern = format!("/{id}-fs-");
+        let _ = Command::new("pkill")
+            .args(["-KILL", "-f", &pattern])
+            .status()
+            .await;
+        if let Ok(rd) = fs::read_dir(&self.vmm.run_dir) {
+            let prefix = format!("{id}-fs-");
+            for entry in rd.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.starts_with(&prefix) && name.ends_with(".sock") {
+                    let _ = fs::remove_file(entry.path());
+                }
+            }
+        }
+    }
+
+    pub(crate) async fn spawn_vm_virtiofsd(&self, id: &str, vm: &VmWorkload) -> Result<(), String> {
+        if !matches!(vm.vmm, VmmKind::CloudHypervisor) || vm.mounts.is_empty() {
+            return Ok(());
+        }
+        let Some(bin) = find_virtiofsd_binary() else {
+            return Err(
+                "virtiofsd is required for Cloud Hypervisor shared folders — install 'virtiofsd' on the host or switch this VM to QEMU/KVM in Resources & Mounts"
+                    .into(),
+            );
+        };
+
+        for (idx, (_guest_path, mount)) in vm.mounts.iter().enumerate() {
+            let host_path = klyro_vmm::resolve_host_mount_path(&mount.source);
+            let sock = self.vmm.run_dir.join(format!("{id}-fs-{idx}.sock"));
+            let _ = fs::remove_file(&sock);
+            let mut child = Command::new(&bin)
+                .args([
+                    "--socket-path",
+                    &sock.display().to_string(),
+                    "--shared-dir",
+                    &host_path,
+                    "--sandbox",
+                    "none",
+                    "--cache",
+                    "auto",
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .map_err(|e| format!("failed to spawn virtiofsd for '{host_path}': {e}"))?;
+
+            let mut ready = false;
+            for _ in 0..40 {
+                if sock.exists() {
+                    ready = true;
+                    break;
+                }
+                if let Ok(Some(st)) = child.try_wait() {
+                    let out = child.wait_with_output().await.ok();
+                    let stderr = out
+                        .map(|o| String::from_utf8_lossy(&o.stderr).trim().to_string())
+                        .unwrap_or_default();
+                    return Err(format!(
+                        "virtiofsd exited ({st}) for '{host_path}'{}",
+                        if stderr.is_empty() {
+                            String::new()
+                        } else {
+                            format!(": {stderr}")
+                        }
+                    ));
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            if !ready {
+                let _ = child.kill().await;
+                return Err(format!(
+                    "timed out waiting for virtiofsd socket '{}' for '{host_path}'",
+                    sock.display()
+                ));
+            }
+            // Reap virtiofsd cleanly in the background when the VM stops it.
+            tokio::spawn(async move {
+                let _ = child.wait().await;
+            });
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn ensure_host_mount_dirs(mounts: &MountMap<MountSpec>) -> Result<(), String> {
+    for spec in mounts.values() {
+        if spec.source.starts_with("offload.") {
+            continue;
+        }
+        let host_path = klyro_vmm::resolve_host_mount_path(&spec.source);
+        if host_path.starts_with('/') {
+            fs::create_dir_all(&host_path).map_err(|e| {
+                format!("failed to create host mount directory '{host_path}': {e}")
+            })?;
+        }
+    }
+    Ok(())
+}
+
+fn find_virtiofsd_binary() -> Option<PathBuf> {
+    let candidates = [
+        "/usr/libexec/virtiofsd",
+        "/usr/lib/virtiofsd",
+        "/usr/lib/qemu/virtiofsd",
+        "/usr/bin/virtiofsd",
+        "/usr/sbin/virtiofsd",
+    ];
+    for c in candidates {
+        let p = PathBuf::from(c);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Ok(path_env) = std::env::var("PATH") {
+        for dir in path_env.split(':') {
+            let p = Path::new(dir).join("virtiofsd");
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
 }
 
 pub(crate) fn process_alive(pid: u32) -> bool {

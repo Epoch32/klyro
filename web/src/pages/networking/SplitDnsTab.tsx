@@ -334,8 +334,9 @@ export function SplitDnsTab() {
               <div>
                 <h2 class="panel-title">Add Custom DNS Record</h2>
                 <p class="panel-sub">
-                  Resolve any internal hostname from VMs and LXCs. Bare names automatically get{" "}
-                  <span class="mono">{`.${dnsmasq()?.domain ?? "klyro"}`}</span> appended.
+                  {"Resolve any internal hostname from VMs and LXCs. Bare names automatically get "}
+                  <span class="mono">{`.${dnsmasq()?.domain ?? "klyro"}`}</span>
+                  {" appended."}
                 </p>
               </div>
               <button type="button" class="btn btn-ghost btn-sm" onClick={() => addOpen.set(false)}>

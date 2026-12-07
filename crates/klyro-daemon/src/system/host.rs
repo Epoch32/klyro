@@ -315,6 +315,30 @@ fn probe_host_services(kvm_available: bool) -> Vec<HostServiceInfo> {
         installable: true,
     });
 
+    let virtiofsd_present = binary_exists("virtiofsd")
+        || [
+            "/usr/libexec/virtiofsd",
+            "/usr/lib/virtiofsd",
+            "/usr/lib/qemu/virtiofsd",
+        ]
+        .iter()
+        .any(|p| Path::new(p).is_file());
+    list.push(HostServiceInfo {
+        name: "virtiofsd".into(),
+        label: "VirtIO-FS Shared Folders".into(),
+        state: if virtiofsd_present {
+            "available".into()
+        } else {
+            "missing".into()
+        },
+        detail: if virtiofsd_present {
+            "virtiofsd ready (Cloud Hypervisor mounts)".into()
+        } else {
+            "not installed (needed for Cloud Hypervisor host mounts)".into()
+        },
+        installable: true,
+    });
+
     let lxc_present = binary_exists("lxc-start");
     list.push(HostServiceInfo {
         name: "lxc".into(),

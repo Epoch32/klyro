@@ -44,6 +44,14 @@ pub(crate) struct UpdateWorkloadBody {
 }
 
 #[derive(Deserialize, Default)]
+pub(crate) struct QuickShareMountBody {
+    #[serde(default)]
+    guest_path: String,
+    #[serde(default)]
+    restart_now: bool,
+}
+
+#[derive(Deserialize, Default)]
 pub(crate) struct CreateSnapshotBody {
     #[serde(default)]
     note: String,
@@ -229,6 +237,23 @@ pub(crate) async fn http_update_workload(
     }
 
     let updated = wk.clone();
+    // Auto-create any host:// mount directories immediately so the Files tab can browse them right away.
+    let active_mounts = match &updated {
+        Workload::Vm(vm) => Some(&vm.mounts),
+        Workload::Lxc(lxc) => Some(&lxc.mounts),
+        Workload::Oci(oci) => Some(&oci.mounts),
+        Workload::Kubernetes(_) => None,
+    };
+    if let Some(mounts) = active_mounts {
+        for spec in mounts.values() {
+            if !spec.source.starts_with("offload.") {
+                let hp = klyro_vmm::resolve_host_mount_path(&spec.source);
+                if hp.starts_with('/') {
+                    let _ = std::fs::create_dir_all(&hp);
+                }
+            }
+        }
+    }
     svc.raft
         .commit(StateCommand::ApplyBundle {
             providers: st.providers,
@@ -291,6 +316,118 @@ pub(crate) async fn http_update_workload(
     );
     svc.tasks.notify_state_changed("workloads");
     Ok(Json(serde_json::json!({ "ok": true, "message": msg })))
+}
+
+/// One-click dedicated host folder provisioning (`<data_dir>/shares/<id>[/<slug>]`) attached to a workload.
+pub(crate) async fn http_quick_share_mount(
+    State(svc): State<ControlService>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: Option<Json<QuickShareMountBody>>,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    svc.auth.authorize(&headers, Role::Operator)?;
+    let req = body.map(|b| b.0).unwrap_or_default();
+
+    let mut st = svc.raft.state();
+    let Some(wk) = st.workloads.get_mut(&id) else {
+        return Err(api_err(
+            StatusCode::NOT_FOUND,
+            format!("workload '{id}' not found"),
+        ));
+    };
+
+    let mounts = match wk {
+        Workload::Vm(vm) => &mut vm.mounts,
+        Workload::Lxc(lxc) => &mut lxc.mounts,
+        Workload::Oci(oci) => &mut oci.mounts,
+        Workload::Kubernetes(_) => {
+            return Err(api_err(
+                StatusCode::BAD_REQUEST,
+                "shared folders are not supported on Kubernetes workloads",
+            ));
+        }
+    };
+
+    let guest_path_str = if !req.guest_path.trim().is_empty() {
+        req.guest_path.trim().to_string()
+    } else if !mounts.iter().any(|(p, _)| p.as_str() == "/mnt/shared") {
+        "/mnt/shared".to_string()
+    } else {
+        let mut n = 2usize;
+        loop {
+            let cand = format!("/mnt/shared-{n}");
+            if !mounts.iter().any(|(p, _)| p.as_str() == cand) {
+                break cand;
+            }
+            n += 1;
+        }
+    };
+    let parsed_gp = MountPath::parse(&guest_path_str)
+        .map_err(|e| api_err(StatusCode::BAD_REQUEST, format!("invalid guest_path: {e}")))?;
+
+    let base_share = svc.data_dir.join("shares").join(&id);
+    let slug: String = guest_path_str
+        .trim_start_matches('/')
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    let host_dir = if guest_path_str == "/mnt/shared" {
+        base_share
+    } else {
+        base_share.join(if slug.is_empty() { "share" } else { &slug })
+    };
+    std::fs::create_dir_all(&host_dir).map_err(|e| {
+        api_err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("failed to create shared folder '{}': {e}", host_dir.display()),
+        )
+    })?;
+
+    let source = format!("host://{}", host_dir.display());
+    mounts.insert(
+        parsed_gp,
+        MountSpec {
+            source: source.clone(),
+            mode: MountMode::Rw,
+        },
+    );
+
+    let updated = wk.clone();
+    svc.raft
+        .commit(StateCommand::ApplyBundle {
+            providers: st.providers,
+            offloads: st.offloads,
+            workloads: st.workloads,
+        })
+        .await
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let mut restarted = false;
+    if req.restart_now {
+        let _ = svc.workloads.stop(&id, &updated, false).await;
+        svc.workloads
+            .start(&id, &updated, &svc.dns_zone, false)
+            .await
+            .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
+        restarted = true;
+    }
+
+    let msg = if restarted {
+        format!("Created unique shared folder at {guest_path_str} and restarted '{id}'")
+    } else {
+        format!("Created unique shared folder at {guest_path_str} (restart '{id}' to mount inside guest)")
+    };
+    svc.tasks.record_instant("workload.mount", format!("Quick share for '{id}'"), &id, true, &msg);
+    svc.tasks.notify_state_changed("workloads");
+
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "guest_path": guest_path_str,
+        "host_path": host_dir.display().to_string(),
+        "source": source,
+        "restarted": restarted,
+        "message": msg
+    })))
 }
 
 pub(crate) async fn http_list_workload_snapshots(

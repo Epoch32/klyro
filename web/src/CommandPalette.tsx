@@ -370,16 +370,20 @@ export function CommandPalette() {
             </CommandList>
             <div class="palette-foot">
               <span>
-                <span class="kbd">↑↓</span> Navigate
+                <span class="kbd">↑↓</span>
+                {" Navigate"}
               </span>
               <span>
-                <span class="kbd">↵</span> Open
+                <span class="kbd">↵</span>
+                {" Open"}
               </span>
               <span>
-                <span class="kbd">*</span> Pin machine
+                <span class="kbd">*</span>
+                {" Pin machine"}
               </span>
               <span>
-                <span class="kbd">Esc</span> Close
+                <span class="kbd">Esc</span>
+                {" Close"}
               </span>
             </div>
           </Command>

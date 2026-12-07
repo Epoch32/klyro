@@ -322,7 +322,7 @@ export function ZoneMatrixTab() {
                               <span class={badgeClass}>{label}</span>
                               {exCount > 0 ? (
                                 <span class="mono" style="font-size: 10px; color: var(--fg-muted)">
-                                  +{exCount} port rule{exCount === 1 ? "" : "s"}
+                                  {`+${exCount} port rule${exCount === 1 ? "" : "s"}`}
                                 </span>
                               ) : null}
                             </button>

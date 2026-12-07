@@ -1,23 +1,15 @@
-import { computed, For, onCleanup, Show, signal } from "@epoch32/visage";
+import { onCleanup, Show, signal } from "@epoch32/visage";
 import { Link, useNavigate } from "@epoch32/visage/router";
 import { Tabs, toast } from "@epoch32/visage/ui";
-import {
-  ExternalLink,
-  Globe,
-  Loader2,
-  Play,
-  RotateCw,
-  ShieldCheck,
-  Square,
-  Trash2
-} from "lucide-react";
-import { api, type PublishedRoute, type WorkloadInspect } from "../../api";
+import { Loader2, Play, RotateCw, Square, Trash2 } from "lucide-react";
+import { api, type WorkloadInspect } from "../../api";
 import {
   buildCloudInitPayload,
   type CloudInitDraft,
   CloudInitFields,
   hydrateCloudInitDraft
 } from "../../components/CloudInitForm";
+import { AnsiLogViewer } from "../../components/AnsiLogViewer";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { CopyChip } from "../../components/CopyChip";
 import { VncDisplay } from "../../components/VncDisplay";
@@ -26,8 +18,6 @@ import {
   canOperate,
   fmtMem,
   isAdmin,
-  publishedRoutes,
-  publishRouteWorkloadId,
   refreshCore,
   runWorkloadAction,
   workloadBusy
@@ -35,7 +25,10 @@ import {
 import { createUrlTab } from "../../utils/urlTab";
 import { BackupsPanel } from "../offload/BackupsPanel";
 import { stateBadge, stateDot } from "./stateHelpers";
+import { WorkloadCloneActions } from "./WorkloadCloneActions";
 import { WorkloadEditTab } from "./WorkloadEditTab";
+import { WorkloadFilesTab } from "./WorkloadFilesTab";
+import { WorkloadPublishedRoutes } from "./WorkloadPublishedRoutes";
 import { WorkloadSnapshotsTab } from "./WorkloadSnapshotsTab";
 
 export function WorkloadDetailPage(props: { params: { id: string } }) {
@@ -47,6 +40,7 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
   const { tab: activeTab, setTab: setActiveTab } = createUrlTab("summary", [
     "summary",
     "display",
+    "files",
     "edit",
     "snapshots",
     "backups",
@@ -165,18 +159,6 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
     }
   }
 
-  const workloadRoutes = computed<PublishedRoute[]>(() => {
-    const ip = inspected()?.workload.ip || "";
-    return publishedRoutes().routes.filter(
-      (r) => r.workload_id === id || (Boolean(ip) && r.upstream_host === ip)
-    );
-  });
-
-  function openPublishRoute() {
-    publishRouteWorkloadId.set(id);
-    navigate("/networking?tab=routes");
-  }
-
   void loadDetail();
   onCleanup(() => stopLogStream());
 
@@ -255,6 +237,7 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
                 }
                 <span>{() => (workloadBusy()[id] === "stop" ? "Stopping…" : "Stop")}</span>
               </button>
+              <WorkloadCloneActions workloadId={id} inspected={inspected} />
               <Show when={isAdmin}>
                 {() => (
                   <button
@@ -345,78 +328,10 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
                   <span class="kv-val mono">{() => inspected()?.workload.command_line || "—"}</span>
                 </div>
 
-                <div
-                  style="padding-top: 14px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px"
-                >
-                  <div class="panel-header">
-                    <div class="row" style="gap: 8px">
-                      <Globe size={14} color="#b4a7e8" />
-                      <span class="panel-title">Published HTTPS Routes</span>
-                    </div>
-                    <Show when={isAdmin}>
-                      {() => (
-                        <button
-                          type="button"
-                          class="btn btn-sm"
-                          onClick={openPublishRoute}
-                        >
-                          <Globe size={12} />
-                          <span>Publish HTTPS Route</span>
-                        </button>
-                      )}
-                    </Show>
-                  </div>
-                  <Show
-                    when={() => workloadRoutes().length > 0}
-                    fallback={
-                      <span class="panel-sub">
-                        Not exposed externally yet. Publish a Caddy HTTPS subdomain (with optional
-                        Authelia SSO) in one click.
-                      </span>
-                    }
-                  >
-                    {() => (
-                      <div class="table-shell">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>Public URL</th>
-                              <th>Upstream Port</th>
-                              <th>Access Policy</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            <For<PublishedRoute> each={workloadRoutes} by={(r) => r.hostname}>
-                              {(r) => (
-                                <tr>
-                                  <td>
-                                    <a
-                                      href={`https://${r.hostname}`}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      class="mono"
-                                      style="font-weight: 700; color: var(--text); text-decoration: none; display: inline-flex; align-items: center; gap: 6px"
-                                    >
-                                      <span>{`https://${r.hostname}`}</span>
-                                      <ExternalLink size={12} color="#b4a7e8" />
-                                    </a>
-                                  </td>
-                                  <td class="mono">{`${r.upstream_scheme}://:${r.upstream_port}`}</td>
-                                  <td>
-                                    <span class={r.protect_sso ? "badge badge-accent" : "badge badge-sage"}>
-                                      {r.protect_sso ? <ShieldCheck size={12} /> : null}
-                                      <span>{r.protect_sso ? "Authelia SSO" : "Public"}</span>
-                                    </span>
-                                  </td>
-                                </tr>
-                              )}
-                            </For>
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </Show>
-                </div>
+                <WorkloadPublishedRoutes
+                  workloadId={id}
+                  workloadIp={() => inspected()?.workload.ip}
+                />
               </section>
             )
           },
@@ -426,6 +341,15 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
             content: () => (
               <Show when={() => activeTab() === "display"}>
                 {() => <VncDisplay workloadId={id} />}
+              </Show>
+            )
+          },
+          {
+            value: "files",
+            label: "Files",
+            content: () => (
+              <Show when={() => activeTab() === "files"}>
+                {() => <WorkloadFilesTab workloadId={id} />}
               </Show>
             )
           },
@@ -492,9 +416,15 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
                     </button>
                   </div>
                 </div>
-                <pre class="log-viewer mono">
-                  {() => logs() || "No log output captured yet. Start the workload to stream stdout/stderr."}
-                </pre>
+                <Show when={() => activeTab() === "logs"}>
+                  {() => (
+                    <AnsiLogViewer
+                      content={logs}
+                      height="460px"
+                      emptyText="No log output captured yet. Start the workload to stream stdout/stderr."
+                    />
+                  )}
+                </Show>
               </section>
             )
           },

@@ -187,7 +187,7 @@ export function PolicyRouteModal(props: {
                 <For<VpnGatewayView> each={props.vpnGateways} by={(g) => g.id}>
                   {(g) => (
                     <option value={g.id}>
-                      {g.name} ({g.interface})
+                      {`${g.name} (${g.interface})`}
                     </option>
                   )}
                 </For>

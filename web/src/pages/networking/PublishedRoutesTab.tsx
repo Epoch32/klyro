@@ -353,8 +353,9 @@ export function PublishedRoutesTab() {
                 <tr>
                   <td colSpan={6}>
                     <div class="empty">
-                      No published HTTPS routes yet — click <strong>Publish Service</strong> to
-                      expose any VM, LXC, or LAN service behind Caddy + optional Authelia SSO.
+                      {"No published HTTPS routes yet — click "}
+                      <strong>Publish Service</strong>
+                      {" to expose any VM, LXC, or LAN service behind Caddy + optional Authelia SSO."}
                     </div>
                   </td>
                 </tr>

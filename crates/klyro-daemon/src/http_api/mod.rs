@@ -17,7 +17,9 @@ mod router_phase2;
 mod routes;
 mod wireguard;
 mod workload_actions;
+mod workload_clone;
 mod workload_edit;
+mod workload_files;
 mod workloads;
 
 use self::authelia::*;
@@ -39,7 +41,9 @@ use self::router_phase2::*;
 use self::routes::*;
 use self::wireguard::*;
 use self::workload_actions::*;
+use self::workload_clone::*;
 use self::workload_edit::*;
+use self::workload_files::*;
 use self::workloads::*;
 
 use crate::service::ControlService;
@@ -331,6 +335,23 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/workloads/{id}/start", post(http_start_workload))
         .route("/v1/workloads/{id}/stop", post(http_stop_workload))
         .route("/v1/workloads/{id}/restart", post(http_restart_workload))
+        .route("/v1/workloads/{id}/clone", post(http_clone_workload))
+        .route("/v1/workloads/{id}/save-template", post(http_save_workload_template))
+        .route("/v1/workloads/{id}/mounts/quick-share", post(http_quick_share_mount))
+        .route("/v1/workloads/{id}/files/roots", get(http_workload_file_roots))
+        .route(
+            "/v1/workloads/{id}/files",
+            get(http_list_workload_files).delete(http_delete_workload_file),
+        )
+        .route("/v1/workloads/{id}/files/read", get(http_read_workload_file))
+        .route("/v1/workloads/{id}/files/write", put(http_write_workload_file))
+        .route("/v1/workloads/{id}/files/mkdir", post(http_mkdir_workload_file))
+        .route("/v1/workloads/{id}/files/download", get(http_download_workload_file))
+        .route(
+            "/v1/workloads/{id}/files/upload",
+            post(http_upload_workload_file)
+                .layer(axum::extract::DefaultBodyLimit::max(50 * 1024 * 1024)),
+        )
         .route("/v1/console/sessions", get(http_list_console_sessions).post(http_create_console_session))
         .route("/v1/console/sessions/{id}/stream", get(http_console_stream))
         .route("/v1/console/sessions/{id}/ws", get(http_console_ws))

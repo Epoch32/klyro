@@ -1,12 +1,13 @@
 import { computed, effect, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
-import { Plus, Trash2 } from "lucide-react";
+import { FolderPlus, Loader2, Plus, Trash2 } from "lucide-react";
 import {
   api,
   type OffloadRouteInfo,
   type WorkloadInspect,
   type WorkloadMount
 } from "../../api";
+import { workloadExtrasApi } from "../../apiWorkloadExtras";
 import { canOperate, fmtMem, networks, offloads, refreshCore, storage } from "../../store";
 
 function formatMemoryInput(bytes: number): string {
@@ -44,6 +45,7 @@ export function WorkloadEditTab({
   const newMountGuestPath = signal("/mnt/cloud");
   const newMountMode = signal<"rw" | "ro">("rw");
   const busy = signal(false);
+  const quickShareBusy = signal(false);
   const hydrated = signal(false);
 
   const s3Routes = computed<OffloadRouteInfo[]>(() =>
@@ -124,6 +126,23 @@ export function WorkloadEditTab({
 
   function removeMountRow(guestPath: string) {
     mounts.set(mounts().filter((m) => m.guest_path !== guestPath));
+  }
+
+  async function handleQuickShare(restartNow: boolean) {
+    quickShareBusy.set(true);
+    try {
+      const res = await workloadExtrasApi.quickShareMount(workloadId, {
+        restart_now: restartNow
+      });
+      hydrated.set(false);
+      await onSaved();
+      await refreshCore();
+      toast.success(res.message);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to create unique host folder");
+    } finally {
+      quickShareBusy.set(false);
+    }
   }
 
   function parseEnvMap(): Record<string, string> {
@@ -343,12 +362,35 @@ export function WorkloadEditTab({
       </section>
 
       <section class="panel" style="display: flex; flex-direction: column; gap: 14px">
-        <div>
-          <div class="panel-title">Tiered Cloud &amp; Host Mounts</div>
-          <div class="panel-sub">
-            Bind a Tiered Cloud Mount (offload.&lt;route&gt;) or host directory directly into this
-            workload.
+        <div class="panel-header" style="flex-wrap: wrap; gap: 10px">
+          <div>
+            <div class="panel-title">Tiered Cloud &amp; Host Mounts</div>
+            <div class="panel-sub">
+              Bind a dedicated per-workload host folder, custom host directory, or Tiered Cloud
+              Mount directly into this workload.
+            </div>
           </div>
+          <Show when={canOperate}>
+            {() => (
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                disabled={quickShareBusy}
+                onClick={() => void handleQuickShare(false)}
+              >
+                {() =>
+                  quickShareBusy() ? (
+                    <Loader2 size={12} class="spin" />
+                  ) : (
+                    <FolderPlus size={12} />
+                  )
+                }
+                <span>
+                  {() => (quickShareBusy() ? "Creating…" : "Create Unique Host Folder")}
+                </span>
+              </button>
+            )}
+          </Show>
         </div>
 
         <Show when={canOperate}>
@@ -483,8 +525,14 @@ export function WorkloadEditTab({
 
         <Show when={() => isVm() && mounts().length > 0}>
           {() => (
-            <div class="panel-sub mono">
-              QEMU guests mount virtfs tags with: mount -t 9p -o trans=virtio klyro_0 /mnt/cloud
+            <div class="panel-sub">
+              {"Linux cloud VMs automatically create and mount attached folders on boot via Cloud-Init (QEMU uses "}
+              <span class="mono">9p</span>
+              {", Cloud Hypervisor uses "}
+              <span class="mono">virtiofs</span>
+              {"). Click "}
+              <strong>Save &amp; Restart Workload</strong>
+              {" to apply newly attached mounts inside a running VM."}
             </div>
           )}
         </Show>

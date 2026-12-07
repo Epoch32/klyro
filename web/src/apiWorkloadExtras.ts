@@ -1,0 +1,189 @@
+export interface WorkloadFileRoot {
+  id: string;
+  label: string;
+  kind: "rootfs" | "mount" | "logs" | string;
+  host_path: string;
+  writable: boolean;
+  exists: boolean;
+}
+
+export interface WorkloadFileEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  is_symlink: boolean;
+  size: number;
+  modified_epoch: number;
+  mode: string;
+}
+
+export interface WorkloadFileListResponse {
+  root: WorkloadFileRoot;
+  path: string;
+  entries: WorkloadFileEntry[];
+}
+
+export interface WorkloadFileReadResponse {
+  path: string;
+  size: number;
+  writable: boolean;
+  content: string;
+}
+
+export interface CloneWorkloadResponse {
+  ok: boolean;
+  source_id: string;
+  new_id: string;
+  disk_cloned: boolean;
+  started: boolean;
+  message: string;
+}
+
+export interface SaveTemplateResponse {
+  ok: boolean;
+  template_name: string;
+  size_bytes: number;
+  message: string;
+}
+
+export interface QuickShareMountResponse {
+  ok: boolean;
+  guest_path: string;
+  host_path: string;
+  source: string;
+  restarted: boolean;
+  message: string;
+}
+
+async function jsonRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {})
+    },
+    ...init
+  });
+  const text = await res.text();
+  let data: any = {};
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = { error: text };
+    }
+  }
+  if (!res.ok) {
+    throw new Error(data?.error || `HTTP ${res.status}`);
+  }
+  return data as T;
+}
+
+function fileQuery(root: string, path: string): string {
+  const q = new URLSearchParams({ root });
+  if (path) q.set("path", path);
+  return q.toString();
+}
+
+export const workloadExtrasApi = {
+  cloneWorkload: (
+    id: string,
+    payload: {
+      new_id: string;
+      network?: string;
+      dns_name?: string;
+      start_now?: boolean;
+    }
+  ) =>
+    jsonRequest<CloneWorkloadResponse>(`/v1/workloads/${encodeURIComponent(id)}/clone`, {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+
+  saveTemplate: (id: string, payload: { template_name: string; overwrite?: boolean }) =>
+    jsonRequest<SaveTemplateResponse>(`/v1/workloads/${encodeURIComponent(id)}/save-template`, {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+
+  quickShareMount: (id: string, payload: { guest_path?: string; restart_now?: boolean } = {}) =>
+    jsonRequest<QuickShareMountResponse>(
+      `/v1/workloads/${encodeURIComponent(id)}/mounts/quick-share`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload)
+      }
+    ),
+
+  fileRoots: (id: string) =>
+    jsonRequest<{ workload_id: string; roots: WorkloadFileRoot[] }>(
+      `/v1/workloads/${encodeURIComponent(id)}/files/roots`
+    ),
+
+  listFiles: (id: string, root: string, path = "") =>
+    jsonRequest<WorkloadFileListResponse>(
+      `/v1/workloads/${encodeURIComponent(id)}/files?${fileQuery(root, path)}`
+    ),
+
+  readFile: (id: string, root: string, path: string) =>
+    jsonRequest<WorkloadFileReadResponse>(
+      `/v1/workloads/${encodeURIComponent(id)}/files/read?${fileQuery(root, path)}`
+    ),
+
+  writeFile: (id: string, root: string, path: string, content: string) =>
+    jsonRequest<{ ok: boolean; path: string; size: number }>(
+      `/v1/workloads/${encodeURIComponent(id)}/files/write`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ root, path, content })
+      }
+    ),
+
+  mkdir: (id: string, root: string, path: string) =>
+    jsonRequest<{ ok: boolean; path: string }>(
+      `/v1/workloads/${encodeURIComponent(id)}/files/mkdir`,
+      {
+        method: "POST",
+        body: JSON.stringify({ root, path })
+      }
+    ),
+
+  deleteFile: (id: string, root: string, path: string) =>
+    jsonRequest<{ ok: boolean; deleted: string }>(
+      `/v1/workloads/${encodeURIComponent(id)}/files?${fileQuery(root, path)}`,
+      { method: "DELETE" }
+    ),
+
+  downloadUrl: (id: string, root: string, path: string) =>
+    `/v1/workloads/${encodeURIComponent(id)}/files/download?${fileQuery(root, path)}`,
+
+  uploadFile: async (
+    id: string,
+    root: string,
+    path: string,
+    file: File
+  ): Promise<{ ok: boolean; path: string; size: number }> => {
+    const res = await fetch(
+      `/v1/workloads/${encodeURIComponent(id)}/files/upload?${fileQuery(root, path)}`,
+      {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: file
+      }
+    );
+    const text = await res.text();
+    let data: any = {};
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = { error: text };
+      }
+    }
+    if (!res.ok) {
+      throw new Error(data?.error || `Upload failed (HTTP ${res.status})`);
+    }
+    return data as { ok: boolean; path: string; size: number };
+  }
+};

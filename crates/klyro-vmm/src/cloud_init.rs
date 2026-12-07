@@ -1,3 +1,6 @@
+use crate::vm_mount_tag;
+use klyro_core::manifest::{MountMode, MountSpec, VmmKind};
+use klyro_core::types::MountMap;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -5,6 +8,47 @@ use std::net::Ipv4Addr;
 use std::path::Path;
 
 const SECTOR_SIZE: usize = 2048;
+
+/// Host/cloud shared filesystem mounted inside a Linux VM via Cloud-Init `bootcmd` + `/etc/fstab`.
+#[derive(Debug, Clone)]
+pub struct CloudInitMount {
+    pub tag: String,
+    pub guest_path: String,
+    pub fs_type: String,
+    pub options: String,
+}
+
+/// Builds guest auto-mount directives matching the hypervisor's VirtIO-FS / 9p tags.
+pub fn build_guest_mounts(vmm: VmmKind, mounts: &MountMap<MountSpec>) -> Vec<CloudInitMount> {
+    mounts
+        .iter()
+        .enumerate()
+        .map(|(idx, (guest_path, spec))| {
+            let tag = vm_mount_tag(vmm, idx, guest_path.as_str());
+            let is_ro = matches!(spec.mode, MountMode::Ro);
+            let (fs_type, options) = match vmm {
+                VmmKind::CloudHypervisor => (
+                    "virtiofs".to_string(),
+                    if is_ro { "nofail,ro".into() } else { "nofail".into() },
+                ),
+                VmmKind::Qemu => (
+                    "9p".to_string(),
+                    if is_ro {
+                        "trans=virtio,version=9p2000.L,msize=104857600,nofail,ro".into()
+                    } else {
+                        "trans=virtio,version=9p2000.L,msize=104857600,nofail".into()
+                    },
+                ),
+            };
+            CloudInitMount {
+                tag,
+                guest_path: guest_path.as_str().to_string(),
+                fs_type,
+                options,
+            }
+        })
+        .collect()
+}
 
 /// Structured Cloud-Init configuration stored inside `VmWorkload.cloud_init`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -33,6 +77,8 @@ pub struct CloudInitConfig {
     pub nameservers: Vec<String>,
     #[serde(default)]
     pub custom_user_data: String,
+    #[serde(skip)]
+    pub guest_mounts: Vec<CloudInitMount>,
 }
 
 fn default_true() -> bool {
@@ -54,8 +100,8 @@ impl CloudInitConfig {
         obj.into_iter().collect()
     }
 
-    /// Returns true if any meaningful cloud-init field is populated.
-    pub fn is_active(&self) -> bool {
+    /// Returns true if user-facing cloud-init settings are configured.
+    pub fn has_user_config(&self) -> bool {
         self.enabled
             || !self.username.trim().is_empty()
             || !self.password.is_empty()
@@ -64,6 +110,11 @@ impl CloudInitConfig {
             || !self.runcmd.is_empty()
             || !self.custom_user_data.trim().is_empty()
             || !self.hostname.trim().is_empty()
+    }
+
+    /// Returns true if any meaningful cloud-init field or guest mount is populated.
+    pub fn is_active(&self) -> bool {
+        self.has_user_config() || !self.guest_mounts.is_empty()
     }
 }
 
@@ -122,13 +173,48 @@ pub fn write_nocloud_seed_iso(
     Ok(())
 }
 
+fn append_guest_mount_bootcmd(out: &mut String, mounts: &[CloudInitMount]) {
+    if mounts.is_empty() {
+        return;
+    }
+    out.push_str("bootcmd:\n");
+    for m in mounts {
+        let modprobe = if m.fs_type == "virtiofs" {
+            "modprobe virtiofs 2>/dev/null || true"
+        } else {
+            "modprobe 9pnet_virtio 9p 2>/dev/null || true"
+        };
+        let gp = m.guest_path.replace('\'', "'\\''");
+        let tag = m.tag.replace('\'', "'\\''");
+        let marker = format!("# klyro-mount:{tag}");
+        let fstab_line = format!("{} {} {} {} 0 0 {}", m.tag, m.guest_path, m.fs_type, m.options, marker);
+        let fstab_esc = fstab_line.replace('\'', "'\\''");
+        let script = format!(
+            "{modprobe}; mkdir -p '{gp}'; \
+             grep -vF '{marker}' /etc/fstab > /etc/fstab.klyro.tmp 2>/dev/null || true; \
+             printf '%s\\n' '{fstab_esc}' >> /etc/fstab.klyro.tmp && mv /etc/fstab.klyro.tmp /etc/fstab; \
+             mountpoint -q '{gp}' || mount -t {} -o {} '{tag}' '{gp}' || true",
+            m.fs_type, m.options
+        );
+        out.push_str(&format!("  - [sh, -c, {}]\n", yaml_quote(&script)));
+    }
+}
+
 pub fn render_user_data(hostname: &str, cfg: &CloudInitConfig) -> String {
     let custom = cfg.custom_user_data.trim();
     if custom.starts_with("#cloud-config") {
-        return format!("{custom}\n");
+        let mut out = format!("{custom}\n");
+        if !cfg.guest_mounts.is_empty() && !custom.contains("\nbootcmd:") && !custom.starts_with("bootcmd:") {
+            append_guest_mount_bootcmd(&mut out, &cfg.guest_mounts);
+        }
+        return out;
     }
 
     let mut out = String::from("#cloud-config\n");
+    if !cfg.has_user_config() {
+        append_guest_mount_bootcmd(&mut out, &cfg.guest_mounts);
+        return out;
+    }
     out.push_str(&format!("hostname: {}\n", yaml_quote(hostname)));
     out.push_str("manage_etc_hosts: true\n");
 
@@ -204,6 +290,8 @@ pub fn render_user_data(hostname: &str, cfg: &CloudInitConfig) -> String {
             out.push_str(&format!("  - {}\n", yaml_quote(c)));
         }
     }
+
+    append_guest_mount_bootcmd(&mut out, &cfg.guest_mounts);
 
     if !custom.is_empty() {
         out.push('\n');

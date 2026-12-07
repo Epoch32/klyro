@@ -1,9 +1,10 @@
+use super::vm_net::ensure_host_mount_dirs;
 use super::{RuntimeEntry, WorkloadState, WorkloadSummary, WorkloadSupervisor, process_alive, tap_name_for};
 use klyro_core::manifest::{DiskBus, VmDisk, Workload};
 use klyro_core::types::Identifier;
 use klyro_lxc::plan_lxc_stop;
 use klyro_sdn::SplitDnsZone;
-use klyro_vmm::cloud_init::{CloudInitConfig, CloudInitNet, write_nocloud_seed_iso};
+use klyro_vmm::cloud_init::{CloudInitConfig, CloudInitNet, build_guest_mounts, write_nocloud_seed_iso};
 use klyro_vmm::deterministic_mac;
 use std::fs::{self, OpenOptions};
 use std::process::Stdio;
@@ -40,6 +41,7 @@ impl WorkloadSupervisor {
         fs::create_dir_all(&self.logs_dir).map_err(|e| e.to_string())?;
 
         if let Workload::Lxc(lxc) = workload {
+            ensure_host_mount_dirs(&lxc.mounts)?;
             klyro_sdn::ensure_sdn_bridge(&plan.bridge, plan.gateway, plan.prefix_len).await?;
             if !self.dns_resolv_conf.exists() {
                 if let Some(parent) = self.dns_resolv_conf.parent() {
@@ -87,7 +89,11 @@ impl WorkloadSupervisor {
             }
             fs::write(lxc_dir.join("config"), &plan.config_preview).map_err(|e| e.to_string())?;
         }
+        if let Workload::Oci(oci) = workload {
+            ensure_host_mount_dirs(&oci.mounts)?;
+        }
         if let Workload::Vm(vm) = workload {
+            ensure_host_mount_dirs(&vm.mounts)?;
             let _ = fs::create_dir_all(&self.vmm.run_dir);
             let _ = fs::create_dir_all(&self.disks_dir);
 
@@ -106,35 +112,37 @@ impl WorkloadSupervisor {
                 });
             }
 
-            // 1b. If cloud-init is configured, render a NoCloud ISO 9660 + Joliet `cidata` seed
-            //     image and attach it read-only so Debian/Ubuntu/Alpine cloud images configure
-            //     users, passwords, SSH keys, static SDN IP, packages, and runcmd automatically.
-            if let Some(ci_map) = &vm.cloud_init {
-                let ci_cfg = CloudInitConfig::from_manifest_map(ci_map);
-                if ci_cfg.is_active() {
-                    let seed_iso = self.disks_dir.join(format!("{id}-cidata.iso"));
-                    let ci_net = CloudInitNet {
-                        mac_address: deterministic_mac(id),
-                        ip: plan.ip,
-                        prefix_len: plan.prefix_len,
-                        gateway: plan.gateway,
-                        search_domains: vec![
-                            "klyro".into(),
-                            "vm.klyro".into(),
-                            "lxc.klyro".into(),
-                            "oci.klyro".into(),
-                        ],
-                    };
-                    write_nocloud_seed_iso(&seed_iso, id, &ci_cfg, &ci_net)
-                        .map_err(|e| format!("failed to build cloud-init seed ISO: {e}"))?;
-                    if let Ok(cidata_id) = Identifier::parse("cidata") {
-                        patched_vm.disks.push(VmDisk {
-                            name: cidata_id,
-                            source: seed_iso.display().to_string(),
-                            size: None,
-                            bus: DiskBus::VirtioBlk,
-                        });
-                    }
+            // 1b. If cloud-init is configured OR host/cloud mounts are attached, render a NoCloud
+            //     `cidata` ISO so Linux guests configure users/networking and auto-mount shared folders.
+            let mut ci_cfg = vm
+                .cloud_init
+                .as_ref()
+                .map(CloudInitConfig::from_manifest_map)
+                .unwrap_or_default();
+            ci_cfg.guest_mounts = build_guest_mounts(vm.vmm, &vm.mounts);
+            if ci_cfg.is_active() {
+                let seed_iso = self.disks_dir.join(format!("{id}-cidata.iso"));
+                let ci_net = CloudInitNet {
+                    mac_address: deterministic_mac(id),
+                    ip: plan.ip,
+                    prefix_len: plan.prefix_len,
+                    gateway: plan.gateway,
+                    search_domains: vec![
+                        "klyro".into(),
+                        "vm.klyro".into(),
+                        "lxc.klyro".into(),
+                        "oci.klyro".into(),
+                    ],
+                };
+                write_nocloud_seed_iso(&seed_iso, id, &ci_cfg, &ci_net)
+                    .map_err(|e| format!("failed to build cloud-init seed ISO: {e}"))?;
+                if let Ok(cidata_id) = Identifier::parse("cidata") {
+                    patched_vm.disks.push(VmDisk {
+                        name: cidata_id,
+                        source: seed_iso.display().to_string(),
+                        size: None,
+                        bus: DiskBus::VirtioBlk,
+                    });
                 }
             }
 
@@ -144,21 +152,23 @@ impl WorkloadSupervisor {
                 .plan_launch(id, &patched_vm, &tap)
                 .map_err(|e| e.to_string())?;
 
-            // 2. Ensure no orphaned hypervisor from a prior run is still holding this VM's TAP/socket
+            // 2. Ensure no orphaned hypervisor or virtiofsd from a prior run holds this VM's sockets
             let sock_pattern = format!("/{id}.(ch|qmp).sock");
             let _ = Command::new("pkill")
                 .args(["-KILL", "-f", &sock_pattern])
                 .status()
                 .await;
+            self.cleanup_vm_virtiofsd(id).await;
             let _ = fs::remove_file(&launch.control_socket);
             let _ = fs::remove_file(self.vmm.run_dir.join(format!("{id}.serial.sock")));
             let _ = fs::remove_file(self.vmm.run_dir.join(format!("{id}.vnc.sock")));
             let _ = fs::remove_file(self.vmm.run_dir.join(format!("{id}.console.log")));
             let _ = fs::remove_file(self.vmm.run_dir.join(format!("{id}.serial.log")));
 
-            // 3. Ensure SDN/VLAN bridge and TAP device exist on the host
+            // 3. Ensure SDN/VLAN bridge, TAP device, and virtiofsd sidecars exist on the host
             self.ensure_vm_tap(&tap, &plan.bridge, plan.gateway, plan.prefix_len)
                 .await?;
+            self.spawn_vm_virtiofsd(id, &patched_vm).await?;
 
             plan.binary = launch.binary;
             plan.args = launch.args;
@@ -336,6 +346,7 @@ impl WorkloadSupervisor {
                     .args(["-KILL", "-f", &sock_pattern])
                     .status()
                     .await;
+                self.cleanup_vm_virtiofsd(id).await;
                 let tap = tap_name_for(id);
                 let _ = Command::new("ip")
                     .args(["link", "del", &tap])

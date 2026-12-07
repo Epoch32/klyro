@@ -29,6 +29,7 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
             | "caddy"
             | "avahi-daemon"
             | "qemu"
+            | "virtiofsd"
             | "lxc"
             | "containerd"
             | "dnsmasq"
@@ -39,7 +40,7 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
     );
     if !valid {
         return Err(format!(
-            "unknown component '{component}' (expected all, cloud-hypervisor, authelia, caddy, avahi-daemon, qemu, lxc, containerd, dnsmasq, nftables, disk-tools, rclone, or wireguard)"
+            "unknown component '{component}' (expected all, cloud-hypervisor, virtiofsd, authelia, caddy, avahi-daemon, qemu, lxc, containerd, dnsmasq, nftables, disk-tools, rclone, or wireguard)"
         ));
     }
 
@@ -55,6 +56,7 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
         let targets: Vec<&str> = if normalized == "all" {
             vec![
                 "cloud-hypervisor",
+                "virtiofsd",
                 "qemu",
                 "lxc",
                 "dnsmasq",
@@ -91,6 +93,7 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
                     "qemu-utils".into(),
                     "ovmf".into(),
                 ]),
+                "virtiofsd" => apt_pkgs.push("virtiofsd".into()),
                 "lxc" => apt_pkgs.push("lxc".into()),
                 "dnsmasq" => apt_pkgs.push("dnsmasq-base".into()),
                 "nftables" => {

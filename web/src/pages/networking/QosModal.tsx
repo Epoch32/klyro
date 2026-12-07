@@ -80,7 +80,7 @@ export function QosShaperModal(props: {
                 style="font-size: 11px; padding: 2px 8px"
                 onClick={() => props.bandwidthMbps.set(String(mbps))}
               >
-                {mbps} Mbps
+                {`${mbps} Mbps`}
               </button>
             ))}
           </div>

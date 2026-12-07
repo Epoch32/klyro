@@ -390,8 +390,9 @@ export function OffloadPage() {
                 <tr>
                   <td colSpan={5}>
                     <div class="empty">
-                      No cloud providers registered — click <strong>Add Provider</strong> to connect
-                      Cloudflare R2, Backblaze B2, AWS S3, or MinIO.
+                      {"No cloud providers registered — click "}
+                      <strong>Add Provider</strong>
+                      {" to connect Cloudflare R2, Backblaze B2, AWS S3, or MinIO."}
                     </div>
                   </td>
                 </tr>

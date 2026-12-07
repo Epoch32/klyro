@@ -117,7 +117,7 @@ export function VlanBridgeModal(props: {
                     <For<HostInterfaceInfo> each={props.physicalNics} by={(i) => i.name}>
                       {(i) => (
                         <option value={i.name}>
-                          {i.name} ({i.state})
+                          {`${i.name} (${i.state})`}
                         </option>
                       )}
                     </For>
@@ -166,7 +166,7 @@ export function VlanBridgeModal(props: {
                 <For<NetworkZone> each={props.zones} by={(z) => `${z.id}:${z.label}`}>
                   {(z) => (
                     <option value={z.id}>
-                      {z.label} ({z.id})
+                      {`${z.label} (${z.id})`}
                     </option>
                   )}
                 </For>

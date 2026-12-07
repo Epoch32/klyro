@@ -299,8 +299,11 @@ export function WorkloadsPage() {
                 <tr>
                   <td colSpan={9}>
                     <div class="empty">
-                      No workloads yet — click <strong>Create Workload</strong> or{" "}
-                      <strong>Import Compose</strong> to launch your first VM, LXC, or container.
+                      {"No workloads yet — click "}
+                      <strong>Create Workload</strong>
+                      {" or "}
+                      <strong>Import Compose</strong>
+                      {" to launch your first VM, LXC, or container."}
                     </div>
                   </td>
                 </tr>

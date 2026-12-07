@@ -1,6 +1,6 @@
 use crate::storage::resolve_disk_source;
-use crate::{LaunchPlan, VmmError, deterministic_mac};
-use klyro_core::manifest::{DiskBus, MountMode, VmWorkload};
+use crate::{LaunchPlan, VmmError, deterministic_mac, resolve_host_mount_path, vm_mount_tag};
+use klyro_core::manifest::{DiskBus, MountMode, VmWorkload, VmmKind};
 use std::path::Path;
 
 pub fn plan_qemu(
@@ -92,14 +92,9 @@ pub fn plan_qemu(
         args.push(format!("vfio-pci,host={bdf}"));
     }
 
-    for (idx, (_guest_path, mount)) in spec.mounts.iter().enumerate() {
-        let host_path = if let Some(offload_id) = mount.source.strip_prefix("offload.") {
-            format!("/run/klyro/fuse/{offload_id}")
-        } else if let Some(p) = mount.source.strip_prefix("host://") {
-            p.to_string()
-        } else {
-            mount.source.clone()
-        };
+    for (idx, (guest_path, mount)) in spec.mounts.iter().enumerate() {
+        let host_path = resolve_host_mount_path(&mount.source);
+        let tag = vm_mount_tag(VmmKind::Qemu, idx, guest_path.as_str());
         let ro = if matches!(mount.mode, MountMode::Ro) {
             ",readonly=on"
         } else {
@@ -107,7 +102,7 @@ pub fn plan_qemu(
         };
         args.push("-virtfs".into());
         args.push(format!(
-            "local,path={host_path},mount_tag=klyro_{idx},security_model=mapped-xattr{ro}"
+            "local,path={host_path},mount_tag={tag},security_model=mapped-xattr{ro}"
         ));
     }
 

@@ -1,6 +1,6 @@
 use crate::storage::resolve_disk_source;
-use crate::{LaunchPlan, VmmError, deterministic_mac};
-use klyro_core::manifest::VmWorkload;
+use crate::{LaunchPlan, VmmError, deterministic_mac, vm_mount_tag};
+use klyro_core::manifest::{VmWorkload, VmmKind};
 use std::path::Path;
 
 pub fn plan_cloud_hypervisor(
@@ -67,7 +67,7 @@ pub fn plan_cloud_hypervisor(
     if !spec.mounts.is_empty() {
         args.push("--fs".into());
         for (idx, (mount_path, _)) in spec.mounts.iter().enumerate() {
-            let tag = mount_path.as_str().trim_start_matches('/').replace('/', "_");
+            let tag = vm_mount_tag(VmmKind::CloudHypervisor, idx, mount_path.as_str());
             let sock = run_dir.join(format!("{id}-fs-{idx}.sock"));
             args.push(format!("tag={tag},socket={}", sock.display()));
         }

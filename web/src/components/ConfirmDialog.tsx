@@ -90,8 +90,9 @@ export function ConfirmHost() {
                       <div class="confirm-banner">
                         <AlertTriangle size={16} style="flex-shrink: 0; margin-top: 2px" />
                         <span>
-                          This action cannot be undone. Type{" "}
-                          <strong class="mono">{cur.requireText}</strong> below to confirm.
+                          {"This action cannot be undone. Type "}
+                          <strong class="mono">{cur.requireText}</strong>
+                          {" below to confirm."}
                         </span>
                       </div>
                       <div class="field">

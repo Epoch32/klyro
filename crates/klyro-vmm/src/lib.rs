@@ -25,6 +25,32 @@ pub struct LaunchPlan {
     pub tap_name: String,
 }
 
+/// Resolves a workload mount source (`host://...` or `offload.<id>`) to its host filesystem path.
+pub fn resolve_host_mount_path(source: &str) -> String {
+    if let Some(offload_id) = source.strip_prefix("offload.") {
+        format!("/run/klyro/fuse/{offload_id}")
+    } else if let Some(p) = source.strip_prefix("host://") {
+        p.to_string()
+    } else {
+        source.to_string()
+    }
+}
+
+/// Derives the stable VirtFS / VirtIO-FS mount tag shared between the hypervisor and guest OS.
+pub fn vm_mount_tag(vmm: VmmKind, idx: usize, guest_path: &str) -> String {
+    match vmm {
+        VmmKind::Qemu => format!("klyro_{idx}"),
+        VmmKind::CloudHypervisor => {
+            let slug = guest_path.trim_start_matches('/').replace('/', "_");
+            if slug.is_empty() {
+                format!("klyro_{idx}")
+            } else {
+                slug
+            }
+        }
+    }
+}
+
 /// Derives a stable locally-administered unicast MAC address (`52:54:00:..`) from a workload ID.
 pub fn deterministic_mac(id: &str) -> String {
     let mut hash = 0x811c_9dc5_u32;
@@ -164,6 +190,12 @@ mod tests {
             use_dhcp: false,
             nameservers: vec!["1.1.1.1".into()],
             custom_user_data: String::new(),
+            guest_mounts: vec![cloud_init::CloudInitMount {
+                tag: "mnt_shared".into(),
+                guest_path: "/mnt/shared".into(),
+                fs_type: "virtiofs".into(),
+                options: "nofail".into(),
+            }],
         };
         let net = cloud_init::CloudInitNet {
             mac_address: deterministic_mac("web_01"),
@@ -185,6 +217,9 @@ mod tests {
         assert!(text.contains("#cloud-config"));
         assert!(text.contains("hazel"));
         assert!(text.contains("10.88.0.2/24"));
+        assert!(text.contains("bootcmd:"));
+        assert!(text.contains("mount -t virtiofs"));
+        assert!(text.contains("/mnt/shared"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

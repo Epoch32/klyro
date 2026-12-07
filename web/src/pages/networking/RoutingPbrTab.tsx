@@ -287,7 +287,7 @@ export function RoutingPbrTab() {
                       <tr>
                         <td style="font-weight: 500">{g.name}</td>
                         <td class="mono">
-                          {g.interface} (tbl {g.table_id})
+                          {`${g.interface} (tbl ${g.table_id})`}
                         </td>
                         <td class="mono">{g.endpoint}</td>
                         <td class="mono">{g.address}</td>
@@ -306,7 +306,7 @@ export function RoutingPbrTab() {
                             </span>
                             {g.active ? (
                               <span class="mono" style="font-size: 11px; color: var(--fg-muted)">
-                                ↓{fmtBytes(g.rx_bytes)} ↑{fmtBytes(g.tx_bytes)}
+                                {`↓ ${fmtBytes(g.rx_bytes)}  ↑ ${fmtBytes(g.tx_bytes)}`}
                               </span>
                             ) : null}
                           </div>
