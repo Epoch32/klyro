@@ -113,12 +113,7 @@ export function StoragePage() {
   return (
     <>
       <header class="page-top">
-        <div>
-          <h1 class="page-title">Storage &amp; Images</h1>
-          <p class="page-subtitle">
-            Local storage pools, downloaded VM images &amp; ISOs, and live upstream registries.
-          </p>
-        </div>
+        <h1 class="page-title">Storage &amp; Images</h1>
       </header>
 
       <Tabs
@@ -268,13 +263,7 @@ export function StoragePage() {
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void handleCustomPull(e)}>
             <div class="dialog-head">
-              <div>
-                <h2 class="panel-title">Pull Custom Image, Template, or ISO</h2>
-                <p class="panel-sub">
-                  Download a custom VM image/ISO, LXC rootfs tarball, or pull any OCI container
-                  reference directly onto this node.
-                </p>
-              </div>
+              <h2 class="panel-title">Pull Custom Image, Template, or ISO</h2>
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"

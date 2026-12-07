@@ -523,12 +523,7 @@ export function NodePackagesTab() {
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void handleInstallSubmit(e)}>
             <div class="dialog-head">
-              <div>
-                <h2 class="panel-title">Install Debian Packages</h2>
-                <p class="panel-sub">
-                  Install one or more APT packages on this host (space or comma separated).
-                </p>
-              </div>
+              <h2 class="panel-title">Install Debian Packages</h2>
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"

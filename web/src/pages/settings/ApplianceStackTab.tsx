@@ -298,12 +298,7 @@ export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
       {/* Compact Host Readiness Summary */}
       <section class="panel">
         <div class="panel-header" style="flex-wrap: wrap; gap: 10px">
-          <div>
-            <div class="panel-title">Appliance Stack</div>
-            <div class="panel-sub">
-              Core runtimes, edge networking, and identity services installed on this node.
-            </div>
-          </div>
+          <div class="panel-title">Appliance Stack</div>
           <div class="row" style="gap: 8px">
             <button
               type="button"
@@ -415,13 +410,7 @@ export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
       <Modal open={httpsModalOpen} onOpenChange={(v) => httpsModalOpen.set(v)}>
         {() => (
           <>
-            <div>
-              <div class="panel-title">Configure HTTPS &amp; Authelia SSO</div>
-              <div class="panel-sub">
-                Generates Caddyfile (internal TLS for .local or Let’s Encrypt for public domains),
-                bootstraps Authelia OIDC, and starts both services.
-              </div>
-            </div>
+            <div class="panel-title">Configure HTTPS &amp; Authelia SSO</div>
             <form class="dialog-form" onSubmit={(e: Event) => void handleBootstrapSso(e)}>
               <Show when={ssoActive}>
                 {() => (

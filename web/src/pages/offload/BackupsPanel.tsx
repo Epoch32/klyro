@@ -197,12 +197,7 @@ export function BackupsPanel({ workloadId }: { workloadId?: string }) {
       {/* Backup History Table */}
       <section class="table-shell">
         <div class="table-bar">
-          <div>
-            <div class="panel-title">Encrypted Cloud Backups</div>
-            <div class="panel-sub">
-              Sparse-compressed, Vault AES-256-GCM encrypted workload archives stored via S3 offload.
-            </div>
-          </div>
+          <div class="panel-title">Encrypted Cloud Backups</div>
           <div class="row" style="gap: 6px">
             <button
               type="button"
@@ -262,10 +257,10 @@ export function BackupsPanel({ workloadId }: { workloadId?: string }) {
                     <div class="empty">
                       {() =>
                         s3Routes().length === 0
-                          ? "Create an S3 offload route first to enable encrypted cloud backups."
+                          ? "Create an S3 offload route first."
                           : loading()
                             ? "Loading backups…"
-                            : "No backups recorded yet — click Back Up Now or add a schedule."
+                            : "No backups recorded yet."
                       }
                     </div>
                   </td>
@@ -393,12 +388,7 @@ export function BackupsPanel({ workloadId }: { workloadId?: string }) {
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void handleCreateBackup(e)}>
             <div class="dialog-head">
-              <div>
-                <h2 class="panel-title">Create Encrypted Backup</h2>
-                <p class="panel-sub">
-                  Compresses manifest + VM disk/LXC rootfs and uploads in 8 MiB encrypted chunks.
-                </p>
-              </div>
+              <h2 class="panel-title">Create Encrypted Backup</h2>
               <button type="button" class="btn btn-ghost btn-sm" onClick={() => bkpOpen.set(false)}>
                 ✕
               </button>
@@ -459,10 +449,7 @@ export function BackupsPanel({ workloadId }: { workloadId?: string }) {
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void handleCreateSchedule(e)}>
             <div class="dialog-head">
-              <div>
-                <h2 class="panel-title">Add Backup Schedule</h2>
-                <p class="panel-sub">Automatically back up workloads and prune older archives.</p>
-              </div>
+              <h2 class="panel-title">Add Backup Schedule</h2>
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"

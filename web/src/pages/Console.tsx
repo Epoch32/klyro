@@ -29,12 +29,7 @@ export function ConsolePage() {
   return (
     <>
       <header class="page-top">
-        <div>
-          <h1 class="page-title">Console</h1>
-          <p class="page-subtitle">
-            Full-duplex WebSocket terminal attached to this host or any VM/container.
-          </p>
-        </div>
+        <h1 class="page-title">Console</h1>
         <div class="row">
           <button
             type="button"

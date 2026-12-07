@@ -69,10 +69,7 @@ export function AccessTokensTab() {
       {/* Current Session */}
       <section class="panel">
         <div class="panel-header">
-          <div>
-            <div class="panel-title">Current Session</div>
-            <div class="panel-sub">Active control-plane identity and assigned permissions.</div>
-          </div>
+          <div class="panel-title">Current Session</div>
           <button type="button" class="btn btn-sm" onClick={() => void logoutUser()}>
             <LogOut size={13} />
             <span>Sign Out</span>
@@ -161,12 +158,7 @@ export function AccessTokensTab() {
             <div class="table-bar">
               <div class="row" style="gap: 8px">
                 <KeyRound size={15} color="#b4a7e8" />
-                <div>
-                  <div class="panel-title">Scoped API Tokens</div>
-                  <div class="panel-sub">
-                    Bearer tokens for klyroctl, Terraform, and CI automation.
-                  </div>
-                </div>
+                <div class="panel-title">Scoped API Tokens</div>
               </div>
               <button
                 type="button"
@@ -193,10 +185,7 @@ export function AccessTokensTab() {
                   fallback={
                     <tr>
                       <td colSpan={3}>
-                        <div class="empty">
-                          No API tokens created yet. Click Create Token to mint a scoped bearer
-                          token.
-                        </div>
+                        <div class="empty">No API tokens created yet.</div>
                       </td>
                     </tr>
                   }
@@ -233,12 +222,7 @@ export function AccessTokensTab() {
       <Modal open={createOpen} onOpenChange={(v) => createOpen.set(v)} size="sm">
         {() => (
           <>
-            <div>
-              <div class="panel-title">Create Scoped API Token</div>
-              <div class="panel-sub">
-                Grant programmatic access to klyroctl or automation with a least-privilege role.
-              </div>
-            </div>
+            <div class="panel-title">Create Scoped API Token</div>
             <form class="dialog-form" onSubmit={(e: Event) => void handleMint(e)}>
               <div class="field">
                 <label class="field-label">Token Label</label>

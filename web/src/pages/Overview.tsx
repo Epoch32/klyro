@@ -88,12 +88,7 @@ export function OverviewPage() {
   return (
     <>
       <header class="page-top">
-        <div>
-          <h1 class="page-title">Overview</h1>
-          <p class="page-subtitle">
-            Fleet telemetry, hardware health, and live control-plane activity.
-          </p>
-        </div>
+        <h1 class="page-title">Overview</h1>
         <div class="row">
           <Link href="/workloads" class="btn btn-primary btn-sm">
             <Box size={13} />
@@ -212,10 +207,7 @@ export function OverviewPage() {
       <div class="overview-split">
         <section class="panel">
           <div class="panel-header">
-            <div>
-              <div class="panel-title">Live Compute Telemetry</div>
-              <div class="panel-sub">Real-time host CPU, RAM, and GPU utilization (2.5s window)</div>
-            </div>
+            <div class="panel-title">Live Compute Telemetry</div>
             <div class="row">
               <span class="badge badge-accent">CPU</span>
               <span class="badge badge-sage">RAM</span>
@@ -466,12 +458,7 @@ export function OverviewPage() {
         {() => (
           <section class="panel">
             <div class="panel-header">
-              <div>
-                <div class="panel-title">Get Your Node Running</div>
-                <div class="panel-sub">
-                  Three quick steps to bring your first workload online.
-                </div>
-              </div>
+              <div class="panel-title">Quick Start</div>
               <span class="badge badge-muted mono">
                 {() => `Raft index #${status()?.last_applied_index ?? 0}`}
               </span>
@@ -480,23 +467,14 @@ export function OverviewPage() {
               <Link href="/storage" class="guide-card">
                 <HardDrive size={16} color="#b4a7e8" />
                 <div class="guide-title">1. Pull a Base Image</div>
-                <div class="panel-sub">
-                  Download Debian 12, Ubuntu 24.04, Alpine ISO, or an OCI preset with live progress.
-                </div>
               </Link>
               <Link href="/workloads" class="guide-card">
                 <Box size={16} color="#9ed1b2" />
                 <div class="guide-title">2. Launch a Workload</div>
-                <div class="panel-sub">
-                  Boot a VM, LXC container, or import a Docker Compose stack onto your SDN network.
-                </div>
               </Link>
               <Link href="/nodes" class="guide-card">
                 <Server size={16} color="#e8c49e" />
                 <div class="guide-title">3. Add Another Machine</div>
-                <div class="panel-sub">
-                  Generate a one-click join command with a scoped token to form an HA Raft quorum.
-                </div>
               </Link>
             </div>
           </section>

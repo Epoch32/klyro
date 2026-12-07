@@ -260,12 +260,7 @@ export function VlansBridgesTab() {
 
       <section class="panel">
         <div class="panel-header">
-          <div>
-            <div class="panel-title">802.1Q VLANs &amp; Isolated Bridges</div>
-            <div class="panel-sub">
-              Create hardware-tagged VLAN bridges on physical trunk NICs or isolated internal L3 segments with automatic NAT, DHCP, and zone membership.
-            </div>
-          </div>
+          <div class="panel-title">802.1Q VLANs &amp; Isolated Bridges</div>
           <div class="row" style="gap: 8px">
             <Show when={isAdmin}>
               {() => (

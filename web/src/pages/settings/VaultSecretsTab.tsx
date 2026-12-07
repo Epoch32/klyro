@@ -94,12 +94,8 @@ export function VaultSecretsTab() {
             <div class="table-bar" style="flex-wrap: wrap; gap: 10px">
               <div class="row" style="gap: 8px">
                 <Shield size={15} color="#b4a7e8" />
-                <div>
-                  <div class="panel-title">Encrypted Vault Secrets</div>
-                  <div class="panel-sub">
-                    AES-256-GCM envelope-encrypted and replicated across Raft. Write-only from the UI.
-                  </div>
-                </div>
+                <div class="panel-title">Encrypted Vault Secrets</div>
+                <span class="badge badge-muted">Write-only</span>
               </div>
               <div class="row" style="gap: 8px">
                 <Show when={() => secretPaths().length > 3}>
@@ -192,10 +188,7 @@ export function VaultSecretsTab() {
                   <div class="panel-title">
                     {() => (rotating() ? "Update Vault Secret" : "Add Vault Secret")}
                   </div>
-                  <div class="panel-sub">
-                    Sealed with AES-256-GCM before replication. Existing values are never readable
-                    through the UI.
-                  </div>
+                  <div class="panel-sub">Values are write-only and cannot be read back from the UI.</div>
                 </div>
                 <form class="dialog-form" onSubmit={(e: Event) => void handlePutSecret(e)}>
                   <div class="field">

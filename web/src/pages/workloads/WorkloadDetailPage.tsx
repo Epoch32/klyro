@@ -485,13 +485,7 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
             content: () => (
               <section class="panel">
                 <div class="panel-header">
-                  <div>
-                    <div class="panel-title">NoCloud Cloud-Init Seed (`cidata`)</div>
-                    <div class="panel-sub">
-                      Generates a read-only ISO 9660/Joliet `cidata` seed volume attached on VM
-                      boot for users, passwords, SSH keys, static SDN IP, packages, and runcmd.
-                    </div>
-                  </div>
+                  <div class="panel-title">NoCloud Cloud-Init Seed (`cidata`)</div>
                 </div>
 
                 <Show

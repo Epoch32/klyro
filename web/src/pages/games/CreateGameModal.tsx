@@ -195,12 +195,7 @@ export function CreateGameModal(props: {
 
             <Show when={() => !headerImg()}>
               {() => (
-                <div>
-                  <div class="panel-title">Deploy Custom SteamCMD Dedicated Server</div>
-                  <div class="panel-sub">
-                    Pull any Steam dedicated server inside an isolated OCI container.
-                  </div>
-                </div>
+                <div class="panel-title">Deploy Custom SteamCMD Dedicated Server</div>
               )}
             </Show>
 

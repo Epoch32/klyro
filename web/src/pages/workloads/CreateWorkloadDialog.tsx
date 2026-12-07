@@ -151,12 +151,7 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void handleCreate(e)}>
             <div class="dialog-head">
-              <div>
-                <h2 class="panel-title">Create Workload</h2>
-                <p class="panel-sub">
-                  Pick a runtime, image from your library, and SDN network — committed via Raft.
-                </p>
-              </div>
+              <h2 class="panel-title">Create Workload</h2>
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"

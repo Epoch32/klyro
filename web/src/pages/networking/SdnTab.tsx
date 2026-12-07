@@ -28,12 +28,7 @@ export function SdnTab() {
   return (
               <section class="table-shell">
                 <div class="table-bar">
-                  <div>
-                    <div class="panel-title">SDN Subnet Pools &amp; IPAM</div>
-                    <div class="panel-sub">
-                      Bridge `nxbr0` with automatic NAT masquerade and per-workload static leases.
-                    </div>
-                  </div>
+                  <div class="panel-title">SDN Subnet Pools &amp; IPAM</div>
                 </div>
 
                 <table>

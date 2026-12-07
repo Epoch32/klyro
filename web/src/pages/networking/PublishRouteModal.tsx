@@ -85,14 +85,9 @@ export function PublishRouteModal(props: { draft: RouteFormDraft }) {
       {() => (
         <form class="dialog-form" onSubmit={(e: Event) => void handleSave(e)}>
           <div class="dialog-head">
-            <div>
-              <h2 class="panel-title">
-                {() => (d.editingHost() ? `Edit ${d.editingHost()}` : "Publish HTTPS Service")}
-              </h2>
-              <p class="panel-sub">
-                Generates a Caddy HTTPS reverse proxy block and reloads Caddy with zero downtime.
-              </p>
-            </div>
+            <h2 class="panel-title">
+              {() => (d.editingHost() ? `Edit ${d.editingHost()}` : "Publish HTTPS Service")}
+            </h2>
             <button
               type="button"
               class="btn btn-ghost btn-sm"

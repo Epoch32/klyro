@@ -76,13 +76,7 @@ export function RouteKeysModal({
       {() => (
         <div class="dialog-form">
           <div class="dialog-head">
-            <div>
-              <h2 class="panel-title">Local SDN S3 Credentials</h2>
-              <p class="panel-sub">
-                Point VMs, LXC containers, or apps (Immich, Nextcloud, restic) at this local
-                endpoint. Klyro handles NVMe caching, AES-256-GCM encryption, and cloud forwarding.
-              </p>
-            </div>
+            <h2 class="panel-title">Local SDN S3 Credentials</h2>
             <button type="button" class="btn btn-ghost btn-sm" onClick={onClose}>
               ✕
             </button>

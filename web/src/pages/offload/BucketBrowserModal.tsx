@@ -119,12 +119,7 @@ export function BucketBrowserModal({
       {() => (
         <div class="dialog-form">
           <div class="dialog-head">
-            <div>
-              <h2 class="panel-title mono">{() => bucketName() || routeId() || "Bucket Browser"}</h2>
-              <p class="panel-sub">
-                Objects are transparently cached on NVMe and encrypted before uploading to cloud S3.
-              </p>
-            </div>
+            <h2 class="panel-title mono">{() => bucketName() || routeId() || "Bucket Browser"}</h2>
             <div class="row" style="gap: 6px">
               <Show when={isAdmin}>
                 {() => (
@@ -222,8 +217,8 @@ export function BucketBrowserModal({
                         <div class="empty">
                           {() =>
                             loading()
-                              ? "Listing objects from NVMe cache and cloud…"
-                              : "Bucket is empty — put a test object above to verify end-to-end encryption and tiering."
+                              ? "Loading objects…"
+                              : "Bucket is empty."
                           }
                         </div>
                       </td>

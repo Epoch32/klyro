@@ -111,12 +111,7 @@ export function AutheliaPolicyCard(props: {
         <div class="panel-header" style="flex-wrap: wrap; gap: 10px">
           <div class="row" style="gap: 8px">
             <SlidersHorizontal size={15} color="#b4a7e8" />
-            <div>
-              <div class="panel-title">Authelia Configuration</div>
-              <div class="panel-sub">
-                Validated with authelia validate-config before applying and restarting.
-              </div>
-            </div>
+            <div class="panel-title">Authelia Configuration</div>
           </div>
           <button
             type="submit"

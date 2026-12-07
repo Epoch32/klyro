@@ -196,12 +196,7 @@ export function WorkloadEditTab({
     <div style="display: flex; flex-direction: column; gap: 18px">
       <section class="panel" style="display: flex; flex-direction: column; gap: 16px">
         <div class="panel-header">
-          <div>
-            <div class="panel-title">Compute, Boot &amp; Disk Configuration</div>
-            <div class="panel-sub">
-              Update vCPUs, RAM, boot policy, and disk capacity in place without recreating the workload.
-            </div>
-          </div>
+          <div class="panel-title">Compute, Boot &amp; Disk Configuration</div>
         </div>
 
         <div class="field-row">
@@ -381,13 +376,7 @@ export function WorkloadEditTab({
 
       <section class="panel" style="display: flex; flex-direction: column; gap: 14px">
         <div class="panel-header" style="flex-wrap: wrap; gap: 10px">
-          <div>
-            <div class="panel-title">Tiered Cloud &amp; Host Mounts</div>
-            <div class="panel-sub">
-              Bind a dedicated per-workload host folder, custom host directory, or Tiered Cloud
-              Mount directly into this workload.
-            </div>
-          </div>
+          <div class="panel-title">Tiered Cloud &amp; Host Mounts</div>
           <Show when={canOperate}>
             {() => (
               <button
@@ -544,13 +533,7 @@ export function WorkloadEditTab({
         <Show when={() => isVm() && mounts().length > 0}>
           {() => (
             <div class="panel-sub">
-              {"Linux cloud VMs automatically create and mount attached folders on boot via Cloud-Init (QEMU uses "}
-              <span class="mono">9p</span>
-              {", Cloud Hypervisor uses "}
-              <span class="mono">virtiofs</span>
-              {"). Click "}
-              <strong>Save &amp; Restart Workload</strong>
-              {" to apply newly attached mounts inside a running VM."}
+              Auto-mounted on boot via Cloud-Init (9p / virtiofs). Restart VM to apply new mounts.
             </div>
           )}
         </Show>

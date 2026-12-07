@@ -122,12 +122,7 @@ export function ManifestsTab() {
             <div class="panel-header" style="flex-wrap: wrap; gap: 10px">
               <div class="row" style="gap: 8px">
                 <FileCode2 size={15} color="#b4a7e8" />
-                <div>
-                  <div class="panel-title">Declarative TOML Manifests</div>
-                  <div class="panel-sub">
-                    Schema-validated before committing atomically to the Raft control plane.
-                  </div>
-                </div>
+                <div class="panel-title">Declarative TOML Manifests</div>
               </div>
               <div class="row" style="gap: 6px">
                 <span class="panel-sub">Example:</span>

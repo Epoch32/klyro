@@ -33,12 +33,7 @@ export function NodeSnapshotsTab() {
     <div style="display: flex; flex-direction: column; gap: 18px">
       <section class="panel">
         <div class="panel-header">
-          <div>
-            <div class="panel-title">Signed Klyro Updates</div>
-            <div class="panel-sub">
-              Auto-snapshots rootfs before upgrading Klyro packages while keeping workloads running.
-            </div>
-          </div>
+          <div class="panel-title">Signed Klyro Updates</div>
           <div class="row" style="gap: 6px">
             <button
               type="button"

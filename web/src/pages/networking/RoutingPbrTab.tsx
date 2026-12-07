@@ -236,12 +236,7 @@ export function RoutingPbrTab() {
     <div style="display: flex; flex-direction: column; gap: 18px">
       <section class="panel">
         <div class="panel-header">
-          <div>
-            <div class="panel-title">Outbound WireGuard VPN Exit Gateways</div>
-            <div class="panel-sub">
-              Import Mullvad, ProtonVPN, IVPN, or VPS WireGuard configs into isolated routing tables (100–249) — zero risk to host SSH/HTTPS connectivity.
-            </div>
-          </div>
+          <div class="panel-title">Outbound WireGuard VPN Exit Gateways</div>
           <Show when={isAdmin}>
             {() => (
               <button
@@ -349,12 +344,7 @@ export function RoutingPbrTab() {
 
       <section class="panel">
         <div class="panel-header">
-          <div>
-            <div class="panel-title">Policy-Based Routing (PBR) &amp; Kill-Switch</div>
-            <div class="panel-sub">
-              Steer specific VLAN subnets or individual workload IPs (/32) through a WireGuard exit gateway with an nftables WAN leak kill-switch.
-            </div>
-          </div>
+          <div class="panel-title">Policy-Based Routing (PBR) &amp; Kill-Switch</div>
           <Show when={isAdmin}>
             {() => (
               <button
@@ -454,12 +444,7 @@ export function RoutingPbrTab() {
 
       <section class="panel">
         <div class="panel-header">
-          <div>
-            <div class="panel-title">Static IPv4 Routes (proto 42)</div>
-            <div class="panel-sub">
-              Route to downstream lab routers, site-to-site VPNs, or homelab subnets without touching host DHCP/default routes.
-            </div>
-          </div>
+          <div class="panel-title">Static IPv4 Routes (proto 42)</div>
           <Show when={isAdmin}>
             {() => (
               <button

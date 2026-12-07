@@ -54,13 +54,7 @@ export function EnableLldapModal({
       {() => (
         <form class="dialog-form" onSubmit={(e: Event) => void handleSubmit(e)}>
           <div class="dialog-head">
-            <div>
-              <h2 class="panel-title">Enable LLDAP Directory</h2>
-              <p class="panel-sub">
-                Starts lldap.service, creates klyro-admins / klyro-operators / klyro-viewers groups,
-                and switches Authelia to LDAP authentication.
-              </p>
-            </div>
+            <h2 class="panel-title">Enable LLDAP Directory</h2>
             <button type="button" class="btn btn-ghost btn-sm" onClick={() => open.set(false)}>
               ✕
             </button>
@@ -194,12 +188,9 @@ export function UserEditorModal({
         return (
           <form class="dialog-form" onSubmit={(e: Event) => void handleSubmit(e)}>
             <div class="dialog-head">
-              <div>
-                <h2 class="panel-title">
-                  {() => (editing() ? `Edit User · ${editing()!.id}` : "Create Directory User")}
-                </h2>
-                <p class="panel-sub">Stored transactionally inside LLDAP (zero YAML edits).</p>
-              </div>
+              <h2 class="panel-title">
+                {() => (editing() ? `Edit User (${editing()!.id})` : "Create Directory User")}
+              </h2>
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"
@@ -360,12 +351,7 @@ export function OidcClientModal({
           fallback={
             <form class="dialog-form" onSubmit={(e: Event) => void handleSubmit(e)}>
               <div class="dialog-head">
-                <div>
-                  <h2 class="panel-title">Register OIDC SSO Application</h2>
-                  <p class="panel-sub">
-                    Connect Grafana, Immich, Portainer, Nextcloud, Gitea, or any OpenID Connect app.
-                  </p>
-                </div>
+                <h2 class="panel-title">Register OIDC SSO Application</h2>
                 <button
                   type="button"
                   class="btn btn-ghost btn-sm"

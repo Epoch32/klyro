@@ -18,7 +18,7 @@ export function VpnGatewayModal(props: {
             <div>
               <h2 class="panel-title">Add Outbound WireGuard Exit Gateway</h2>
               <p class="panel-sub">
-                Paste a client `.conf` from Mullvad, ProtonVPN, IVPN, or your own VPS. Klyro strips host-wide routing overrides and isolates it in routing table 100–249.
+                Isolated in routing table 100–249 (host-wide routing overrides are stripped).
               </p>
             </div>
             <button
@@ -103,12 +103,7 @@ export function PolicyRouteModal(props: {
       {() => (
         <form class="dialog-form" onSubmit={props.onSubmit}>
           <div class="dialog-head">
-            <div>
-              <h2 class="panel-title">Add Policy-Based Route (PBR)</h2>
-              <p class="panel-sub">
-                Force traffic from a VLAN subnet or single workload IP (/32) out a WireGuard exit gateway.
-              </p>
-            </div>
+            <h2 class="panel-title">Add Policy-Based Route (PBR)</h2>
             <button
               type="button"
               class="btn btn-ghost btn-sm"
@@ -246,12 +241,7 @@ export function StaticRouteModal(props: {
       {() => (
         <form class="dialog-form" onSubmit={props.onSubmit}>
           <div class="dialog-head">
-            <div>
-              <h2 class="panel-title">Add Static IPv4 Route</h2>
-              <p class="panel-sub">
-                Installed with kernel protocol 42 so Klyro can cleanly reconcile without altering host DHCP routes.
-              </p>
-            </div>
+            <h2 class="panel-title">Add Static IPv4 Route</h2>
             <button
               type="button"
               class="btn btn-ghost btn-sm"

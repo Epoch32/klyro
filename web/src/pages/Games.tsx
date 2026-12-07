@@ -87,13 +87,7 @@ export function GamesPage() {
   return (
     <>
       <header class="page-top">
-        <div>
-          <h1 class="page-title">Game Servers</h1>
-          <p class="page-subtitle">
-            Dedicated SteamCMD multiplayer servers running in isolated OCI containers with live
-            logs, console access, and config editing.
-          </p>
-        </div>
+        <h1 class="page-title">Game Servers</h1>
         <div class="row" style="gap: 8px">
           <button
             type="button"
@@ -308,12 +302,7 @@ export function GamesPage() {
 
       {/* Steam Dedicated Server Catalog */}
       <section style="display: flex; flex-direction: column; gap: 12px">
-        <div>
-          <div class="panel-title">Steam Dedicated Server Catalog</div>
-          <div class="panel-sub">
-            One-click OCI server presets with SteamCMD auto-updates and official Steam artwork.
-          </div>
-        </div>
+        <div class="panel-title">Steam Dedicated Server Catalog</div>
 
         <div class="game-grid">
           <For<GamePreset> each={presets} by={(p) => p.id}>
@@ -366,13 +355,7 @@ export function GamesPage() {
               </div>
             </div>
             <div class="game-card-body">
-              <div>
-                <div style="font-weight: 700; font-size: 15px">Custom Steam Dedicated Server</div>
-                <div class="panel-sub">
-                  Run any SteamCMD dedicated server AppID with automatic Steam artwork lookup,
-                  custom branch, and launch command.
-                </div>
-              </div>
+              <div style="font-weight: 700; font-size: 15px">Custom Steam Dedicated Server</div>
               <div
                 class="row"
                 style="justify-content: flex-end; padding-top: 8px; border-top: 1px solid var(--border); margin-top: auto"

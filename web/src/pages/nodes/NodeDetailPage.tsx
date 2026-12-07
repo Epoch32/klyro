@@ -206,10 +206,7 @@ export function NodeDetailPage(props: { params: { id: string } }) {
 
                 <section class="panel">
                   <div class="panel-header">
-                    <div>
-                      <div class="panel-title">Raft Consensus</div>
-                      <div class="panel-sub">Embedded openraft + redb control plane state</div>
-                    </div>
+                    <div class="panel-title">Raft Consensus</div>
                   </div>
                   <div class="kv-grid">
                     <div class="kv-item">
@@ -252,9 +249,7 @@ export function NodeDetailPage(props: { params: { id: string } }) {
                 fallback={
                   <div class="panel">
                     <div class="panel-title">Systemd Services</div>
-                    <p class="panel-sub">
-                      Direct systemd management is currently active for the local node.
-                    </p>
+                    <p class="panel-sub">Local node only.</p>
                   </div>
                 }
               >
@@ -271,9 +266,7 @@ export function NodeDetailPage(props: { params: { id: string } }) {
                 fallback={
                   <div class="panel">
                     <div class="panel-title">APT Packages</div>
-                    <p class="panel-sub">
-                      Direct Debian package management is currently active for the local node.
-                    </p>
+                    <p class="panel-sub">Local node only.</p>
                   </div>
                 }
               >
@@ -290,9 +283,7 @@ export function NodeDetailPage(props: { params: { id: string } }) {
                 fallback={
                   <div class="panel">
                     <div class="panel-title">Physical Disks &amp; NVMe</div>
-                    <p class="panel-sub">
-                      Direct disk and NVMe SMART inspection is currently active for the local node.
-                    </p>
+                    <p class="panel-sub">Local node only.</p>
                   </div>
                 }
               >
@@ -309,9 +300,7 @@ export function NodeDetailPage(props: { params: { id: string } }) {
                 fallback={
                   <div class="panel">
                     <div class="panel-title">Host Processes</div>
-                    <p class="panel-sub">
-                      Live process inspection is currently active for the local node.
-                    </p>
+                    <p class="panel-sub">Local node only.</p>
                   </div>
                 }
               >
@@ -328,9 +317,7 @@ export function NodeDetailPage(props: { params: { id: string } }) {
                 fallback={
                   <div class="panel">
                     <div class="panel-title">Host System Logs</div>
-                    <p class="panel-sub">
-                      Direct journald inspection is currently active for the local node.
-                    </p>
+                    <p class="panel-sub">Local node only.</p>
                   </div>
                 }
               >

@@ -222,12 +222,7 @@ export function ZoneMatrixTab() {
     <div style="display: flex; flex-direction: column; gap: 18px">
       <section class="panel">
         <div class="panel-header">
-          <div>
-            <div class="panel-title">Zone-Based Firewall Matrix (nftables)</div>
-            <div class="panel-sub">
-              Click any From → To cell to isolate zones (e.g. DMZ → LAN: Established Only) or punch port-specific exceptions. Compiled into isolated table inet klyro_router.
-            </div>
-          </div>
+          <div class="panel-title">Zone-Based Firewall Matrix (nftables)</div>
           <div class="row" style="gap: 8px">
             <button
               type="button"
@@ -340,12 +335,7 @@ export function ZoneMatrixTab() {
 
       <section class="panel">
         <div class="panel-header">
-          <div>
-            <div class="panel-title">Zone Policy Rules</div>
-            <div class="panel-sub">
-              Port-specific rules are always evaluated before wildcard zone policies.
-            </div>
-          </div>
+          <div class="panel-title">Zone Policy Rules</div>
         </div>
         <Show
           when={() => policies().length > 0}
@@ -428,12 +418,7 @@ export function ZoneMatrixTab() {
 
       <section class="panel">
         <div class="panel-header">
-          <div>
-            <div class="panel-title">Security Zones &amp; Interface Memberships</div>
-            <div class="panel-sub">
-              VLAN bridges and WireGuard exit gateways automatically join their assigned zones.
-            </div>
-          </div>
+          <div class="panel-title">Security Zones &amp; Interface Memberships</div>
           <Show when={isAdmin}>
             {() => (
               <button type="button" class="btn btn-sm" onClick={openNewZone}>

@@ -334,9 +334,9 @@ export function SplitDnsTab() {
               <div>
                 <h2 class="panel-title">Add Custom DNS Record</h2>
                 <p class="panel-sub">
-                  {"Resolve any internal hostname from VMs and LXCs. Bare names automatically get "}
+                  {"Bare names append "}
                   <span class="mono">{`.${dnsmasq()?.domain ?? "klyro"}`}</span>
-                  {" appended."}
+                  {"."}
                 </p>
               </div>
               <button type="button" class="btn btn-ghost btn-sm" onClick={() => addOpen.set(false)}>
@@ -378,12 +378,7 @@ export function SplitDnsTab() {
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void handleSaveConfig(e)}>
             <div class="dialog-head">
-              <div>
-                <h2 class="panel-title">SDN DNS &amp; DHCP Settings</h2>
-                <p class="panel-sub">
-                  Configure internal search domain, upstream recursive resolvers, and `nxbr0` DHCP.
-                </p>
-              </div>
+              <h2 class="panel-title">SDN DNS &amp; DHCP Settings</h2>
               <button type="button" class="btn btn-ghost btn-sm" onClick={() => cfgOpen.set(false)}>
                 ✕
               </button>

@@ -40,12 +40,7 @@ export function WorkloadPublishedRoutes(props: {
       </div>
       <Show
         when={() => workloadRoutes().length > 0}
-        fallback={
-          <span class="panel-sub">
-            Not exposed externally yet. Publish a Caddy HTTPS subdomain (with optional Authelia
-            SSO) in one click.
-          </span>
-        }
+        fallback={<span class="panel-sub">No published routes.</span>}
       >
         {() => (
           <div class="table-shell">

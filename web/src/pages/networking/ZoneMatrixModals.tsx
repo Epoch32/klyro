@@ -25,12 +25,7 @@ export function ZonePolicyModal(props: {
       {() => (
         <form class="dialog-form" onSubmit={props.onSubmit}>
           <div class="dialog-head">
-            <div>
-              <h2 class="panel-title">Zone Policy Rule</h2>
-              <p class="panel-sub">
-                Set the base action between two zones or add a specific protocol/port exception.
-              </p>
-            </div>
+            <h2 class="panel-title">Zone Policy Rule</h2>
             <button
               type="button"
               class="btn btn-ghost btn-sm"
@@ -224,9 +219,6 @@ export function ZoneEditModal(props: {
                     : "Create Security Zone"
                 }
               </h2>
-              <p class="panel-sub">
-                Bind Linux interfaces (e.g. enp3s0, br-iot) to a logical firewall zone.
-              </p>
             </div>
             <button
               type="button"
@@ -349,12 +341,7 @@ export function NftPreviewModal(props: {
       {() => (
         <div class="dialog-form">
           <div class="dialog-head">
-            <div>
-              <h2 class="panel-title">Generated nftables Ruleset (klyro_router)</h2>
-              <p class="panel-sub">
-                Isolated forward filter (priority 5) and NAT postrouting (priority 105) compiled from your zones, VLANs, and PBR kill-switches.
-              </p>
-            </div>
+            <h2 class="panel-title">Generated nftables Ruleset (klyro_router)</h2>
             <button
               type="button"
               class="btn btn-ghost btn-sm"

@@ -124,13 +124,7 @@ export function OffloadPage() {
   return (
     <>
       <header class="page-top">
-        <div>
-          <h1 class="page-title">Cloud Offload</h1>
-          <p class="page-subtitle">
-            Transparent NVMe-cached S3 gateway on s3.offload.klyro:9000, client-side encryption, and
-            persistent monthly spend guardrails.
-          </p>
-        </div>
+        <h1 class="page-title">Cloud Offload</h1>
         <Show when={isAdmin}>
           {() => (
             <div class="row">
@@ -255,10 +249,7 @@ export function OffloadPage() {
               fallback={
                 <tr>
                   <td colSpan={9}>
-                    <div class="empty">
-                      No cloud offload routes configured — add a provider first, then create a
-                      cost-capped route.
-                    </div>
+                    <div class="empty">No offload routes configured.</div>
                   </td>
                 </tr>
               }
@@ -389,11 +380,7 @@ export function OffloadPage() {
               fallback={
                 <tr>
                   <td colSpan={5}>
-                    <div class="empty">
-                      {"No cloud providers registered — click "}
-                      <strong>Add Provider</strong>
-                      {" to connect Cloudflare R2, Backblaze B2, AWS S3, or MinIO."}
-                    </div>
+                    <div class="empty">No cloud providers registered.</div>
                   </td>
                 </tr>
               }

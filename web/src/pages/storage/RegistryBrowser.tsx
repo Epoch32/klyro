@@ -134,18 +134,7 @@ export function RegistryBrowser({
   return (
     <section class="panel" style="display: flex; flex-direction: column; gap: 14px">
       <div class="panel-header" style="flex-wrap: wrap; gap: 10px">
-        <div>
-          <div class="panel-title">Live Registry &amp; Template Catalog</div>
-          <div class="panel-sub">
-            {() =>
-              kind() === "lxc"
-                ? `Full live catalog from images.linuxcontainers.org (${arch()})`
-                : kind() === "oci"
-                  ? "Live Docker Hub search & tag picker, or paste any ghcr.io / lscr.io / quay.io ref"
-                  : "Official upstream VM cloud images & ISOs ready for Cloud Hypervisor and QEMU"
-            }
-          </div>
-        </div>
+        <div class="panel-title">Live Registry &amp; Template Catalog</div>
         <div class="row" style="gap: 8px; flex-wrap: wrap">
           <div class="pills">
             <button

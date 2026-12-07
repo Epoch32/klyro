@@ -81,12 +81,7 @@ export function NetworkingPage() {
   return (
     <>
       <header class="page-top">
-        <div>
-          <h1 class="page-title">Networking</h1>
-          <p class="page-subtitle">
-            SDN subnets, 802.1Q VLANs, zone-based firewall matrix, VPN policy routing, and split-DNS.
-          </p>
-        </div>
+        <h1 class="page-title">Networking</h1>
         <Show when={isAdmin}>
           {() => (
             <button
@@ -237,12 +232,7 @@ export function NetworkingPage() {
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void handleCreateNetwork(e)}>
             <div class="dialog-head">
-              <div>
-                <h2 class="panel-title">Create SDN Network</h2>
-                <p class="panel-sub">
-                  Register a new isolated IPv4 subnet pool available to VMs, LXC, and OCI workloads.
-                </p>
-              </div>
+              <h2 class="panel-title">Create SDN Network</h2>
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"

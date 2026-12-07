@@ -136,15 +136,11 @@ export function AddProviderModal({
           <div class="dialog-head">
             <div>
               <h2 class="panel-title">
-                {() => (editing() ? `Edit Provider · ${editing()!.id}` : "Add Cloud Provider")}
+                {() => (editing() ? `Edit Provider (${editing()!.id})` : "Add Cloud Provider")}
               </h2>
-              <p class="panel-sub">
-                {() =>
-                  editing()
-                    ? "Update endpoint, region, or path-style mode. Leave keys blank to keep existing Vault credentials."
-                    : "Credentials are encrypted with AES-256-GCM inside Klyro Vault and never exposed to workloads."
-                }
-              </p>
+              <Show when={() => Boolean(editing())}>
+                {() => <p class="panel-sub">Leave keys blank to keep existing credentials.</p>}
+              </Show>
             </div>
             <button
               type="button"
@@ -334,13 +330,7 @@ export function AddOffloadRouteModal({
       {() => (
         <form class="dialog-form" onSubmit={(e: Event) => void handleSubmit(e)}>
           <div class="dialog-head">
-            <div>
-              <h2 class="panel-title">New Offload Route</h2>
-              <p class="panel-sub">
-                Bind an encrypted S3 gateway bucket on s3.offload.klyro:9000 with hard monthly cost
-                &amp; egress caps.
-              </p>
-            </div>
+            <h2 class="panel-title">New Offload Route</h2>
             <button type="button" class="btn btn-ghost btn-sm" onClick={() => open.set(false)}>
               ✕
             </button>

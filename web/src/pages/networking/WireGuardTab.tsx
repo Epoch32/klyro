@@ -227,10 +227,7 @@ export function WireGuardTab() {
                   <span>{() => (snap()?.interface_up ? "Active" : "Stopped")}</span>
                 </span>
               </div>
-              <div class="panel-sub">
-                Private encrypted access to 10.88.0.0/24 workloads and .klyro Split-DNS — zero third-party
-                accounts. Remember to forward UDP port on your router if behind NAT.
-              </div>
+              <div class="panel-sub">Forward UDP port on your router if behind NAT.</div>
             </div>
             <div class="row" style="gap: 6px">
               <button type="button" class="btn btn-sm" disabled={loading} onClick={() => void refresh()}>
@@ -347,10 +344,7 @@ export function WireGuardTab() {
               fallback={
                 <tr>
                   <td colSpan={7}>
-                    <div class="empty">
-                      No VPN devices yet — click Add Device to generate a scannable QR code for your
-                      phone or laptop.
-                    </div>
+                    <div class="empty">No VPN devices yet.</div>
                   </td>
                 </tr>
               }
@@ -450,12 +444,7 @@ export function WireGuardTab() {
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void handleCreatePeer(e)}>
             <div class="dialog-head">
-              <div>
-                <h2 class="panel-title">Add WireGuard Device</h2>
-                <p class="panel-sub">
-                  Generates a dedicated Curve25519 keypair, pre-shared key, and scannable QR code.
-                </p>
-              </div>
+              <h2 class="panel-title">Add WireGuard Device</h2>
               <button type="button" class="btn btn-ghost btn-sm" onClick={() => addOpen.set(false)}>
                 ✕
               </button>

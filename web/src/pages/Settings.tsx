@@ -18,13 +18,7 @@ export function SettingsPage() {
   return (
     <>
       <header class="page-top">
-        <div>
-          <h1 class="page-title">Settings</h1>
-          <p class="page-subtitle">
-            Appliance stack, identity and SSO, API access tokens, encrypted Vault secrets, and
-            declarative manifests.
-          </p>
-        </div>
+        <h1 class="page-title">Settings</h1>
       </header>
 
       <Tabs

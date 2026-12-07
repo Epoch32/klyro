@@ -126,12 +126,7 @@ export function GameFilesTab(props: {
       <section class="panel">
         <Show
           when={() => selectedPath() !== null}
-          fallback={
-            <div class="empty">
-              Select a configuration file on the left — .ini, .cfg, .xml, and .json files open as a
-              searchable visual form with a Raw toggle.
-            </div>
-          }
+          fallback={<div class="empty">Select a config file on the left.</div>}
         >
           {() => (
             <>

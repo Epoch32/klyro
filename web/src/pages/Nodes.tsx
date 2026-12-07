@@ -113,12 +113,7 @@ export function NodesPage() {
   return (
     <>
       <header class="page-top">
-        <div>
-          <h1 class="page-title">Machines</h1>
-          <p class="page-subtitle">
-            Physical hosts and embedded Raft quorum membership.
-          </p>
-        </div>
+        <h1 class="page-title">Machines</h1>
         <Show when={isAdmin}>
           {() => (
             <button
@@ -339,12 +334,7 @@ export function NodesPage() {
         {() => (
           <div class="dialog-form">
             <div class="dialog-head">
-              <div>
-                <h2 class="panel-title">Add Machine to Cluster</h2>
-                <p class="panel-sub">
-                  Run a single join command on the new Debian/Klyro host or register a peer manually.
-                </p>
-              </div>
+              <h2 class="panel-title">Add Machine to Cluster</h2>
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"
@@ -397,10 +387,7 @@ export function NodesPage() {
                       {() => joinToken()?.command ?? "Generating join command…"}
                     </pre>
                   </div>
-                  <p class="panel-sub">
-                    This generates a scoped cluster token and assigns the next available Raft Node ID.
-                    Nodes 1–5 are promoted to Raft voters; nodes 6+ join as low-overhead learners.
-                  </p>
+                  <p class="panel-sub">Nodes 1–5 join as Raft voters; nodes 6+ join as learners.</p>
                   <div class="dialog-foot">
                     <button
                       type="button"

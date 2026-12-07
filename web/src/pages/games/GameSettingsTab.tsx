@@ -246,12 +246,7 @@ export function GameSettingsTab(props: {
       <section class="panel">
         <form class="dialog-form" onSubmit={(e: Event) => void handleSave(e)}>
           <div class="panel-header">
-            <div>
-              <div class="panel-title">Server Configuration &amp; Resources</div>
-              <div class="panel-sub">
-                Written to server.env and the systemd unit. Restart to apply changes.
-              </div>
-            </div>
+            <div class="panel-title">Server Configuration &amp; Resources</div>
             <Show when={canOperate}>
               {() => (
                 <button type="submit" class="btn btn-primary btn-sm" disabled={saving}>
@@ -389,13 +384,7 @@ export function GameSettingsTab(props: {
             {() => (
               <div style="display: flex; flex-direction: column; gap: 10px; padding-top: 10px; border-top: 1px solid var(--border)">
                 <div class="row" style="justify-content: space-between; flex-wrap: wrap; gap: 8px">
-                  <div>
-                    <div class="field-label">Auto-Discovered Image Options</div>
-                    <div class="panel-sub">
-                      Read directly from the pulled OCI image config. Click any option to override
-                      its default value.
-                    </div>
-                  </div>
+                  <div class="field-label">Auto-Discovered Image Options</div>
                   <div class="row" style="position: relative">
                     <Search
                       size={12}

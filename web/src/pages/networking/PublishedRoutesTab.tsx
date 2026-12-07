@@ -352,11 +352,7 @@ export function PublishedRoutesTab() {
               fallback={
                 <tr>
                   <td colSpan={6}>
-                    <div class="empty">
-                      {"No published HTTPS routes yet — click "}
-                      <strong>Publish Service</strong>
-                      {" to expose any VM, LXC, or LAN service behind Caddy + optional Authelia SSO."}
-                    </div>
+                    <div class="empty">No published HTTPS routes.</div>
                   </td>
                 </tr>
               }
@@ -478,10 +474,7 @@ export function PublishedRoutesTab() {
             <div class="dialog-head">
               <div>
                 <h2 class="panel-title">Default Workload Base Domain</h2>
-                <p class="panel-sub">
-                  Used to pre-fill subdomains when publishing services. Leave blank to inherit the
-                  Klyro panel&apos;s root domain.
-                </p>
+                <p class="panel-sub">Leave blank to inherit the panel&apos;s root domain.</p>
               </div>
               <button
                 type="button"

@@ -119,14 +119,7 @@ export function WorkloadCloneActions(props: {
         {() => (
           <form class="dialog-form" onSubmit={(e) => void submitClone(e)}>
             <div class="dialog-head">
-              <div>
-                <h2 class="panel-title">Instant CoW Clone</h2>
-                <p class="panel-sub" style="margin-top: 4px">
-                  {"Creates a copy-on-write clone of "}
-                  <span class="mono">{props.workloadId}</span>
-                  {" with a fresh SDN IP lease, MAC address, and Cloud-Init hostname."}
-                </p>
-              </div>
+              <h2 class="panel-title">Instant CoW Clone</h2>
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"
@@ -204,16 +197,7 @@ export function WorkloadCloneActions(props: {
         {() => (
           <form class="dialog-form" onSubmit={(e) => void submitTemplate(e)}>
             <div class="dialog-head">
-              <div>
-                <h2 class="panel-title">Save Golden VM Template</h2>
-                <p class="panel-sub" style="margin-top: 4px">
-                  {"Exports the root disk of "}
-                  <span class="mono">{props.workloadId}</span>
-                  {" via CoW into local images so you can launch new VMs from it in "}
-                  <strong>Create Workload</strong>
-                  {"."}
-                </p>
-              </div>
+              <h2 class="panel-title">Save Golden VM Template</h2>
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"

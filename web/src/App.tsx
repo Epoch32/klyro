@@ -468,9 +468,6 @@ export function App() {
                       </div>
                       <div>
                         <h1 class="page-title">Sign in to Klyro</h1>
-                        <p class="page-subtitle">
-                          Authenticate via OIDC + PKCE using your bundled Authelia identity provider.
-                        </p>
                       </div>
                       <a class="btn btn-primary" href="/auth/login?return_to=/">
                         Continue with Authelia →

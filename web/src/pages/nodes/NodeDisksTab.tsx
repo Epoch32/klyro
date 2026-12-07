@@ -103,12 +103,7 @@ export function NodeDisksTab() {
         <div class="panel-header">
           <div class="row" style="gap: 8px">
             <HardDrive size={15} color="#b4a7e8" />
-            <div>
-              <div class="panel-title">Physical Disks, NVMe Telemetry &amp; SMART Health</div>
-              <div class="panel-sub">
-                Live PCIe link status, wear level, temperature, TBW, and partition mounts.
-              </div>
-            </div>
+            <div class="panel-title">Physical Disks, NVMe Telemetry &amp; SMART Health</div>
           </div>
           <div class="row" style="gap: 6px">
             <Show

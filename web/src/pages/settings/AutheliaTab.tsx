@@ -149,13 +149,7 @@ export function AutheliaTab() {
             <div class="panel-header" style="flex-wrap: wrap; gap: 10px">
               <div class="row" style="gap: 8px">
                 <ShieldCheck size={16} color="#b4a7e8" />
-                <div>
-                  <div class="panel-title">Authelia SSO &amp; LLDAP Directory</div>
-                  <div class="panel-sub">
-                    Centralized OpenID Connect provider, 2FA/Passkey portal, and transactional LDAP
-                    user directory.
-                  </div>
-                </div>
+                <div class="panel-title">Authelia SSO &amp; LLDAP Directory</div>
               </div>
               <div class="row" style="gap: 6px">
                 <Show when={() => Boolean(snap()?.portal_url)}>
@@ -269,10 +263,6 @@ export function AutheliaTab() {
                           : "Connect Authelia to LLDAP Directory"
                       }
                     </div>
-                    <div class="panel-sub">
-                      Manage SSO users, RBAC groups, and password resets transactionally via LLDAP’s
-                      GraphQL API instead of editing YAML files.
-                    </div>
                   </div>
                 </div>
                 {!snap()!.lldap_installed ? (
@@ -306,13 +296,7 @@ export function AutheliaTab() {
             {() => (
               <section class="panel" style="border-color: var(--accent)">
                 <div class="panel-header">
-                  <div>
-                    <div class="panel-title">Latest Authelia Verification Notice (No-SMTP Mode)</div>
-                    <div class="panel-sub">
-                      Captured from /var/lib/authelia/notification.txt for instant TOTP / Passkey
-                      enrollment.
-                    </div>
-                  </div>
+                  <div class="panel-title">Latest Authelia Verification Notice (No-SMTP Mode)</div>
                   <button
                     type="button"
                     class="btn btn-sm"
@@ -335,8 +319,8 @@ export function AutheliaTab() {
                 <div class="table-bar">
                   <div>
                     <div class="panel-title">Directory Users &amp; Groups (LLDAP)</div>
-                    <div class="panel-sub">
-                      Groups klyro-admins, klyro-operators, and klyro-viewers map directly to Klyro RBAC.
+                    <div class="panel-sub mono">
+                      RBAC groups: klyro-admins, klyro-operators, klyro-viewers
                     </div>
                   </div>
                   <button
@@ -495,13 +479,7 @@ export function AutheliaTab() {
             <div class="table-bar">
               <div class="row" style="gap: 8px">
                 <KeyRound size={15} color="#b4a7e8" />
-                <div>
-                  <div class="panel-title">OIDC SSO Applications</div>
-                  <div class="panel-sub">
-                    Register self-hosted apps (Grafana, Immich, Portainer, Nextcloud, Gitea) to sign
-                    in with Authelia.
-                  </div>
-                </div>
+                <div class="panel-title">OIDC SSO Applications</div>
               </div>
               <button
                 type="button"

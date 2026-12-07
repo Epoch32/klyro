@@ -361,12 +361,7 @@ export function GameDetailPage() {
                   content: () => (
                     <section class="panel">
                       <div class="panel-header">
-                        <div>
-                          <div class="panel-title">Server &amp; SteamCMD Output</div>
-                          <div class="panel-sub">
-                            Refreshes automatically every 3 seconds from server.log.
-                          </div>
-                        </div>
+                        <div class="panel-title">Server &amp; SteamCMD Output</div>
                         <button
                           type="button"
                           class="btn btn-sm"

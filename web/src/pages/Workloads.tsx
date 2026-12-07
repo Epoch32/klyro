@@ -152,12 +152,7 @@ export function WorkloadsPage() {
   return (
     <>
       <header class="page-top">
-        <div>
-          <h1 class="page-title">Workloads</h1>
-          <p class="page-subtitle">
-            Cloud Hypervisor &amp; QEMU VMs, unprivileged LXC 5 containers, and OCI apps.
-          </p>
-        </div>
+        <h1 class="page-title">Workloads</h1>
         <Show when={canOperate}>
           {() => (
             <div class="row">
@@ -298,13 +293,7 @@ export function WorkloadsPage() {
               fallback={
                 <tr>
                   <td colSpan={9}>
-                    <div class="empty">
-                      {"No workloads yet — click "}
-                      <strong>Create Workload</strong>
-                      {" or "}
-                      <strong>Import Compose</strong>
-                      {" to launch your first VM, LXC, or container."}
-                    </div>
+                    <div class="empty">No workloads yet.</div>
                   </td>
                 </tr>
               }
@@ -435,12 +424,7 @@ export function WorkloadsPage() {
         {() => (
           <div class="dialog-form">
             <div class="dialog-head">
-              <div>
-                <h2 class="panel-title">Import Docker Compose</h2>
-                <p class="panel-sub">
-                  Convert a docker-compose.yml stack into native Klyro OCI workloads.
-                </p>
-              </div>
+              <h2 class="panel-title">Import Docker Compose</h2>
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"

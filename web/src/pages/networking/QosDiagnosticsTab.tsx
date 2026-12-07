@@ -209,12 +209,7 @@ export function QosDiagnosticsTab() {
       {/* CAKE QoS Shapers */}
       <section class="panel">
         <div class="panel-header">
-          <div>
-            <div class="panel-title">CAKE QoS &amp; Anti-Bufferbloat Shaping</div>
-            <div class="panel-sub">
-              Shape WAN uplinks or cap noisy VLANs with Linux `tc cake` so downloads and backups never lag SSH, VoIP, or game servers.
-            </div>
-          </div>
+          <div class="panel-title">CAKE QoS &amp; Anti-Bufferbloat Shaping</div>
           <Show when={isAdmin}>
             {() => (
               <button type="button" class="btn btn-primary btn-sm" onClick={openQosModal}>
@@ -317,12 +312,7 @@ export function QosDiagnosticsTab() {
       {/* One-Click .pcap Packet Capture */}
       <section class="panel">
         <div class="panel-header">
-          <div>
-            <div class="panel-title">One-Click Packet Capture (.pcap for Wireshark)</div>
-            <div class="panel-sub">
-              Capture live traffic on any NIC, VLAN bridge, SDN bridge, or WireGuard tunnel and download a Wireshark-ready `.pcap` directly from your browser.
-            </div>
-          </div>
+          <div class="panel-title">Packet Capture (.pcap)</div>
           <span
             class={() =>
               ctSnap()?.tcpdump_installed ? "badge badge-ok" : "badge badge-warn"
@@ -446,9 +436,6 @@ export function QosDiagnosticsTab() {
               <span class="badge mono" style="margin-left: 8px">
                 {() => `${ctSnap()?.total_flows ?? 0} active`}
               </span>
-            </div>
-            <div class="panel-sub">
-              Real-time NAT &amp; routed flows sorted by byte volume. Search by IP, port, protocol, or state.
             </div>
           </div>
           <div class="row" style="gap: 8px; flex-wrap: wrap">

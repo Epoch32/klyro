@@ -57,8 +57,8 @@ export function ExtraNetworksPicker(props: {
           <span class="panel-sub">
             {() =>
               props.extraNetworks().length > 0
-                ? "All configured SDN / VLAN networks are already attached."
-                : "Create additional SDNs or VLAN bridges in Networking to attach multiple NICs."
+                ? "All SDNs attached."
+                : "No additional SDNs configured."
             }
           </span>
         }
@@ -82,10 +82,7 @@ export function ExtraNetworksPicker(props: {
           </div>
         )}
       </Show>
-      <span class="panel-sub">
-        Saving configuration hot-plugs or unplugs extra SDN NICs live on running VMs and LXCs
-        without restarting.
-      </span>
+      <span class="panel-sub">Hot-plugs live on running VMs &amp; LXCs.</span>
     </div>
   );
 }

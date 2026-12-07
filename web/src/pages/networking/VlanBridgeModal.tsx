@@ -37,9 +37,6 @@ export function VlanBridgeModal(props: {
                     : "Add VLAN or Isolated Bridge"
                 }
               </h2>
-              <p class="panel-sub">
-                Provisions a Linux bridge with its gateway IP, optional 802.1Q VLAN tag, security zone binding, DHCP server, and automatic workload SDN pool.
-              </p>
             </div>
             <button
               type="button"

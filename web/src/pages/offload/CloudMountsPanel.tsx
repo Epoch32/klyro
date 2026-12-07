@@ -180,10 +180,6 @@ export function CloudMountsPanel() {
               <HardDrive size={15} />
               <span class="panel-title">Tiered Cloud Filesystem Mounts</span>
             </div>
-            <div class="panel-sub">
-              Mounts any S3 offload route locally through Klyro (NVMe VFS cache + Vault AES-256-GCM +
-              budget guardrails). Attach to workloads as offload.&lt;route&gt;.
-            </div>
           </div>
           <div class="row" style="gap: 6px">
             <button
@@ -301,13 +297,7 @@ export function CloudMountsPanel() {
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void handleCreate(e)}>
             <div class="dialog-head">
-              <div>
-                <h2 class="panel-title">New Tiered Cloud Mount</h2>
-                <p class="panel-sub">
-                  Exposes an encrypted S3 offload route as a local POSIX directory with NVMe write-back
-                  VFS caching.
-                </p>
-              </div>
+              <h2 class="panel-title">New Tiered Cloud Mount</h2>
               <button type="button" class="btn btn-ghost btn-sm" onClick={() => addOpen.set(false)}>
                 ✕
               </button>
@@ -348,9 +338,7 @@ export function CloudMountsPanel() {
                 value={mountPath}
                 onInput={(e: Event) => mountPath.set((e.target as HTMLInputElement).value)}
               />
-              <span class="panel-sub">
-                Keep default /run/klyro/fuse/&lt;route&gt; so workloads attach it via offload.&lt;route&gt;.
-              </span>
+              <span class="panel-sub mono">Default: /run/klyro/fuse/&lt;route&gt;</span>
             </div>
 
             <div class="row" style="gap: 18px; flex-wrap: wrap">

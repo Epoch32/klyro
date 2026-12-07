@@ -248,12 +248,7 @@ export function FirewallTab() {
 
       <section class="table-shell">
         <div class="table-bar">
-          <div>
-            <div class="panel-title">Port Forwards (WAN to SDN)</div>
-            <div class="panel-sub">
-              Forward raw TCP/UDP ports (SSH, game servers, WireGuard, databases) to any workload IP.
-            </div>
-          </div>
+          <div class="panel-title">Port Forwards (WAN to SDN)</div>
           <Show when={isAdmin}>
             {() => (
               <button
@@ -338,10 +333,7 @@ export function FirewallTab() {
 
       <section class="table-shell">
         <div class="table-bar">
-          <div>
-            <div class="panel-title">Host Filter Rules</div>
-            <div class="panel-sub">Explicit allow, drop, or reject rules evaluated on host traffic.</div>
-          </div>
+          <div class="panel-title">Host Filter Rules</div>
           <Show when={isAdmin}>
             {() => (
               <button type="button" class="btn btn-sm" onClick={() => ruleOpen.set(true)}>

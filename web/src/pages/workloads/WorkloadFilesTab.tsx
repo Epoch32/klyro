@@ -245,13 +245,7 @@ export function WorkloadFilesTab(props: { workloadId: string }) {
   return (
     <section class="panel" style="display: flex; flex-direction: column; gap: 14px">
       <div class="panel-header" style="flex-wrap: wrap; gap: 10px">
-        <div>
-          <div class="panel-title">Workload File Browser &amp; Live Editor</div>
-          <div class="panel-sub">
-            Browse, edit configs (up to 1 MiB), upload (up to 50 MiB), and download files from LXC
-            rootfs, attached mounts, and host logs.
-          </div>
-        </div>
+        <div class="panel-title">Workload Files</div>
         <div class="row" style="gap: 6px; flex-wrap: wrap">
           <button
             type="button"
@@ -336,9 +330,7 @@ export function WorkloadFilesTab(props: { workloadId: string }) {
             style="justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm)"
           >
             <div class="panel-sub" style="flex: 1; min-width: 240px">
-              {"This workload uses a block disk image rather than a host rootfs directory. Create a dedicated shared folder or attach a mount in "}
-              <strong>Resources &amp; Mounts</strong>
-              {" to browse and edit files directly from here."}
+              Block-disk VM — attach a shared folder to browse files here.
             </div>
             <Show when={canOperate}>
               {() => (

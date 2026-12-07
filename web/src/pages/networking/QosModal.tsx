@@ -21,12 +21,7 @@ export function QosShaperModal(props: {
       {() => (
         <form class="dialog-form" onSubmit={props.onSubmit}>
           <div class="dialog-head">
-            <div>
-              <h2 class="panel-title">Add CAKE QoS Shaper</h2>
-              <p class="panel-sub">
-                Attaches Linux `tc cake` anti-bufferbloat shaping to a WAN NIC, VLAN bridge, or VPN interface.
-              </p>
-            </div>
+            <h2 class="panel-title">Add CAKE QoS Shaper</h2>
             <button
               type="button"
               class="btn btn-ghost btn-sm"

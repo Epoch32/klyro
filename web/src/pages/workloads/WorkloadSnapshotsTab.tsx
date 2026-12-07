@@ -91,15 +91,9 @@ export function WorkloadSnapshotsTab({
   return (
     <section class="table-shell">
       <div class="table-bar">
-        <div>
-          <div class="row" style="gap: 8px">
-            <Layers size={15} />
-            <span class="panel-title">Local Instant Snapshots</span>
-          </div>
-          <div class="panel-sub">
-            Fast CoW/reflink checkpoints of manifest and disk/rootfs for instant rollback before OS or
-            app upgrades.
-          </div>
+        <div class="row" style="gap: 8px">
+          <Layers size={15} />
+          <span class="panel-title">Local Instant Snapshots</span>
         </div>
         <div class="row" style="gap: 6px">
           <button type="button" class="btn btn-sm" disabled={loading} onClick={() => void refresh()}>
@@ -146,7 +140,7 @@ export function WorkloadSnapshotsTab({
                     {() =>
                       loading()
                         ? "Loading snapshots…"
-                        : "No local snapshots yet — click Take Snapshot before making risky changes."
+                        : "No local snapshots yet."
                     }
                   </div>
                 </td>
@@ -202,13 +196,7 @@ export function WorkloadSnapshotsTab({
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void handleCreate(e)}>
             <div class="dialog-head">
-              <div>
-                <h2 class="panel-title">Take Local Snapshot</h2>
-                <p class="panel-sub">
-                  Captures workload manifest and VM disk / LXC rootfs locally using CoW reflink where
-                  supported.
-                </p>
-              </div>
+              <h2 class="panel-title">Take Local Snapshot</h2>
               <button type="button" class="btn btn-ghost btn-sm" onClick={() => addOpen.set(false)}>
                 ✕
               </button>

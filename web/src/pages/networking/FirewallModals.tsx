@@ -49,10 +49,7 @@ export function AddFirewallRuleModal({
       {() => (
         <form class="dialog-form" onSubmit={(e: Event) => void handleSubmit(e)}>
           <div class="dialog-head">
-            <div>
-              <h2 class="panel-title">Add Firewall Rule</h2>
-              <p class="panel-sub">Adds an nftables rule to table inet klyro_fw.</p>
-            </div>
+            <h2 class="panel-title">Add Firewall Rule</h2>
             <button type="button" class="btn btn-ghost btn-sm" onClick={() => open.set(false)}>
               ✕
             </button>
@@ -209,10 +206,7 @@ export function AddPortForwardModal({
       {() => (
         <form class="dialog-form" onSubmit={(e: Event) => void handleSubmit(e)}>
           <div class="dialog-head">
-            <div>
-              <h2 class="panel-title">Add Port Forward</h2>
-              <p class="panel-sub">Forward a host TCP/UDP port directly to an SDN workload.</p>
-            </div>
+            <h2 class="panel-title">Add Port Forward</h2>
             <button type="button" class="btn btn-ghost btn-sm" onClick={() => open.set(false)}>
               ✕
             </button>

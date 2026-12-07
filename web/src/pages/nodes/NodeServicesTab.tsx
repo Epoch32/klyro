@@ -327,10 +327,7 @@ export function NodeServicesTab() {
         {() => (
           <div class="dialog-form">
             <div class="dialog-head">
-              <div>
-                <h2 class="panel-title mono">{() => logUnit() ?? "Service Logs"}</h2>
-                <p class="panel-sub">Recent journald entries (last 200 lines)</p>
-              </div>
+              <h2 class="panel-title mono">{() => logUnit() ?? "Service Logs"}</h2>
               <div class="row" style="gap: 6px">
                 <button
                   type="button"

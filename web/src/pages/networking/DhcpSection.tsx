@@ -166,12 +166,7 @@ export function DhcpSection() {
       <div class="grid-2" style="align-items: start">
       <section class="panel">
         <div class="panel-header">
-          <div>
-            <div class="panel-title">Static DHCP Reservations</div>
-            <div class="panel-sub">
-              Pin MAC addresses to deterministic IPs &amp; internal `.klyro` DNS names across all VLANs.
-            </div>
-          </div>
+          <div class="panel-title">Static DHCP Reservations</div>
           <Show when={isAdmin}>
             {() => (
               <button
@@ -241,10 +236,7 @@ export function DhcpSection() {
 
       <section class="panel">
         <div class="panel-header">
-          <div>
-            <div class="panel-title">Active DHCP Leases</div>
-            <div class="panel-sub">Live clients leased by Klyro dnsmasq across SDN &amp; VLAN bridges.</div>
-          </div>
+          <div class="panel-title">Active DHCP Leases</div>
           <button
             type="button"
             class="btn btn-sm"
@@ -314,12 +306,7 @@ export function DhcpSection() {
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void handleSave(e)}>
             <div class="dialog-head">
-              <div>
-                <h2 class="panel-title">Add Static DHCP Reservation</h2>
-                <p class="panel-sub">
-                  Assigns a fixed IPv4 lease and automatically registers its hostname in internal DNS.
-                </p>
-              </div>
+              <h2 class="panel-title">Add Static DHCP Reservation</h2>
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"
