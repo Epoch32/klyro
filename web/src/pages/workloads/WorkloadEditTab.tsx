@@ -9,6 +9,7 @@ import {
 } from "../../api";
 import { workloadExtrasApi } from "../../apiWorkloadExtras";
 import { canOperate, fmtMem, networks, offloads, refreshCore, storage } from "../../store";
+import { bindSelectValue } from "../../utils/selectSync";
 import { ExtraNetworksPicker } from "./ExtraNetworksPicker";
 
 function formatMemoryInput(bytes: number): string {
@@ -48,7 +49,7 @@ export function WorkloadEditTab({
   const newMountMode = signal<"rw" | "ro">("rw");
   const busy = signal(false);
   const quickShareBusy = signal(false);
-  const hydrated = signal(false);
+  let lastHydrated: WorkloadInspect | null = null;
 
   const s3Routes = computed<OffloadRouteInfo[]>(() =>
     offloads().routes.filter((r) => r.engine === "s3")
@@ -80,7 +81,8 @@ export function WorkloadEditTab({
 
   effect(() => {
     const det = inspected();
-    if (!det || hydrated()) return;
+    if (!det || det === lastHydrated) return;
+    lastHydrated = det;
     vcpus.set(String(det.workload.vcpus || 2));
     memory.set(formatMemoryInput(det.workload.memory_bytes || 2 * 1024 ** 3));
     vmm.set(det.workload.kind.includes("qemu") ? "qemu" : "cloud_hypervisor");
@@ -93,10 +95,14 @@ export function WorkloadEditTab({
     mounts.set(det.mounts ? det.mounts.map((m) => ({ ...m })) : []);
     const envLines = Object.entries(det.env ?? {}).map(([k, v]) => `${k}=${v}`);
     envText.set(envLines.join("\n"));
-    if (!newMountRoute() && s3Routes()[0]) {
-      newMountRoute.set(s3Routes()[0].id);
+  });
+
+  effect(() => {
+    const routes = s3Routes();
+    const cur = newMountRoute();
+    if (routes.length > 0 && (!cur || !routes.some((r) => r.id === cur))) {
+      newMountRoute.set(routes[0].id);
     }
-    hydrated.set(true);
   });
 
   function addMountRow() {
@@ -137,7 +143,6 @@ export function WorkloadEditTab({
       const res = await workloadExtrasApi.quickShareMount(workloadId, {
         restart_now: restartNow
       });
-      hydrated.set(false);
       await onSaved();
       await refreshCore();
       toast.success(res.message);
@@ -181,7 +186,6 @@ export function WorkloadEditTab({
         restart_now: restartNow
       });
       diskGrowGib.set("");
-      hydrated.set(false);
       await onSaved();
       await refreshCore();
       toast.success(res.message);
@@ -238,13 +242,14 @@ export function WorkloadEditTab({
                   <label class="field-label">Hypervisor VMM</label>
                   <select
                     class="input"
+                    ref={bindSelectValue(vmm)}
                     value={vmm}
                     onChange={(e: Event) => vmm.set((e.target as HTMLSelectElement).value)}
                   >
-                    <option value="cloud_hypervisor" selected={vmm() === "cloud_hypervisor"}>
+                    <option value="cloud_hypervisor">
                       Cloud Hypervisor (headless + fast)
                     </option>
-                    <option value="qemu" selected={vmm() === "qemu"}>
+                    <option value="qemu">
                       QEMU / KVM (VirtIO-VGA Display + ISO)
                     </option>
                   </select>
@@ -253,18 +258,15 @@ export function WorkloadEditTab({
                   <label class="field-label">Base Image / ISO</label>
                   <select
                     class="input mono"
+                    ref={bindSelectValue(image, vmImageChoices)}
                     value={image}
                     onChange={(e: Event) => image.set((e.target as HTMLSelectElement).value)}
                   >
                     <For<string>
                       each={vmImageChoices}
-                      by={(img) => `${img}:${image() === img}`}
+                      by={(img) => img}
                     >
-                      {(img) => (
-                        <option value={img} selected={img === image()}>
-                          {img}
-                        </option>
-                      )}
+                      {(img) => <option value={img}>{img}</option>}
                     </For>
                   </select>
                 </div>
@@ -275,6 +277,7 @@ export function WorkloadEditTab({
             <label class="field-label">Primary SDN / VLAN Network</label>
             <select
               class="input mono"
+              ref={bindSelectValue(network, networkChoices)}
               value={network}
               onChange={(e: Event) => {
                 const nextNet = (e.target as HTMLSelectElement).value;
@@ -284,13 +287,9 @@ export function WorkloadEditTab({
             >
               <For<string>
                 each={networkChoices}
-                by={(n) => `${n}:${network() === n}`}
+                by={(n) => n}
               >
-                {(n) => (
-                  <option value={n} selected={n === network()}>
-                    {n}
-                  </option>
-                )}
+                {(n) => <option value={n}>{n}</option>}
               </For>
             </select>
           </div>
@@ -435,6 +434,7 @@ export function WorkloadEditTab({
                     <label class="field-label">S3 Offload Route</label>
                     <select
                       class="input mono"
+                      ref={bindSelectValue(newMountRoute, s3Routes)}
                       value={newMountRoute}
                       onChange={(e: Event) => newMountRoute.set((e.target as HTMLSelectElement).value)}
                     >

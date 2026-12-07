@@ -22,6 +22,7 @@ export function NodeSnapshotsTab() {
     try {
       const res = await api.setUpdateChannel(channel(), mirrorUrl().trim());
       toast.success(`Update channel set to '${res.channel}' (${res.repo_url})`);
+      await runCheckUpdates();
     } catch (err: any) {
       toast.error(err?.message || "Failed to switch update channel");
     } finally {
@@ -130,7 +131,9 @@ export function NodeSnapshotsTab() {
                 <tbody>
                   <For<PendingPackage>
                     each={() => updateInfo()?.pending ?? []}
-                    by={(p) => p.name}
+                    by={(p) =>
+                      `${p.name}:${p.current_version}:${p.candidate_version}:${p.is_klyro_package}:${p.requires_reboot}`
+                    }
                   >
                     {(p) => (
                       <tr>

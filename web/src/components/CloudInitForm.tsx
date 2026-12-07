@@ -1,4 +1,4 @@
-import { Show, signal, type WritableSignal } from "@epoch32/visage";
+import { effect, Show, signal, type WritableSignal } from "@epoch32/visage";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { CloudInitConfig } from "../api";
 
@@ -46,7 +46,21 @@ export function buildCloudInitPayload(d: CloudInitDraft): CloudInitConfig {
 }
 
 export function hydrateCloudInitDraft(d: CloudInitDraft, cfg: CloudInitConfig | null | undefined) {
-  if (!cfg) return;
+  if (!cfg) {
+    d.enabled.set(false);
+    d.hostname.set("");
+    d.username.set("klyro");
+    d.password.set("");
+    d.sshPwauth.set(true);
+    d.sshKeysText.set("");
+    d.timezone.set("UTC");
+    d.useDhcp.set(false);
+    d.nameserversText.set("");
+    d.packagesText.set("");
+    d.runcmdText.set("");
+    d.customUserData.set("");
+    return;
+  }
   d.enabled.set(
     Boolean(cfg.enabled || cfg.username || cfg.password || cfg.ssh_authorized_keys?.length)
   );
@@ -65,16 +79,22 @@ export function hydrateCloudInitDraft(d: CloudInitDraft, cfg: CloudInitConfig | 
 
 export function CloudInitFields(props: { draft: CloudInitDraft; alwaysExpanded?: boolean }) {
   const d = props.draft;
-  const showAdvanced = signal(
-    Boolean(
+  const userToggledAdvanced = signal(false);
+  const showAdvanced = signal(Boolean(props.alwaysExpanded));
+
+  effect(() => {
+    const hasAdv = Boolean(
       props.alwaysExpanded ||
         d.packagesText().trim() ||
         d.runcmdText().trim() ||
         d.customUserData().trim() ||
         d.nameserversText().trim() ||
         d.useDhcp()
-    )
-  );
+    );
+    if (hasAdv && !userToggledAdvanced()) {
+      showAdvanced.set(true);
+    }
+  });
 
   return (
     <div style="display: flex; flex-direction: column; gap: 14px">
@@ -149,7 +169,10 @@ export function CloudInitFields(props: { draft: CloudInitDraft; alwaysExpanded?:
                 type="button"
                 class="btn btn-ghost btn-sm"
                 style="padding-left: 4px"
-                onClick={() => showAdvanced.update((v) => !v)}
+                onClick={() => {
+                  userToggledAdvanced.set(true);
+                  showAdvanced.update((v) => !v);
+                }}
               >
                 {() => (showAdvanced() ? <ChevronDown size={14} /> : <ChevronRight size={14} />)}
                 <span>Advanced Network, Hostname, Packages &amp; Scripts</span>

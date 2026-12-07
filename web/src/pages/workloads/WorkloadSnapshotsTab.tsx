@@ -1,10 +1,10 @@
-import { For, Show, signal } from "@epoch32/visage";
+import { effect, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import { Layers, Plus, RefreshCw, RotateCw, Trash2 } from "lucide-react";
 import { api, type LocalSnapshotRecord } from "../../api";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { Modal } from "../../components/Modal";
-import { canOperate, fmtAgo, fmtMem, isAdmin } from "../../store";
+import { canOperate, fmtAgo, fmtMem, isAdmin, refreshCore, workloadsRev } from "../../store";
 
 export function WorkloadSnapshotsTab({
   workloadId,
@@ -60,6 +60,7 @@ export function WorkloadSnapshotsTab({
     try {
       await api.rollbackWorkloadSnapshot(workloadId, s.id, true);
       await onMutated();
+      await refreshCore();
       await refresh();
       toast.success(`Rolled back '${workloadId}' to '${s.id}'`);
     } catch (err: any) {
@@ -87,6 +88,14 @@ export function WorkloadSnapshotsTab({
   }
 
   void refresh();
+  let lastRev = workloadsRev();
+  effect(() => {
+    const rev = workloadsRev();
+    if (rev !== lastRev) {
+      lastRev = rev;
+      void refresh();
+    }
+  });
 
   return (
     <section class="table-shell">
@@ -132,7 +141,7 @@ export function WorkloadSnapshotsTab({
         <tbody>
           <For<LocalSnapshotRecord>
             each={snapshots}
-            by={(s) => s.id}
+            by={(s) => `${s.id}:${s.note}:${s.has_disk}:${s.size_bytes}:${s.created_at_ms}`}
             fallback={
               <tr>
                 <td colSpan={6}>

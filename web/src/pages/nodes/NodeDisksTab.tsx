@@ -1,4 +1,4 @@
-import { For, Show, signal } from "@epoch32/visage";
+import { effect, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import { Download, HardDrive, RefreshCw } from "lucide-react";
 import {
@@ -9,7 +9,14 @@ import {
 } from "../../api";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { Modal } from "../../components/Modal";
-import { fmtMem, installHostComponent, isAdmin, refreshStorage } from "../../store";
+import {
+  fmtMem,
+  hostRev,
+  installHostComponent,
+  isAdmin,
+  refreshStorage,
+  storageRev
+} from "../../store";
 
 function fmtTbw(bytes: number | null | undefined): string {
   if (typeof bytes !== "number" || bytes <= 0) return "—";
@@ -96,6 +103,14 @@ export function NodeDisksTab() {
   }
 
   void refresh();
+  let lastRevs = `${hostRev()}:${storageRev()}`;
+  effect(() => {
+    const cur = `${hostRev()}:${storageRev()}`;
+    if (cur !== lastRevs) {
+      lastRevs = cur;
+      void refresh();
+    }
+  });
 
   return (
     <div style="display: flex; flex-direction: column; gap: 16px">
@@ -150,7 +165,9 @@ export function NodeDisksTab() {
         {() => (
           <For<HostDiskInfo>
             each={() => snap()?.disks ?? []}
-            by={(d) => `${d.path}:${d.temperature_c}:${d.wear_pct}:${d.partitions.map((p) => p.mountpoint).join(",")}`}
+            by={(d) =>
+              `${d.path}:${d.smart_healthy}:${d.temperature_c}:${d.wear_pct}:${d.power_on_hours}:${d.nvme?.temperature_c ?? ""}:${d.nvme?.percentage_used ?? ""}:${d.nvme?.available_spare ?? ""}:${d.nvme?.data_written_bytes ?? ""}:${d.nvme?.data_read_bytes ?? ""}:${d.nvme?.media_errors ?? ""}:${d.partitions.map((p) => `${p.path}:${p.fstype}:${p.size_bytes}:${p.mountpoint}:${p.label}`).join(",")}:${isAdmin()}`
+            }
           >
             {(d) => {
               const nv = d.nvme;

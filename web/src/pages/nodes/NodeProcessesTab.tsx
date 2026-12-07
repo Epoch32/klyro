@@ -108,7 +108,7 @@ export function NodeProcessesTab() {
         <tbody>
           <For<HostProcessInfo>
             each={filtered}
-            by={(p) => `${p.pid}:${p.cpu_pct}:${p.rss_bytes}`}
+            by={(p) => `${p.pid}:${p.name}:${p.user}:${p.cpu_pct}:${p.rss_bytes}:${p.elapsed}:${p.command}`}
             fallback={
               <tr>
                 <td colSpan={8}>

@@ -6,7 +6,7 @@ import { api, type ConsoleSessionInfo } from "../api";
 
 interface WebTerminalProps {
   target?: string; // "host" | "workload:<id>"
-  title?: string;
+  title?: string | (() => string);
   height?: string;
 }
 
@@ -276,7 +276,13 @@ export function WebTerminal(props: WebTerminalProps) {
       <div class="term-bar">
         <div class="row" style="gap: 8px">
           <TerminalIcon size={14} strokeWidth={2} />
-          <span class="term-title">{props.title ?? `Console · ${target}`}</span>
+          <span class="term-title">
+            {() =>
+              typeof props.title === "function"
+                ? props.title()
+                : props.title ?? `Console · ${target}`
+            }
+          </span>
           <span
             class={() =>
               state() === "connected"

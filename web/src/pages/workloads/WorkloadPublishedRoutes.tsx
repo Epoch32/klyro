@@ -53,7 +53,12 @@ export function WorkloadPublishedRoutes(props: {
                 </tr>
               </thead>
               <tbody>
-                <For<PublishedRoute> each={workloadRoutes} by={(r) => r.hostname}>
+                <For<PublishedRoute>
+                  each={workloadRoutes}
+                  by={(r) =>
+                    `${r.hostname}:${r.upstream_scheme}:${r.upstream_port}:${r.protect_sso}`
+                  }
+                >
                   {(r) => (
                     <tr>
                       <td>

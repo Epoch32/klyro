@@ -1,5 +1,6 @@
-import { computed, For, Show, signal, type WritableSignal } from "@epoch32/visage";
+import { computed, effect, For, Show, signal, type WritableSignal } from "@epoch32/visage";
 import { Network, Plus, X } from "lucide-react";
+import { bindSelectValue } from "../../utils/selectSync";
 
 export function ExtraNetworksPicker(props: {
   primaryNetwork: () => string;
@@ -11,6 +12,14 @@ export function ExtraNetworksPicker(props: {
   const available = computed<string[]>(() => {
     const used = new Set([props.primaryNetwork().trim(), ...props.extraNetworks()]);
     return props.choices().filter((n) => !used.has(n));
+  });
+
+  effect(() => {
+    const cur = pending();
+    const list = available();
+    if (cur && !list.includes(cur)) {
+      pending.set("");
+    }
   });
 
   function addSelected() {
@@ -68,6 +77,7 @@ export function ExtraNetworksPicker(props: {
             <select
               class="input mono"
               style="flex: 1"
+              ref={bindSelectValue(() => pending() || available()[0] || "", available)}
               value={() => pending() || available()[0] || ""}
               onChange={(e: Event) => pending.set((e.target as HTMLSelectElement).value)}
             >

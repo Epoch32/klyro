@@ -153,6 +153,11 @@ export function VncDisplay(props: { workloadId: string }) {
     client.sendKey(sym, false);
   }
 
+  function onFullscreenChange() {
+    fullscreen.set(Boolean(document.fullscreenElement));
+  }
+  document.addEventListener("fullscreenchange", onFullscreenChange);
+
   function toggleFullscreen() {
     if (!stageEl) return;
     if (!document.fullscreenElement) {
@@ -164,7 +169,10 @@ export function VncDisplay(props: { workloadId: string }) {
     }
   }
 
-  onCleanup(() => teardown());
+  onCleanup(() => {
+    document.removeEventListener("fullscreenchange", onFullscreenChange);
+    teardown();
+  });
   void probeAndConnect(true);
 
   return (

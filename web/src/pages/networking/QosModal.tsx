@@ -1,5 +1,6 @@
 import { For, type WritableSignal } from "@epoch32/visage";
 import { Modal } from "../../components/Modal";
+import { bindSelectValue } from "../../utils/selectSync";
 
 const SPEED_PRESETS = [50, 100, 250, 500, 1000];
 
@@ -36,6 +37,7 @@ export function QosShaperModal(props: {
               <label class="field-label">Interface</label>
               <select
                 class="input mono"
+                ref={bindSelectValue(props.iface, props.interfaces)}
                 value={props.iface}
                 onChange={(e: Event) =>
                   props.iface.set((e.target as HTMLSelectElement).value)

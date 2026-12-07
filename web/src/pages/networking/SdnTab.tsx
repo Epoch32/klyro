@@ -1,4 +1,4 @@
-import { For } from "@epoch32/visage";
+import { For, Show } from "@epoch32/visage";
 import { Link } from "@epoch32/visage/router";
 import { toast } from "@epoch32/visage/ui";
 import { Trash2 } from "lucide-react";
@@ -45,7 +45,11 @@ export function SdnTab() {
                   <tbody>
                     <For<SdnNetworkInfo>
                       each={() => networks().networks}
-                      by={(n) => n.name}
+                      by={(n) =>
+                        `${n.name}:${n.cidr}:${n.gateway}:${n.allocated_count}:${n.capacity}:${n.allocations
+                          .map((a) => `${a.owner}=${a.ip}`)
+                          .join(",")}`
+                      }
                       fallback={
                         <tr>
                           <td colSpan={6}>
@@ -104,17 +108,19 @@ export function SdnTab() {
                               )}
                             </td>
                             <td>
-                              {!n.builtin && isAdmin() ? (
-                                <button
-                                  type="button"
-                                  class="btn btn-ghost btn-sm"
-                                  style="color: var(--rose)"
-                                  title="Delete network"
-                                  onClick={() => void handleDeleteNetwork(n.name)}
-                                >
-                                  <Trash2 size={14} />
-                                </button>
-                              ) : null}
+                              <Show when={() => !n.builtin && isAdmin()}>
+                                {() => (
+                                  <button
+                                    type="button"
+                                    class="btn btn-ghost btn-sm"
+                                    style="color: var(--rose)"
+                                    title="Delete network"
+                                    onClick={() => void handleDeleteNetwork(n.name)}
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                )}
+                              </Show>
                             </td>
                           </tr>
                         );

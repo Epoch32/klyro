@@ -1,4 +1,4 @@
-import { For, Show, signal } from "@epoch32/visage";
+import { effect, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import { Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { api, type AutheliaAccessRule, type AutheliaSnapshot } from "../../api";
@@ -27,14 +27,14 @@ export function AutheliaPolicyCard(props: {
   const newRulePolicy = signal("two_factor");
   const newRuleSubject = signal("");
 
-  const syncedFor = signal("");
+  let lastSyncedSig = "";
 
-  function syncFromSnapshot() {
+  effect(() => {
     const data = props.snap();
     if (!data) return;
     const sig = JSON.stringify(data.config);
-    if (syncedFor() === sig) return;
-    syncedFor.set(sig);
+    if (lastSyncedSig === sig) return;
+    lastSyncedSig = sig;
     defaultPolicy.set(data.config.default_policy || "one_factor");
     totpIssuer.set(data.config.totp_issuer || "Klyro");
     webauthnName.set(data.config.webauthn_display_name || "Klyro Appliance");
@@ -47,7 +47,7 @@ export function AutheliaPolicyCard(props: {
     smtpPass.set("");
     smtpSender.set(data.config.notifier.sender || "");
     rules.set(data.config.access_rules.map((r) => ({ ...r })));
-  }
+  });
 
   function addAccessRule() {
     const dom = newRuleDomain().trim();
@@ -86,7 +86,6 @@ export function AutheliaPolicyCard(props: {
         access_rules: rules()
       });
       smtpPass.set("");
-      syncedFor.set("");
       await props.onSaved();
       toast.success("Validated & applied Authelia configuration");
     } catch (err: any) {
@@ -98,12 +97,6 @@ export function AutheliaPolicyCard(props: {
 
   return (
     <section class="panel">
-      <span style="display: none">
-        {() => {
-          syncFromSnapshot();
-          return "";
-        }}
-      </span>
       <form
         style="display: flex; flex-direction: column; gap: 16px"
         onSubmit={(e: Event) => void handleSaveConfig(e)}
@@ -395,7 +388,7 @@ export function AutheliaPolicyCard(props: {
                       <input
                         class="input"
                         type="password"
-                        placeholder={
+                        placeholder={() =>
                           props.snap()?.config.notifier.has_password
                             ? "Leave blank to keep saved password"
                             : "••••••••"

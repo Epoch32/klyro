@@ -17,7 +17,9 @@ import {
   installHostComponent,
   isAdmin,
   missingComponents,
+  refreshAuth,
   refreshHost,
+  refreshRoutes,
   taskDrawerOpen
 } from "../../store";
 
@@ -142,7 +144,7 @@ export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
     try {
       const res = await api.controlService(name, action);
       toast.success(res.message);
-      await refreshHost();
+      await Promise.all([refreshHost(), refreshAuth(), refreshRoutes()]);
     } catch (err: any) {
       toast.error(err?.message || `Failed to ${action} ${name}`);
     } finally {
@@ -173,7 +175,7 @@ export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
       ssoPassword.set("");
       httpsModalOpen.set(false);
       toast.success(res.message);
-      await refreshHost();
+      await Promise.all([refreshHost(), refreshAuth(), refreshRoutes()]);
     } catch (err: any) {
       toast.error(err?.message || "Failed to configure HTTPS & Authelia SSO");
     } finally {
@@ -207,7 +209,7 @@ export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
           <tbody>
             <For<HostServiceInfo>
               each={items}
-              by={(s) => `${s.name}:${s.state}:${s.detail}`}
+              by={(s) => `${s.name}:${s.label}:${s.state}:${s.detail}:${s.installable}:${isAdmin()}`}
             >
               {(s) => {
                 const meta = SERVICE_META[s.name];

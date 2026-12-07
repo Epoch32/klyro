@@ -3,6 +3,7 @@ import { toast } from "@epoch32/visage/ui";
 import { Search } from "lucide-react";
 import { gamesApi, type GameEnvField, type GamePreset, type SteamAppLookup } from "../../apiGames";
 import { Modal } from "../../components/Modal";
+import { bindSelectValue } from "../../utils/selectSync";
 import { taskDrawerOpen } from "../../store";
 
 function slugify(input: string): string {
@@ -181,12 +182,25 @@ export function CreateGameModal(props: {
             <Show when={() => Boolean(headerImg())}>
               {() => (
                 <div class="game-modal-banner">
-                  <img src={headerImg()} alt={p?.name || customGameName() || "Game"} />
+                  <img
+                    src={headerImg}
+                    alt={() => props.preset()?.name || customGameName() || "Game"}
+                  />
                   <div class="game-modal-banner-scrim" />
                   <div class="game-modal-banner-title">
-                    <div class="panel-title">{p ? `Deploy ${p.name}` : customGameName() || "Custom Steam Server"}</div>
+                    <div class="panel-title">
+                      {() =>
+                        props.preset()
+                          ? `Deploy ${props.preset()!.name}`
+                          : customGameName() || "Custom Steam Server"
+                      }
+                    </div>
                     <div class="panel-sub mono">
-                      {p ? `Steam AppID ${p.server_appid}` : `Steam AppID ${customAppId() || "—"}`}
+                      {() =>
+                        props.preset()
+                          ? `Steam AppID ${props.preset()!.server_appid}`
+                          : `Steam AppID ${customAppId() || "—"}`
+                      }
                     </div>
                   </div>
                 </div>
@@ -352,15 +366,19 @@ export function CreateGameModal(props: {
                           {() => (
                             <select
                               class="input mono"
+                              ref={bindSelectValue(
+                                () => customBranch() || "public",
+                                () => customLookup()?.branches
+                              )}
                               value={() => customBranch() || "public"}
                               onChange={(e: Event) => {
                                 const v = (e.target as HTMLSelectElement).value;
                                 customBranch.set(v === "public" ? "" : v);
                               }}
                             >
-                              {(customLookup()?.branches ?? []).map((b) => (
-                                <option value={b}>{b}</option>
-                              ))}
+                              <For<string> each={() => customLookup()?.branches ?? []} by={(b) => b}>
+                                {(b) => <option value={b}>{b}</option>}
+                              </For>
                             </select>
                           )}
                         </Show>

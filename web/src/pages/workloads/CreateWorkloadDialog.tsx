@@ -18,6 +18,7 @@ import {
   refreshCore,
   storage
 } from "../../store";
+import { bindSelectValue } from "../../utils/selectSync";
 import { ExtraNetworksPicker } from "./ExtraNetworksPicker";
 
 export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
@@ -64,9 +65,9 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
     return Array.from(out);
   });
 
-  // Keep selected image/template synchronized with rendered <option>s (preferring downloaded local images)
+  // Keep router snapshot & selected image/template synchronized whenever modal opens
   effect(() => {
-    if (props.open() && !routerSnap()) {
+    if (props.open()) {
       void refreshRouter();
     }
     const kind = newKind();
@@ -211,6 +212,7 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
                 <label class="field-label">Primary SDN / VLAN Network</label>
                 <select
                   class="input mono"
+                  ref={bindSelectValue(newNetwork, networkNames)}
                   value={newNetwork}
                   onChange={(e: Event) => {
                     const nextNet = (e.target as HTMLSelectElement).value;
@@ -219,12 +221,8 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
                     createCi.useDhcp.set(isDhcpNetwork(nextNet));
                   }}
                 >
-                  <For<string> each={networkNames} by={(n) => `${n}:${newNetwork() === n}`}>
-                    {(n) => (
-                      <option value={n} selected={n === newNetwork()}>
-                        {n}
-                      </option>
-                    )}
+                  <For<string> each={networkNames} by={(n) => n}>
+                    {(n) => <option value={n}>{n}</option>}
                   </For>
                 </select>
               </div>
@@ -247,15 +245,16 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
                     <label class="field-label">Guest IP Assignment</label>
                     <select
                       class="input"
+                      ref={bindSelectValue(() => (createCi.useDhcp() ? "dhcp" : "static"))}
                       value={() => (createCi.useDhcp() ? "dhcp" : "static")}
                       onChange={(e: Event) =>
                         createCi.useDhcp.set((e.target as HTMLSelectElement).value === "dhcp")
                       }
                     >
-                      <option value="dhcp" selected={createCi.useDhcp()}>
+                      <option value="dhcp">
                         DHCP (via Klyro dnsmasq)
                       </option>
-                      <option value="static" selected={!createCi.useDhcp()}>
+                      <option value="static">
                         Static SDN IP (Cloud-Init Netplan)
                       </option>
                     </select>
@@ -295,6 +294,7 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
                       <label class="field-label">Base Image / ISO</label>
                       <select
                         class="input mono"
+                        ref={bindSelectValue(newImage, imageSuggestions)}
                         value={newImage}
                         onChange={(e: Event) => {
                           const val = (e.target as HTMLSelectElement).value;
@@ -306,13 +306,9 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
                       >
                         <For<string>
                           each={imageSuggestions}
-                          by={(img) => `${img}:${newImage() === img}`}
+                          by={(img) => img}
                         >
-                          {(img) => (
-                            <option value={img} selected={img === newImage()}>
-                              {img}
-                            </option>
-                          )}
+                          {(img) => <option value={img}>{img}</option>}
                         </For>
                       </select>
                     </div>

@@ -1,4 +1,4 @@
-import { computed, For, Show, signal } from "@epoch32/visage";
+import { computed, effect, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import {
   AlertTriangle,
@@ -17,7 +17,7 @@ import {
 } from "../../api";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { Modal } from "../../components/Modal";
-import { isAdmin, taskDrawerOpen } from "../../store";
+import { hostRev, isAdmin, taskDrawerOpen } from "../../store";
 
 function fmtSizeKib(kib: number): string {
   if (kib >= 1024 * 1024) return `${(kib / (1024 * 1024)).toFixed(2)} GiB`;
@@ -168,6 +168,15 @@ export function NodePackagesTab() {
     );
   });
 
+  let lastHostRev = hostRev();
+  effect(() => {
+    const rev = hostRev();
+    if (rev !== lastHostRev) {
+      lastHostRev = rev;
+      void refresh();
+    }
+  });
+
   const filteredInstalled = computed<AptInstalledPkg[]>(() => {
     const q = query().trim().toLowerCase();
     const list = (snap()?.installed ?? []).filter(
@@ -218,7 +227,9 @@ export function NodePackagesTab() {
         <div class="stat-tile">
           <div class="row" style="justify-content: space-between">
             <span class="stat-label">Reboot Status</span>
-            <AlertTriangle size={14} color={snap()?.reboot_required ? "#e8c49e" : "#9ed1b2"} />
+            {() => (
+              <AlertTriangle size={14} color={snap()?.reboot_required ? "#e8c49e" : "#9ed1b2"} />
+            )}
           </div>
           <span class="stat-val">
             {() => (snap()?.reboot_required ? "Required" : "Not Needed")}
@@ -380,7 +391,7 @@ export function NodePackagesTab() {
               <tbody>
                 <For<AptUpgradablePkg>
                   each={filteredUpgradable}
-                  by={(p) => `${p.name}:${p.candidate_version}`}
+                  by={(p) => `${p.name}:${p.installed_version}:${p.candidate_version}:${p.origin}:${p.security}`}
                   fallback={
                     <tr>
                       <td colSpan={6}>

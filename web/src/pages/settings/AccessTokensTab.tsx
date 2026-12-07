@@ -21,6 +21,13 @@ export function AccessTokensTab() {
   const mintedLabel = signal("");
   const tokenBusy = signal(false);
 
+  if (isAdmin()) {
+    void api
+      .listTokens()
+      .then((res) => tokens.set(res.tokens))
+      .catch(() => {});
+  }
+
   async function handleMint(e: Event) {
     e.preventDefault();
     const label = newLabel().trim();

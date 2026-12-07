@@ -3,6 +3,7 @@ import { toast } from "@epoch32/visage/ui";
 import { api, type OffloadProvider } from "../../api";
 import { Modal } from "../../components/Modal";
 import { offloads, refreshCore } from "../../store";
+import { bindSelectValue } from "../../utils/selectSync";
 
 function normalizeId(raw: string): string {
   return raw.trim().toLowerCase().replace(/\s+/g, "-");
@@ -219,7 +220,7 @@ export function AddProviderModal({
               </label>
               <input
                 class="input mono"
-                placeholder={editing() ? "Leave blank to keep existing" : "AKIA…"}
+                placeholder={() => (editing() ? "Leave blank to keep existing" : "AKIA…")}
                 value={access}
                 onInput={(e: Event) => access.set((e.target as HTMLInputElement).value)}
               />
@@ -231,7 +232,7 @@ export function AddProviderModal({
               <input
                 class="input mono"
                 type="password"
-                placeholder={editing() ? "Leave blank to keep existing" : "••••••••"}
+                placeholder={() => (editing() ? "Leave blank to keep existing" : "••••••••")}
                 value={secret}
                 onInput={(e: Event) => secret.set((e.target as HTMLInputElement).value)}
               />
@@ -315,7 +316,14 @@ export function AddOffloadRouteModal({
       });
       open.set(false);
       id.set("");
+      engine.set("s3");
+      provider.set(offloads().providers[0]?.id || "");
       bucket.set("");
+      cache.set("250GiB");
+      mode.set("tier");
+      budget.set("10");
+      egress.set("500");
+      capAction.set("fallback_local");
       await refreshCore();
       toast.success(`Created offload route '${routeId}' with local S3 keys`);
     } catch (err: any) {
@@ -371,6 +379,7 @@ export function AddOffloadRouteModal({
               <label class="field-label">Provider</label>
               <select
                 class="input mono"
+                ref={bindSelectValue(provider, () => offloads().providers)}
                 value={provider}
                 onChange={(e: Event) => provider.set((e.target as HTMLSelectElement).value)}
               >

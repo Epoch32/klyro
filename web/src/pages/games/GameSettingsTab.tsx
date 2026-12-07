@@ -1,4 +1,4 @@
-import { computed, For, Show, signal } from "@epoch32/visage";
+import { computed, effect, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import { KeyRound, Plus, Save, Search } from "lucide-react";
 import {
@@ -28,14 +28,14 @@ export function GameSettingsTab(props: {
   const newEnvVal = signal("");
   const envFilter = signal("");
   const saving = signal(false);
-  const syncedKey = signal("");
+  let lastSyncedKey = "";
 
   // Satisfactory 1.0 Claim / Admin Password
   const claimAdminPw = signal("");
   const claimClientPw = signal("");
   const claiming = signal(false);
 
-  function syncFromServer() {
+  effect(() => {
     const s = props.server();
     const key = JSON.stringify({
       id: s.id,
@@ -47,8 +47,8 @@ export function GameSettingsTab(props: {
       br: s.steam_branch,
       env: s.env
     });
-    if (syncedKey() === key) return;
-    syncedKey.set(key);
+    if (lastSyncedKey === key) return;
+    lastSyncedKey = key;
     editName.set(s.name);
     editCpus.set(String(s.cpus));
     editMemGb.set(String(Math.max(1, Math.round(s.mem_mib / 1024))));
@@ -56,7 +56,7 @@ export function GameSettingsTab(props: {
     editCmd.set(s.startup_cmd || "");
     editBranch.set(s.steam_branch || "");
     editEnv.set({ ...s.env });
-  }
+  });
 
   const unusedDiscovered = computed<DiscoveredEnvVar[]>(() => {
     const active = editEnv();
@@ -98,7 +98,6 @@ export function GameSettingsTab(props: {
         steam_branch: editBranch().trim(),
         env: editEnv()
       });
-      syncedKey.set("");
       await props.onSaved();
       toast.success("Saved settings — restart server to apply environment or resource changes");
     } catch (err: any) {
@@ -134,13 +133,6 @@ export function GameSettingsTab(props: {
 
   return (
     <div style="display: flex; flex-direction: column; gap: 18px">
-      <span style="display: none">
-        {() => {
-          syncFromServer();
-          return "";
-        }}
-      </span>
-
       <section class="panel">
         <div class="kv-grid">
           <div class="kv-item">
@@ -334,7 +326,10 @@ export function GameSettingsTab(props: {
           <div style="display: flex; flex-direction: column; gap: 10px; padding-top: 8px; border-top: 1px solid var(--border)">
             <div class="field-label">Active Environment Variables</div>
             <div class="form-grid">
-              <For<[string, string]> each={() => Object.entries(editEnv())} by={([k]) => k}>
+              <For<[string, string]>
+                each={() => Object.entries(editEnv())}
+                by={([k]) => `${k}:${props.preset()?.id ?? ""}:${props.discoveredEnv().length}`}
+              >
                 {([k]) => {
                   const meta = props.preset()?.env_fields.find((f) => f.key === k);
                   const disc = props.discoveredEnv().find((d) => d.key === k);

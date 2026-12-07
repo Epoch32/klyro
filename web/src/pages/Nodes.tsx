@@ -209,7 +209,11 @@ export function NodesPage() {
           <tbody>
             <For<ClusterNode>
               each={paged}
-              by={(n) => n.node_id}
+              by={(n) => {
+                const isLocal = status()?.node_id === n.node_id;
+                const h = isLocal ? host() : null;
+                return `${n.node_id}:${n.is_leader}:${n.is_voter}:${n.addr}:${isLocal}:${h?.hostname ?? ""}:${h?.cpu_cores ?? ""}:${h?.mem_used_bytes ?? ""}:${h?.mem_total_bytes ?? ""}:${h?.os_name ?? ""}`;
+              }}
               fallback={
                 <tr>
                   <td colSpan={8}>
@@ -400,7 +404,10 @@ export function NodesPage() {
                     <button
                       type="button"
                       class="btn btn-primary"
-                      onClick={() => joinOpen.set(false)}
+                      onClick={() => {
+                        joinOpen.set(false);
+                        void refreshCore();
+                      }}
                     >
                       Done
                     </button>

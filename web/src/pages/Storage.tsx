@@ -146,7 +146,7 @@ export function StoragePage() {
         <div class="pool-grid">
           <For<StoragePoolInfo>
             each={() => storage().pools}
-            by={(p) => p.mountpoint}
+            by={(p) => `${p.mountpoint}:${p.fstype}:${p.name}:${p.used_bytes}:${p.total_bytes}:${Math.round(p.used_pct)}`}
             fallback={<div class="empty">No local block filesystems detected.</div>}
           >
             {(p) => {
@@ -197,7 +197,7 @@ export function StoragePage() {
           <tbody>
             <For<LocalImageInfo>
               each={() => storage().local_images}
-              by={(img) => img.name}
+              by={(img) => `${img.name}:${img.kind}:${img.size_bytes}:${img.modified_ms}`}
               fallback={
                 <tr>
                   <td colSpan={5}>
@@ -253,7 +253,9 @@ export function StoragePage() {
           {
             value: "disks",
             label: "Disks & NVMe",
-            content: () => <NodeDisksTab />
+            content: () => (
+              <Show when={() => activeTab() === "disks"}>{() => <NodeDisksTab />}</Show>
+            )
           }
         ]}
       />

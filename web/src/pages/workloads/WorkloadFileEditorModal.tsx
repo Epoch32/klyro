@@ -51,7 +51,14 @@ export function WorkloadFileEditorModal(props: {
   }
 
   return (
-    <Modal open={props.open} onOpenChange={(v) => props.open.set(v)} size="wide">
+    <Modal
+      open={props.open}
+      onOpenChange={(v) => {
+        if (!v) showRawAnsi.set(false);
+        props.open.set(v);
+      }}
+      size="wide"
+    >
       {() => (
         <div class="dialog-form">
           <div class="dialog-head">
@@ -117,7 +124,14 @@ export function WorkloadFileEditorModal(props: {
               <Download size={12} />
               <span>Download</span>
             </a>
-            <button type="button" class="btn" onClick={() => props.open.set(false)}>
+            <button
+              type="button"
+              class="btn"
+              onClick={() => {
+                showRawAnsi.set(false);
+                props.open.set(false);
+              }}
+            >
               Close
             </button>
             <Show when={props.writable}>

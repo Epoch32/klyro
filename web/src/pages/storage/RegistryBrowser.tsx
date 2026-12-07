@@ -53,7 +53,6 @@ export function RegistryBrowser({
     }
     const ociRef = item.download_url.startsWith("oci:") ? item.download_url.slice(4) : "";
     return (
-      item.installed ||
       aliases.has(item.filename) ||
       aliases.has(item.id) ||
       (Boolean(ociRef) && aliases.has(ociRef))
@@ -281,6 +280,11 @@ export function RegistryBrowser({
                       <select
                         class="input mono"
                         style="padding: 4px 8px; font-size: 12px; flex: 1"
+                        ref={(el: HTMLSelectElement) => {
+                          queueMicrotask(() => {
+                            if (el.value !== curTag) el.value = curTag;
+                          });
+                        }}
                         value={curTag}
                         onChange={(e: Event) => {
                           const v = (e.target as HTMLSelectElement).value;
@@ -288,7 +292,7 @@ export function RegistryBrowser({
                         }}
                       >
                         {tags.map((t) => (
-                          <option value={t}>{t}</option>
+                          <option value={t} selected={t === curTag}>{t}</option>
                         ))}
                       </select>
                     ) : (

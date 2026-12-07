@@ -1,4 +1,4 @@
-import { onCleanup, Show, signal } from "@epoch32/visage";
+import { computed, effect, onCleanup, Show, signal } from "@epoch32/visage";
 import { Link, useNavigate, useParams } from "@epoch32/visage/router";
 import { Tabs, toast } from "@epoch32/visage/ui";
 import {
@@ -22,7 +22,7 @@ import {
 import { askConfirm } from "../../components/ConfirmDialog";
 import { CopyChip } from "../../components/CopyChip";
 import { WebTerminal } from "../../components/WebTerminal";
-import { canOperate, host, taskDrawerOpen } from "../../store";
+import { canOperate, gamesRev, host, taskDrawerOpen } from "../../store";
 import { createUrlTab } from "../../utils/urlTab";
 import { GameFilesTab } from "./GameFilesTab";
 import { GameSettingsTab } from "./GameSettingsTab";
@@ -81,8 +81,8 @@ export function GameDetailPage() {
       const res = await gamesApi.logs(id, 220);
       logs.set(res.logs || "");
       steamProgress.set(res.steam_progress ?? null);
-      if (wasDownloading && !res.steam_progress) {
-        // Refresh full server details once SteamCMD finishes so files & detected launchers populate immediately
+      const stateChanged = Boolean(res.state && server() && res.state !== server()!.state);
+      if ((wasDownloading && !res.steam_progress) || stateChanged) {
         void refresh();
       }
     } catch {
@@ -128,12 +128,28 @@ export function GameDetailPage() {
   void refresh();
   void refreshLogs();
 
+  let lastGamesRev = gamesRev();
+  effect(() => {
+    const rev = gamesRev();
+    if (rev !== lastGamesRev) {
+      lastGamesRev = rev;
+      void refresh();
+      void refreshLogs();
+    }
+  });
+
   const poll = setInterval(() => {
     if (activeTab() === "logs" || steamProgress() !== null || server()?.state === "running") {
       void refreshLogs();
     }
   }, 3000);
   onCleanup(() => clearInterval(poll));
+
+  const hasServer = computed(() => server() !== null);
+  const hasHero = computed(() => Boolean(server()?.artwork.hero_url));
+  const hasLogo = computed(() => Boolean(server()?.artwork.logo_url));
+  const hasA2s = computed(() => Boolean(server()?.a2s?.reachable));
+  const hasSteamProgress = computed(() => steamProgress() !== null);
 
   const connectHost = () => {
     const h = window.location.hostname || host()?.hostname || "localhost";
@@ -143,7 +159,7 @@ export function GameDetailPage() {
 
   return (
     <Show
-      when={() => server() !== null}
+      when={hasServer}
       fallback={
         <div class="panel">
           <div class="panel-title">{() => (loading() ? "Loading game server…" : "Server not found")}</div>
@@ -155,7 +171,7 @@ export function GameDetailPage() {
     >
       {() => {
         const s = () => server()!;
-        const running = () => s().state === "running";
+        const running = computed(() => server()?.state === "running");
         return (
           <div style="display: flex; flex-direction: column; gap: 18px">
             <div class="breadcrumb">
@@ -168,12 +184,12 @@ export function GameDetailPage() {
 
             {/* Steam Library Hero Banner */}
             <section class="game-hero">
-              <Show when={() => Boolean(s().artwork.hero_url)}>
+              <Show when={hasHero}>
                 {() => (
                   <img
                     class="game-hero-bg"
-                    src={s().artwork.hero_url}
-                    alt={s().game_name}
+                    src={() => s().artwork.hero_url}
+                    alt={() => s().game_name}
                   />
                 )}
               </Show>
@@ -181,14 +197,14 @@ export function GameDetailPage() {
               <div class="game-hero-content">
                 <div style="display: flex; flex-direction: column; gap: 10px; min-width: 0">
                   <Show
-                    when={() => Boolean(s().artwork.logo_url)}
+                    when={hasLogo}
                     fallback={<h1 class="page-title">{() => s().name}</h1>}
                   >
                     {() => (
                       <img
                         class="game-hero-logo"
-                        src={s().artwork.logo_url}
-                        alt={s().game_name}
+                        src={() => s().artwork.logo_url}
+                        alt={() => s().game_name}
                         onError={(e: Event) => {
                           (e.target as HTMLImageElement).style.display = "none";
                         }}
@@ -218,7 +234,7 @@ export function GameDetailPage() {
                       <span>{() => s().state}</span>
                     </span>
                     <span class="badge badge-muted">{() => s().runtime_badge}</span>
-                    <Show when={() => Boolean(s().a2s?.reachable)}>
+                    <Show when={hasA2s}>
                       {() => (
                         <span class="badge badge-accent mono">
                           <Users size={11} />
@@ -228,10 +244,10 @@ export function GameDetailPage() {
                     </Show>
                   </div>
                   <div class="row" style="gap: 10px; flex-wrap: wrap">
-                    <CopyChip value={connectHost()} />
+                    <CopyChip value={connectHost} />
                     <span class="panel-sub mono">{() => `AppID ${s().server_appid}`}</span>
                   </div>
-                  <Show when={() => steamProgress() !== null}>
+                  <Show when={hasSteamProgress}>
                     {() => (
                       <div style="display: flex; flex-direction: column; gap: 5px; max-width: 420px; width: 100%; padding-top: 4px">
                         <div class="row" style="justify-content: space-between; font-size: 12.5px">

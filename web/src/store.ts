@@ -1,5 +1,6 @@
 import { computed, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
+import { refreshRouter, routerSnap } from "./apiRouter";
 import { askConfirm } from "./components/ConfirmDialog";
 import {
   type ApiTokenItem,
@@ -110,6 +111,16 @@ export const updateBusy = signal<boolean>(false);
 export const tokens = signal<ApiTokenItem[]>([]);
 export const secretPaths = signal<string[]>([]);
 
+// Monotonic invalidation counters bumped on SSE state_changed events so page/tab-local
+// signals (Firewall, WireGuard, Authelia, Games, Node tabs, Backups, Cloud Mounts, Workload detail)
+// refresh automatically without requiring a page reload.
+export const hostRev = signal<number>(0);
+export const networkingRev = signal<number>(0);
+export const storageRev = signal<number>(0);
+export const workloadsRev = signal<number>(0);
+export const offloadsRev = signal<number>(0);
+export const gamesRev = signal<number>(0);
+
 export const pinnedNodeIds = signal<number[]>([], { persist: "klyro.ui.pinnedNodes" });
 export const paletteOpen = signal<boolean>(false);
 export const taskDrawerOpen = signal<boolean>(false);
@@ -150,6 +161,7 @@ export async function installHostComponent(component: string): Promise<void> {
         : `Installing '${component}' — watch progress in Activity`
     );
     taskDrawerOpen.set(true);
+    void refreshCore();
   } catch (err: any) {
     toast.error(err?.message || `Failed to start install for '${component}'`);
   }
@@ -184,24 +196,51 @@ export function connectEventStream(): void {
       const msg = JSON.parse(ev.data);
       if (msg.type === "task_updated" && msg.task) {
         const incoming: TaskRecord = msg.task;
+        let newlyFinished = false;
         tasks.update((prev) => {
           const idx = prev.findIndex((t) => t.id === incoming.id);
           if (idx >= 0) {
+            if (prev[idx].status === "running" && incoming.status !== "running") {
+              newlyFinished = true;
+            }
             const next = [...prev];
             next[idx] = incoming;
             return next;
           }
           return [incoming, ...prev].slice(0, 80);
         });
+        if (newlyFinished) {
+          const kind = incoming.kind || "";
+          if (kind.startsWith("backup")) {
+            offloadsRev.update((v) => v + 1);
+          } else if (kind.startsWith("game")) {
+            gamesRev.update((v) => v + 1);
+          } else if (kind.startsWith("pkg.") || kind.startsWith("install.") || kind.startsWith("service.")) {
+            hostRev.update((v) => v + 1);
+            void refreshHost();
+            void refreshNetworking();
+          }
+        }
       } else if (msg.type === "state_changed") {
         if (msg.scope === "networking") {
           void refreshNetworking();
+          networkingRev.update((v) => v + 1);
         } else if (msg.scope === "storage") {
           void refreshStorage();
+          storageRev.update((v) => v + 1);
         } else if (msg.scope === "host") {
           void refreshHost();
+          void refreshAuth();
+          void refreshNetworking();
+          hostRev.update((v) => v + 1);
+        } else if (msg.scope === "games") {
+          gamesRev.update((v) => v + 1);
+        } else if (msg.scope === "offloads") {
+          void refreshCore();
+          offloadsRev.update((v) => v + 1);
         } else {
           void refreshCore();
+          workloadsRev.update((v) => v + 1);
         }
       }
     } catch {
@@ -212,6 +251,15 @@ export function connectEventStream(): void {
   es.onerror = () => {
     connectionState.set("reconnecting");
   };
+}
+
+export async function refreshAuth(): Promise<void> {
+  try {
+    const me = await fetchAuthMe();
+    auth.set(me);
+  } catch {
+    // non-fatal
+  }
 }
 
 export async function refreshHost(): Promise<void> {
@@ -232,7 +280,11 @@ export async function refreshRoutes(): Promise<void> {
 
 export async function refreshNetworking(): Promise<void> {
   try {
-    const [nets, rts] = await Promise.all([api.networks(), api.routes().catch(() => null)]);
+    const [nets, rts] = await Promise.all([
+      api.networks(),
+      api.routes().catch(() => null),
+      refreshRouter()
+    ]);
     networks.set(nets);
     if (rts) {
       publishedRoutes.set(rts);
@@ -265,24 +317,28 @@ export async function refreshCore(): Promise<void> {
     offloads.set(off);
     tasks.set(tk.tasks);
 
-    void refreshHost();
-    void refreshNetworking();
-    void refreshStorage();
-
+    const sideLoads: Promise<unknown>[] = [
+      refreshHost(),
+      refreshNetworking(),
+      refreshStorage(),
+      api
+        .snapshots()
+        .then((res) => snapshots.set(res.snapshots))
+        .catch(() => {})
+    ];
     if (auth()?.user?.role === "admin") {
-      api
-        .listTokens()
-        .then((res) => tokens.set(res.tokens))
-        .catch(() => {});
-      api
-        .listSecrets()
-        .then((res) => secretPaths.set(res.paths))
-        .catch(() => {});
+      sideLoads.push(
+        api
+          .listTokens()
+          .then((res) => tokens.set(res.tokens))
+          .catch(() => {}),
+        api
+          .listSecrets()
+          .then((res) => secretPaths.set(res.paths))
+          .catch(() => {})
+      );
     }
-    api
-      .snapshots()
-      .then((res) => snapshots.set(res.snapshots))
-      .catch(() => {});
+    await Promise.all(sideLoads);
   } catch (err: any) {
     toast.error(err?.message || "Failed to load cluster state");
   }
@@ -386,6 +442,10 @@ export async function runApplyUpdates(klyroOnly: boolean): Promise<void> {
     const res = await api.applyUpdates(klyroOnly);
     toast.success(res.message);
     await refreshCore();
+    api
+      .checkUpdates()
+      .then((info) => updateInfo.set(info))
+      .catch(() => {});
   } catch (err: any) {
     toast.error(err?.message || "Failed to apply updates");
   } finally {
@@ -417,6 +477,17 @@ export async function logoutUser(): Promise<void> {
     eventSource = null;
   }
   await api.logout();
+  status.set(null);
+  host.set(null);
+  nodes.set([]);
+  workloads.set([]);
+  offloads.set({ providers: [], routes: [] });
+  tasks.set([]);
+  tokens.set([]);
+  secretPaths.set([]);
+  snapshots.set([]);
+  updateInfo.set(null);
+  routerSnap.set(null);
   auth.set({
     authenticated: false,
     oidc_configured: auth()?.oidc_configured ?? true,

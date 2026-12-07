@@ -138,6 +138,8 @@ export function VlansBridgesTab() {
       toast.info(`${v.bridge_name} ${v.enabled ? "disabled" : "enabled"}`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to toggle VLAN / bridge");
+      await refreshRouter();
+      await refreshNetworking();
     } finally {
       busy.set(false);
     }
@@ -205,6 +207,8 @@ export function VlansBridgesTab() {
       toast.success(`Configured ${br} (${gw}) — selectable as ${vlanSdnName(br)} for VMs & LXC`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to save VLAN / bridge");
+      await refreshRouter();
+      await refreshNetworking();
     } finally {
       busy.set(false);
     }
@@ -225,6 +229,8 @@ export function VlansBridgesTab() {
       toast.info(`Removed ${v.bridge_name}`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to remove VLAN / bridge");
+      await refreshRouter();
+      await refreshNetworking();
     } finally {
       busy.set(false);
     }
@@ -238,14 +244,14 @@ export function VlansBridgesTab() {
       toast.success("Re-applied VLANs, bridges, routes, QoS, and zone firewall");
     } catch (err: any) {
       toast.error(err?.message || "Router reconcile failed");
+      await refreshRouter();
+      await refreshNetworking();
     } finally {
       busy.set(false);
     }
   }
 
-  if (!routerSnap()) {
-    void refreshRouter();
-  }
+  void refreshRouter();
 
   return (
     <div style="display: flex; flex-direction: column; gap: 18px">
@@ -318,7 +324,7 @@ export function VlansBridgesTab() {
                   <For<VlanBridgeConfig>
                     each={vlans}
                     by={(v) =>
-                      `${v.id}:${v.name}:${v.bridge_name}:${v.cidr}:${v.zone}:${v.nat_masquerade}:${v.dhcp_enabled}:${v.enabled}`
+                      `${v.id}:${v.name}:${v.bridge_name}:${v.parent_iface}:${v.vlan_id ?? ""}:${v.cidr}:${v.zone}:${v.nat_masquerade}:${v.dhcp_enabled}:${v.dhcp_range_start ?? ""}:${v.dhcp_range_end ?? ""}:${v.dhcp_lease_time ?? ""}:${v.enabled}`
                     }
                   >
                     {(v) => (

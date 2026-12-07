@@ -6,6 +6,7 @@ import type { SdnNetworkInfo, WorkloadInspect } from "../../api";
 import { workloadExtrasApi } from "../../apiWorkloadExtras";
 import { Modal } from "../../components/Modal";
 import { canOperate, fmtMem, isAdmin, networks, refreshCore } from "../../store";
+import { bindSelectValue } from "../../utils/selectSync";
 
 export function WorkloadCloneActions(props: {
   workloadId: string;
@@ -144,17 +145,15 @@ export function WorkloadCloneActions(props: {
               <label class="field-label">Target SDN / VLAN Network</label>
               <select
                 class="input mono"
+                ref={bindSelectValue(targetNetwork, netList)}
                 value={targetNetwork}
                 onChange={(e: Event) => targetNetwork.set((e.target as HTMLSelectElement).value)}
               >
                 <option value="">Keep source network</option>
-                <For<SdnNetworkInfo> each={netList} by={(n) => n.name}>
+                <For<SdnNetworkInfo> each={netList} by={(n) => `${n.name}:${n.cidr}`}>
                   {(n) => (
-                    <option
-                      value={`sdn.${n.name}`}
-                      selected={() => targetNetwork() === `sdn.${n.name}`}
-                    >
-                      {`sdn.${n.name} (${n.cidr})`}
+                    <option value={n.name}>
+                      {`${n.name} (${n.cidr})`}
                     </option>
                   )}
                 </For>

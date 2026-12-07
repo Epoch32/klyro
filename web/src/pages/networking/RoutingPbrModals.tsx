@@ -1,6 +1,7 @@
 import { For, Show, type WritableSignal } from "@epoch32/visage";
 import { cidrToSubnet, routerSnap, type VpnGatewayView } from "../../apiRouter";
 import { Modal } from "../../components/Modal";
+import { bindSelectValue } from "../../utils/selectSync";
 import { networks, workloads } from "../../store";
 
 export function VpnGatewayModal(props: {
@@ -143,7 +144,7 @@ export function PolicyRouteModal(props: {
                 <div class="row" style="gap: 6px; flex-wrap: wrap">
                   <For<{ label: string; cidr: string }>
                     each={quickSources}
-                    by={(s) => `${s.cidr}:${props.pbrSource()}`}
+                    by={(s) => `${s.cidr}:${s.label}:${props.pbrSource()}`}
                   >
                     {(item) => (
                       <button
@@ -174,12 +175,16 @@ export function PolicyRouteModal(props: {
               <label class="field-label">Target VPN Exit Gateway</label>
               <select
                 class="input"
+                ref={bindSelectValue(props.pbrGatewayId, props.vpnGateways)}
                 value={props.pbrGatewayId}
                 onChange={(e: Event) =>
                   props.pbrGatewayId.set((e.target as HTMLSelectElement).value)
                 }
               >
-                <For<VpnGatewayView> each={props.vpnGateways} by={(g) => g.id}>
+                <For<VpnGatewayView>
+                  each={props.vpnGateways}
+                  by={(g) => `${g.id}:${g.name}:${g.interface}`}
+                >
                   {(g) => (
                     <option value={g.id}>
                       {`${g.name} (${g.interface})`}

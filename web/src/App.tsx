@@ -275,7 +275,10 @@ function Shell() {
           {() => (
             <div class="nav-section">
               <div class="nav-heading">Pinned Machines</div>
-              <For<ClusterNode> each={pinnedNodes} by={(n) => n.node_id}>
+              <For<ClusterNode>
+                each={pinnedNodes}
+                by={(n) => `${n.node_id}:${n.is_leader}`}
+              >
                 {(n) => (
                   <Link href={`/nodes/${n.node_id}`} class="nav-link" onClick={closeNav}>
                     <span class="mono">{`node-${n.node_id}`}</span>
@@ -446,12 +449,15 @@ export function App() {
     clearInterval(hostTimer);
   });
 
+  const authLoaded = computed(() => auth() !== null);
+  const isAuthenticated = computed(() => Boolean(auth()?.authenticated));
+
   return (
     <ToastProvider>
       {() => (
         <>
           <Show
-            when={() => auth() !== null}
+            when={authLoaded}
             fallback={
               <div class="auth-gate">
                 <div class="auth-card" style="gap: 14px">
@@ -467,7 +473,7 @@ export function App() {
           >
             {() => (
               <Show
-                when={() => Boolean(auth()?.authenticated)}
+                when={isAuthenticated}
                 fallback={
                   <div class="auth-gate">
                     <div class="auth-card">

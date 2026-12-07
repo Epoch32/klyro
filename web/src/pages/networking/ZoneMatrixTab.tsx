@@ -94,6 +94,7 @@ export function ZoneMatrixTab() {
       toast.success(`Set ${fromZone().toUpperCase()} → ${toZone().toUpperCase()} to ${action}`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to update zone policy");
+      await refreshRouter();
     } finally {
       busy.set(false);
     }
@@ -118,6 +119,7 @@ export function ZoneMatrixTab() {
       toast.success("Zone firewall policy applied");
     } catch (err: any) {
       toast.error(err?.message || "Failed to save zone policy");
+      await refreshRouter();
     } finally {
       busy.set(false);
     }
@@ -130,6 +132,7 @@ export function ZoneMatrixTab() {
       toast.info("Zone policy removed");
     } catch (err: any) {
       toast.error(err?.message || "Failed to delete zone policy");
+      await refreshRouter();
     } finally {
       busy.set(false);
     }
@@ -190,6 +193,7 @@ export function ZoneMatrixTab() {
       zoneModalOpen.set(false);
     } catch (err: any) {
       toast.error(err?.message || "Failed to save security zone");
+      await refreshRouter();
     } finally {
       busy.set(false);
     }
@@ -209,14 +213,13 @@ export function ZoneMatrixTab() {
       toast.info(`Deleted zone ${z.id}`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to delete zone");
+      await refreshRouter();
     } finally {
       busy.set(false);
     }
   }
 
-  if (!routerSnap()) {
-    void refreshRouter();
-  }
+  void refreshRouter();
 
   return (
     <div style="display: flex; flex-direction: column; gap: 18px">
@@ -261,8 +264,8 @@ export function ZoneMatrixTab() {
               <For<NetworkZone>
                 each={zones}
                 by={(row) =>
-                  `${row.id}:${row.label}:${policies().length}:${policies()
-                    .map((p) => `${p.id}:${p.action}`)
+                  `${row.id}:${row.label}:${effectiveIfaces(row).join(",")}:${policies().length}:${policies()
+                    .map((p) => `${p.id}:${p.action}:${p.protocol}:${p.port}`)
                     .join(",")}`
                 }
               >
@@ -360,7 +363,9 @@ export function ZoneMatrixTab() {
                 <tbody>
                   <For<ZonePolicyRule>
                     each={policies}
-                    by={(p) => `${p.id}:${p.action}:${p.protocol}:${p.port}`}
+                    by={(p) =>
+                      `${p.id}:${p.from_zone}:${p.to_zone}:${p.action}:${p.protocol}:${p.port}:${p.comment}:${p.enabled}`
+                    }
                   >
                     {(p) => (
                       <tr>
@@ -441,7 +446,9 @@ export function ZoneMatrixTab() {
             <tbody>
               <For<NetworkZone>
                 each={zones}
-                by={(z) => `${z.id}:${z.label}:${effectiveIfaces(z).join(",")}`}
+                by={(z) =>
+                  `${z.id}:${z.label}:${z.description}:${z.interfaces.join(",")}:${effectiveIfaces(z).join(",")}`
+                }
               >
                 {(z) => (
                   <tr>

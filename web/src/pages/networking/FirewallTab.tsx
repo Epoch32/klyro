@@ -1,4 +1,4 @@
-import { computed, For, Show, signal } from "@epoch32/visage";
+import { computed, effect, For, Show, signal } from "@epoch32/visage";
 import { Link } from "@epoch32/visage/router";
 import { toast } from "@epoch32/visage/ui";
 import { AlertTriangle, Download, Plus, RotateCw, Shield, ShieldCheck, Trash2 } from "lucide-react";
@@ -9,7 +9,7 @@ import {
   type PortForwardRule
 } from "../../api";
 import { askConfirm } from "../../components/ConfirmDialog";
-import { installHostComponent, isAdmin } from "../../store";
+import { hostRev, installHostComponent, isAdmin, networkingRev } from "../../store";
 import { AddFirewallRuleModal, AddPortForwardModal } from "./FirewallModals";
 
 export function FirewallTab() {
@@ -37,6 +37,7 @@ export function FirewallTab() {
       toast.success(enabled ? "Firewall enabled" : "Firewall disabled");
     } catch (err: any) {
       toast.error(err?.message || "Failed to update firewall state");
+      await refresh();
     } finally {
       busy.set(false);
     }
@@ -58,6 +59,7 @@ export function FirewallTab() {
       toast.success(`Default input policy set to ${policy}`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to update firewall policy");
+      await refresh();
     } finally {
       busy.set(false);
     }
@@ -76,6 +78,7 @@ export function FirewallTab() {
       toast.info("Firewall rule removed");
     } catch (err: any) {
       toast.error(err?.message || "Failed to remove rule");
+      await refresh();
     }
   }
 
@@ -92,6 +95,7 @@ export function FirewallTab() {
       toast.info(`Removed port forward :${pf.external_port}`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to remove port forward");
+      await refresh();
     }
   }
 
@@ -102,12 +106,21 @@ export function FirewallTab() {
       toast.success("Re-applied nftables ruleset");
     } catch (err: any) {
       toast.error(err?.message || "Failed to apply nftables ruleset");
+      await refresh();
     } finally {
       busy.set(false);
     }
   }
 
   void refresh();
+  let lastRevs = `${hostRev()}:${networkingRev()}`;
+  effect(() => {
+    const cur = `${hostRev()}:${networkingRev()}`;
+    if (cur !== lastRevs) {
+      lastRevs = cur;
+      void refresh();
+    }
+  });
 
   return (
     <div style="display: flex; flex-direction: column; gap: 18px">
@@ -277,7 +290,9 @@ export function FirewallTab() {
           <tbody>
             <For<PortForwardRule>
               each={() => cfg()?.port_forwards ?? []}
-              by={(pf) => pf.id}
+              by={(pf) =>
+                `${pf.id}:${pf.external_port}:${pf.protocol}:${pf.workload_id ?? ""}:${pf.target_ip}:${pf.target_port}:${pf.comment}`
+              }
               fallback={
                 <tr>
                   <td colSpan={6}>
@@ -359,7 +374,9 @@ export function FirewallTab() {
           <tbody>
             <For<FirewallRule>
               each={() => cfg()?.rules ?? []}
-              by={(r) => r.id}
+              by={(r) =>
+                `${r.id}:${r.direction}:${r.action}:${r.protocol}:${r.port ?? ""}:${r.source_cidr}:${r.comment}`
+              }
               fallback={
                 <tr>
                   <td colSpan={7}>

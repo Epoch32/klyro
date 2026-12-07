@@ -27,7 +27,10 @@ interface Crumb {
   path: string;
 }
 
-export function WorkloadFilesTab(props: { workloadId: string }) {
+export function WorkloadFilesTab(props: {
+  workloadId: string;
+  onMutated?: () => Promise<void>;
+}) {
   const roots = signal<WorkloadFileRoot[]>([]);
   const activeRootId = signal<string>("");
   const curPath = signal<string>("");
@@ -231,6 +234,7 @@ export function WorkloadFilesTab(props: { workloadId: string }) {
         restart_now: restartNow
       });
       await refreshCore();
+      await props.onMutated?.();
       await initRoots();
       toast.success(res.message);
     } catch (err: any) {
@@ -251,7 +255,7 @@ export function WorkloadFilesTab(props: { workloadId: string }) {
             type="button"
             class="btn btn-sm"
             disabled={loading}
-            onClick={() => void loadDir(activeRootId(), curPath())}
+            onClick={() => void initRoots()}
           >
             <RefreshCw size={12} />
             <span>Refresh</span>
@@ -307,7 +311,10 @@ export function WorkloadFilesTab(props: { workloadId: string }) {
       </div>
 
       <div class="row" style="gap: 6px; flex-wrap: wrap">
-        <For<WorkloadFileRoot> each={roots} by={(r) => `${r.id}:${r.exists}:${activeRootId() === r.id}`}>
+        <For<WorkloadFileRoot>
+          each={roots}
+          by={(r) => `${r.id}:${r.label}:${r.writable}:${r.exists}:${activeRootId() === r.id}`}
+        >
           {(r) => (
             <button
               type="button"
@@ -432,7 +439,9 @@ export function WorkloadFilesTab(props: { workloadId: string }) {
                   <tbody>
                     <For<WorkloadFileEntry>
                       each={entries}
-                      by={(e) => `${e.path}:${e.size}:${e.modified_epoch}`}
+                      by={(e) =>
+                        `${activeRootId()}:${e.path}:${e.size}:${e.modified_epoch}:${e.mode}:${e.is_dir}:${e.is_symlink}`
+                      }
                     >
                       {(entry) => (
                         <tr>

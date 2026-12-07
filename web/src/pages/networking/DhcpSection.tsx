@@ -3,6 +3,7 @@ import { toast } from "@epoch32/visage/ui";
 import { Download, Pin, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { api } from "../../api";
 import {
+  refreshRouter,
   routerApi,
   routerSnap,
   type ActiveDhcpLease,
@@ -21,6 +22,7 @@ function fmtExpiry(epoch: number): string {
 
 export function DhcpSection() {
   const leases = signal<ActiveDhcpLease[]>([]);
+  const leaseTick = signal(0);
   const busy = signal(false);
   const modalOpen = signal(false);
   const mac = signal("");
@@ -49,6 +51,7 @@ export function DhcpSection() {
     try {
       const res = await routerApi.listDhcpLeases();
       leases.set(res.leases);
+      leaseTick.update((n) => n + 1);
     } catch {
       // Ignore if dnsmasq has not written dhcp.leases yet
     }
@@ -78,9 +81,12 @@ export function DhcpSection() {
       });
       routerSnap.set(snap);
       modalOpen.set(false);
+      await refreshNetworking();
+      await refreshLeases();
       toast.success(`Reserved ${ip().trim()} for ${mac().trim()} (synced to dnsmasq)`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to save DHCP reservation");
+      await refreshRouter();
     } finally {
       busy.set(false);
     }
@@ -90,9 +96,12 @@ export function DhcpSection() {
     busy.set(true);
     try {
       routerSnap.set(await routerApi.deleteDhcpReservation(r.id));
+      await refreshNetworking();
+      await refreshLeases();
       toast.info(`Removed DHCP reservation ${r.mac}`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to remove DHCP reservation");
+      await refreshRouter();
     } finally {
       busy.set(false);
     }
@@ -270,7 +279,7 @@ export function DhcpSection() {
                 <tbody>
                   <For<ActiveDhcpLease>
                     each={leases}
-                    by={(l) => `${l.mac}:${l.ip}:${l.expires_epoch}`}
+                    by={(l) => `${leaseTick()}:${l.mac}:${l.ip}:${l.hostname}:${l.expires_epoch}`}
                   >
                     {(l) => (
                       <tr>

@@ -192,7 +192,9 @@ export function OffloadPage() {
           </div>
           <span class="stat-val mono">{() => offloads().routes.length}</span>
           <span class="stat-hint mono">
-            <CopyChip value={offloads().s3_gateway_endpoint || "http://s3.offload.klyro:9000"} />
+            <CopyChip
+              value={() => offloads().s3_gateway_endpoint || "http://s3.offload.klyro:9000"}
+            />
           </span>
         </div>
 
@@ -244,7 +246,7 @@ export function OffloadPage() {
             <For<OffloadRouteInfo>
               each={() => offloads().routes}
               by={(r) =>
-                `${r.id}:${r.requests}:${r.monthly_spend_usd}:${r.stored_bytes ?? 0}`
+                `${r.id}:${r.bucket}:${r.engine}:${r.requests}:${r.monthly_spend_usd}:${r.monthly_budget_usd ?? ""}:${r.monthly_egress_gb}:${r.max_egress_gb_month ?? ""}:${r.on_budget_exceeded}:${r.stored_bytes ?? 0}:${r.projected_monthly_storage_usd ?? 0}:${isAdmin()}`
               }
               fallback={
                 <tr>
@@ -375,7 +377,7 @@ export function OffloadPage() {
             <For<OffloadProvider>
               each={() => offloads().providers}
               by={(p) =>
-                `${p.id}:${p.target}:${p.region ?? ""}:${p.force_path_style ?? ""}:${p.health?.healthy}:${p.health?.tested}:${Math.round(p.health?.ema_rtt_ms ?? 0)}`
+                `${p.id}:${p.kind}:${p.target}:${p.region ?? ""}:${p.force_path_style ?? ""}:${p.health?.healthy}:${p.health?.tested}:${p.health?.circuit_open}:${p.health?.ema_rtt_ms != null ? Math.round(p.health.ema_rtt_ms) : "na"}`
               }
               fallback={
                 <tr>
@@ -468,12 +470,16 @@ export function OffloadPage() {
           {
             value: "mounts",
             label: "Cloud Mounts",
-            content: () => <CloudMountsPanel />
+            content: () => (
+              <Show when={() => activeTab() === "mounts"}>{() => <CloudMountsPanel />}</Show>
+            )
           },
           {
             value: "backups",
             label: "Backups & Schedules",
-            content: () => <BackupsPanel />
+            content: () => (
+              <Show when={() => activeTab() === "backups"}>{() => <BackupsPanel />}</Show>
+            )
           }
         ]}
       />

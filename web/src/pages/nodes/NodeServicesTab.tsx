@@ -1,4 +1,4 @@
-import { computed, For, Show, signal } from "@epoch32/visage";
+import { computed, effect, For, Show, signal } from "@epoch32/visage";
 import { DropdownMenu, toast } from "@epoch32/visage/ui";
 import {
   FileText,
@@ -12,7 +12,7 @@ import {
 import { api, type SystemdUnitInfo } from "../../api";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { Modal } from "../../components/Modal";
-import { isAdmin } from "../../store";
+import { hostRev, isAdmin } from "../../store";
 
 function unitBadge(u: SystemdUnitInfo): { cls: string; dot: string } {
   if (u.active_state === "active") return { cls: "badge badge-sage", dot: "dot dot-sage" };
@@ -82,6 +82,7 @@ export function NodeServicesTab() {
       const res = await api.controlSystemd(unit, action);
       toast.success(res.message);
       await refresh();
+      setTimeout(() => void refresh(), 1200);
     } catch (err: any) {
       toast.error(err?.message || `Failed to ${action} ${unit}`);
     } finally {
@@ -112,6 +113,14 @@ export function NodeServicesTab() {
   );
 
   void refresh();
+  let lastHostRev = hostRev();
+  effect(() => {
+    const rev = hostRev();
+    if (rev !== lastHostRev) {
+      lastHostRev = rev;
+      void refresh();
+    }
+  });
 
   return (
     <div style="display: flex; flex-direction: column; gap: 16px">

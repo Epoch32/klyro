@@ -64,7 +64,7 @@ export function ConsolePage() {
                   <div class="nav-heading" style="margin-top: 8px">
                     Workloads
                   </div>
-                  <For<WorkloadItem> each={workloads} by={(w) => w.id}>
+                  <For<WorkloadItem> each={workloads} by={(w) => `${w.id}:${w.state}`}>
                     {(w) => (
                       <button
                         type="button"
@@ -127,7 +127,7 @@ export function ConsolePage() {
                 {(item) => (
                   <WebTerminal
                     target={item.target}
-                    title={
+                    title={() =>
                       item.target === "host"
                         ? `Host Shell · ${host()?.hostname ?? "klyro"}`
                         : `Workload Console · ${item.target.replace("workload:", "")}`

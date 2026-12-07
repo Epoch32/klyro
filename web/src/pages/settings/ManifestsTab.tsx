@@ -81,6 +81,7 @@ export function ManifestsTab() {
   async function handleManifestApply(dryRun: boolean) {
     manifestBusy.set(true);
     lastValidated.set(false);
+    diagnostics.set([]);
     try {
       const res = await api.applyManifests(
         [{ path: manifestName().trim() || "manifest.toml", toml_content: manifestToml() }],

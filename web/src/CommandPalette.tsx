@@ -271,7 +271,10 @@ export function CommandPalette() {
                     {() => (
                       <CommandGroup heading="Workloads & Consoles" class="v-cmd-group">
                         {() => (
-                          <For<WorkloadItem> each={workloads} by={(w) => w.id}>
+                          <For<WorkloadItem>
+                            each={workloads}
+                            by={(w) => `${w.id}:${w.state}:${w.ip}:${w.dns_name}:${w.kind}`}
+                          >
                             {(w) => (
                               <>
                                 <CommandItem
@@ -316,7 +319,10 @@ export function CommandPalette() {
                         class="v-cmd-group"
                       >
                         {() => (
-                          <For<ClusterNode> each={windowedNodes} by={(n) => n.node_id}>
+                          <For<ClusterNode>
+                            each={windowedNodes}
+                            by={(n) => `${n.node_id}:${n.addr}:${n.is_leader}:${n.is_voter}`}
+                          >
                             {(n) => (
                               <CommandItem
                                 class="v-cmd-item"
@@ -345,7 +351,12 @@ export function CommandPalette() {
                     {() => (
                       <CommandGroup heading="Cloud Offload Routes" class="v-cmd-group">
                         {() => (
-                          <For<OffloadRouteInfo> each={() => offloads().routes} by={(r) => r.id}>
+                          <For<OffloadRouteInfo>
+                            each={() => offloads().routes}
+                            by={(r) =>
+                              `${r.id}:${r.engine}:${r.mode}:${r.monthly_spend_usd}:${r.on_budget_exceeded}`
+                            }
+                          >
                             {(r) => (
                               <CommandItem
                                 class="v-cmd-item"

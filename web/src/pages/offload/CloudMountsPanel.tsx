@@ -1,4 +1,4 @@
-import { computed, For, Show, signal } from "@epoch32/visage";
+import { computed, effect, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import {
   AlertTriangle,
@@ -18,7 +18,8 @@ import {
 import { askConfirm } from "../../components/ConfirmDialog";
 import { CopyChip } from "../../components/CopyChip";
 import { Modal } from "../../components/Modal";
-import { isAdmin, offloads, taskDrawerOpen } from "../../store";
+import { hostRev, isAdmin, offloads, offloadsRev, taskDrawerOpen } from "../../store";
+import { bindSelectValue } from "../../utils/selectSync";
 
 export function CloudMountsPanel() {
   const mounts = signal<CloudMountStatus[]>([]);
@@ -53,6 +54,15 @@ export function CloudMountsPanel() {
       loading.set(false);
     }
   }
+
+  let lastRevs = `${hostRev()}:${offloadsRev()}`;
+  effect(() => {
+    const cur = `${hostRev()}:${offloadsRev()}`;
+    if (cur !== lastRevs) {
+      lastRevs = cur;
+      void refresh();
+    }
+  });
 
   function openAddModal() {
     const first = s3Routes()[0]?.id ?? "";
@@ -222,7 +232,9 @@ export function CloudMountsPanel() {
           <tbody>
             <For<CloudMountStatus>
               each={mounts}
-              by={(m) => `${m.route_id}:${m.mounted}:${m.pid ?? 0}:${m.last_error ?? ""}`}
+              by={(m) =>
+                `${m.route_id}:${m.mount_path}:${m.cache_max_size}:${m.read_only}:${m.auto_mount}:${m.mounted}:${m.pid ?? 0}:${m.last_error ?? ""}`
+              }
               fallback={
                 <tr>
                   <td colSpan={7}>
@@ -308,6 +320,7 @@ export function CloudMountsPanel() {
                 <label class="field-label">S3 Offload Route</label>
                 <select
                   class="input mono"
+                  ref={bindSelectValue(selRoute, s3Routes)}
                   value={selRoute}
                   onChange={(e: Event) => {
                     const v = (e.target as HTMLSelectElement).value;

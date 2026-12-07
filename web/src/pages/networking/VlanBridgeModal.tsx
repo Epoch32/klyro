@@ -2,6 +2,7 @@ import { For, Show, type WritableSignal } from "@epoch32/visage";
 import type { HostInterfaceInfo } from "../../api";
 import type { NetworkZone, VlanBridgeConfig } from "../../apiRouter";
 import { Modal } from "../../components/Modal";
+import { bindSelectValue } from "../../utils/selectSync";
 
 export function VlanBridgeModal(props: {
   open: WritableSignal<boolean>;
@@ -105,13 +106,17 @@ export function VlanBridgeModal(props: {
                   <label class="field-label">Parent Physical NIC</label>
                   <select
                     class="input mono"
+                    ref={bindSelectValue(props.parentIface, props.physicalNics)}
                     value={props.parentIface}
                     onChange={(e: Event) =>
                       props.parentIface.set((e.target as HTMLSelectElement).value)
                     }
                   >
                     <option value="">Select NIC…</option>
-                    <For<HostInterfaceInfo> each={props.physicalNics} by={(i) => i.name}>
+                    <For<HostInterfaceInfo>
+                      each={props.physicalNics}
+                      by={(i) => `${i.name}:${i.state}`}
+                    >
                       {(i) => (
                         <option value={i.name}>
                           {`${i.name} (${i.state})`}
@@ -155,6 +160,7 @@ export function VlanBridgeModal(props: {
               <label class="field-label">Security Zone</label>
               <select
                 class="input"
+                ref={bindSelectValue(props.zone, props.zones)}
                 value={props.zone}
                 onChange={(e: Event) =>
                   props.zone.set((e.target as HTMLSelectElement).value)

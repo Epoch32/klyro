@@ -1,4 +1,4 @@
-import { computed, For, Show, signal } from "@epoch32/visage";
+import { computed, effect, For, Show, signal } from "@epoch32/visage";
 import { useNavigate } from "@epoch32/visage/router";
 import { DropdownMenu, toast } from "@epoch32/visage/ui";
 import { Modal } from "../components/Modal";
@@ -44,11 +44,13 @@ export function WorkloadsPage() {
   const createOpen = signal(false);
   const submitting = signal(false);
 
-  // Honor ⌘K "Deploy New Workload" trigger on page open
-  if (createWorkloadTrigger()) {
-    createWorkloadTrigger.set(false);
-    createOpen.set(true);
-  }
+  // Honor ⌘K "Deploy New Workload" trigger both on page open and while already on /workloads
+  effect(() => {
+    if (createWorkloadTrigger()) {
+      createWorkloadTrigger.set(false);
+      createOpen.set(true);
+    }
+  });
 
   // Multi-select state for batch operations
   const selectedIds = signal<string[]>([]);
@@ -289,7 +291,9 @@ export function WorkloadsPage() {
           <tbody>
             <For<WorkloadItem>
               each={filtered}
-              by={(w) => w.id}
+              by={(w) =>
+                `${w.id}:${w.kind}:${w.state}:${w.ip}:${w.dns_name}:${w.vcpus}:${w.memory_bytes}:${canOperate()}:${isAdmin()}`
+              }
               fallback={
                 <tr>
                   <td colSpan={9}>

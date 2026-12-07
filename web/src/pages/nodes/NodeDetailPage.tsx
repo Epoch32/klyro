@@ -179,7 +179,10 @@ export function NodeDetailPage(props: { params: { id: string } }) {
                       </div>
 
                       <div class="service-pills" style="margin-top: 4px">
-                        <For<HostServiceInfo> each={() => host()!.services} by={(s) => s.name}>
+                        <For<HostServiceInfo>
+                          each={() => host()!.services}
+                          by={(s) => `${s.name}:${s.state}`}
+                        >
                           {(s) => (
                             <span
                               class={
@@ -244,16 +247,20 @@ export function NodeDetailPage(props: { params: { id: string } }) {
             value: "services",
             label: "Services",
             content: () => (
-              <Show
-                when={isLocal}
-                fallback={
-                  <div class="panel">
-                    <div class="panel-title">Systemd Services</div>
-                    <p class="panel-sub">Local node only.</p>
-                  </div>
-                }
-              >
-                {() => <NodeServicesTab />}
+              <Show when={() => activeTab() === "services"}>
+                {() => (
+                  <Show
+                    when={isLocal}
+                    fallback={
+                      <div class="panel">
+                        <div class="panel-title">Systemd Services</div>
+                        <p class="panel-sub">Local node only.</p>
+                      </div>
+                    }
+                  >
+                    {() => <NodeServicesTab />}
+                  </Show>
+                )}
               </Show>
             )
           },
@@ -261,16 +268,20 @@ export function NodeDetailPage(props: { params: { id: string } }) {
             value: "packages",
             label: "Packages",
             content: () => (
-              <Show
-                when={isLocal}
-                fallback={
-                  <div class="panel">
-                    <div class="panel-title">APT Packages</div>
-                    <p class="panel-sub">Local node only.</p>
-                  </div>
-                }
-              >
-                {() => <NodePackagesTab />}
+              <Show when={() => activeTab() === "packages"}>
+                {() => (
+                  <Show
+                    when={isLocal}
+                    fallback={
+                      <div class="panel">
+                        <div class="panel-title">APT Packages</div>
+                        <p class="panel-sub">Local node only.</p>
+                      </div>
+                    }
+                  >
+                    {() => <NodePackagesTab />}
+                  </Show>
+                )}
               </Show>
             )
           },
@@ -278,16 +289,20 @@ export function NodeDetailPage(props: { params: { id: string } }) {
             value: "disks",
             label: "Disks & NVMe",
             content: () => (
-              <Show
-                when={isLocal}
-                fallback={
-                  <div class="panel">
-                    <div class="panel-title">Physical Disks &amp; NVMe</div>
-                    <p class="panel-sub">Local node only.</p>
-                  </div>
-                }
-              >
-                {() => <NodeDisksTab />}
+              <Show when={() => activeTab() === "disks"}>
+                {() => (
+                  <Show
+                    when={isLocal}
+                    fallback={
+                      <div class="panel">
+                        <div class="panel-title">Physical Disks &amp; NVMe</div>
+                        <p class="panel-sub">Local node only.</p>
+                      </div>
+                    }
+                  >
+                    {() => <NodeDisksTab />}
+                  </Show>
+                )}
               </Show>
             )
           },
@@ -295,16 +310,20 @@ export function NodeDetailPage(props: { params: { id: string } }) {
             value: "processes",
             label: "Processes",
             content: () => (
-              <Show
-                when={isLocal}
-                fallback={
-                  <div class="panel">
-                    <div class="panel-title">Host Processes</div>
-                    <p class="panel-sub">Local node only.</p>
-                  </div>
-                }
-              >
-                {() => <NodeProcessesTab />}
+              <Show when={() => activeTab() === "processes"}>
+                {() => (
+                  <Show
+                    when={isLocal}
+                    fallback={
+                      <div class="panel">
+                        <div class="panel-title">Host Processes</div>
+                        <p class="panel-sub">Local node only.</p>
+                      </div>
+                    }
+                  >
+                    {() => <NodeProcessesTab />}
+                  </Show>
+                )}
               </Show>
             )
           },
@@ -312,16 +331,20 @@ export function NodeDetailPage(props: { params: { id: string } }) {
             value: "logs",
             label: "System Logs",
             content: () => (
-              <Show
-                when={isLocal}
-                fallback={
-                  <div class="panel">
-                    <div class="panel-title">Host System Logs</div>
-                    <p class="panel-sub">Local node only.</p>
-                  </div>
-                }
-              >
-                {() => <NodeLogsTab />}
+              <Show when={() => activeTab() === "logs"}>
+                {() => (
+                  <Show
+                    when={isLocal}
+                    fallback={
+                      <div class="panel">
+                        <div class="panel-title">Host System Logs</div>
+                        <p class="panel-sub">Local node only.</p>
+                      </div>
+                    }
+                  >
+                    {() => <NodeLogsTab />}
+                  </Show>
+                )}
               </Show>
             )
           },
@@ -351,7 +374,7 @@ export function NodeDetailPage(props: { params: { id: string } }) {
                 {() => (
                   <WebTerminal
                     target="host"
-                    title={`Host Shell (${host()?.hostname ?? `node-${nodeId}`})`}
+                    title={() => `Host Shell (${host()?.hostname ?? `node-${nodeId}`})`}
                     height="460px"
                   />
                 )}

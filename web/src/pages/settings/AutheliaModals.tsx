@@ -22,11 +22,14 @@ export function EnableLldapModal({
   const domain = signal("");
   const busy = signal(false);
 
+  let wasOpen = false;
   effect(() => {
-    if (open()) {
+    const isOpen = open();
+    if (isOpen && !wasOpen) {
       domain.set(defaultDomain());
       password.set("");
     }
+    wasOpen = isOpen;
   });
 
   async function handleSubmit(e: Event) {
@@ -304,6 +307,15 @@ export function OidcClientModal({
   const busy = signal(false);
   const created = signal<CreatedOidcClientResult | null>(null);
 
+  function resetOidcForm() {
+    clientId.set("");
+    clientName.set("");
+    redirectsText.set("");
+    isPublic.set(false);
+    policy.set("one_factor");
+    requirePkce.set(true);
+  }
+
   async function handleSubmit(e: Event) {
     e.preventDefault();
     const uris = redirectsText()
@@ -325,9 +337,7 @@ export function OidcClientModal({
         require_pkce: requirePkce()
       });
       created.set(res);
-      clientId.set("");
-      clientName.set("");
-      redirectsText.set("");
+      resetOidcForm();
       await onDone();
       toast.success(`Registered OIDC app '${res.client_id}'`);
     } catch (err: any) {
@@ -342,7 +352,10 @@ export function OidcClientModal({
       open={open}
       onOpenChange={(v) => {
         open.set(v);
-        if (!v) created.set(null);
+        if (!v) {
+          created.set(null);
+          resetOidcForm();
+        }
       }}
     >
       {() => (

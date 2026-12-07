@@ -1,4 +1,4 @@
-import { For, onCleanup, Show, signal } from "@epoch32/visage";
+import { computed, effect, For, onCleanup, Show, signal } from "@epoch32/visage";
 import { Link, useNavigate } from "@epoch32/visage/router";
 import { Tabs, toast } from "@epoch32/visage/ui";
 import { Loader2, Network, Play, RotateCw, Square, Trash2 } from "lucide-react";
@@ -20,7 +20,8 @@ import {
   isAdmin,
   refreshCore,
   runWorkloadAction,
-  workloadBusy
+  workloadBusy,
+  workloadsRev
 } from "../../store";
 import { createUrlTab } from "../../utils/urlTab";
 import { BackupsPanel } from "../offload/BackupsPanel";
@@ -159,7 +160,17 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
     }
   }
 
+  const hasWorkload = computed(() => Boolean(inspected()?.workload));
+
   void loadDetail();
+  let lastRev = workloadsRev();
+  effect(() => {
+    const rev = workloadsRev();
+    if (rev !== lastRev) {
+      lastRev = rev;
+      void loadDetail();
+    }
+  });
   onCleanup(() => stopLogStream());
 
   return (
@@ -175,16 +186,13 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
           </div>
           <div class="row" style="gap: 10px; align-items: center">
             <h1 class="page-title">{id}</h1>
-            <Show when={() => Boolean(inspected()?.workload)}>
-              {() => {
-                const st = inspected()!.workload.state;
-                return (
-                  <span class={stateBadge(st)}>
-                    <span class={stateDot(st)} />
-                    <span>{st}</span>
-                  </span>
-                );
-              }}
+            <Show when={hasWorkload}>
+              {() => (
+                <span class={() => stateBadge(inspected()?.workload.state ?? "stopped")}>
+                  <span class={() => stateDot(inspected()?.workload.state ?? "stopped")} />
+                  <span>{() => inspected()?.workload.state ?? ""}</span>
+                </span>
+              )}
             </Show>
           </div>
         </div>
@@ -349,7 +357,9 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
                           <tbody>
                             <For<WorkloadNicInfo>
                               each={() => inspected()?.nics ?? []}
-                              by={(n) => `${n.index}:${n.network}:${n.ip}`}
+                              by={(n) =>
+                                `${n.index}:${n.network}:${n.bridge}:${n.ip}:${n.mac}:${n.primary}`
+                              }
                             >
                               {(nic) => (
                                 <tr>
@@ -400,7 +410,7 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
             label: "Files",
             content: () => (
               <Show when={() => activeTab() === "files"}>
-                {() => <WorkloadFilesTab workloadId={id} />}
+                {() => <WorkloadFilesTab workloadId={id} onMutated={loadDetail} />}
               </Show>
             )
           },
@@ -414,7 +424,11 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
           {
             value: "snapshots",
             label: "Snapshots",
-            content: () => <WorkloadSnapshotsTab workloadId={id} onMutated={loadDetail} />
+            content: () => (
+              <Show when={() => activeTab() === "snapshots"}>
+                {() => <WorkloadSnapshotsTab workloadId={id} onMutated={loadDetail} />}
+              </Show>
+            )
           },
           {
             value: "backups",

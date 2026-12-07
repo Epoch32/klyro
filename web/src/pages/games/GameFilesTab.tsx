@@ -57,8 +57,14 @@ export function GameFilesTab(props: {
     }
   }
 
+  const hasParsedFields = computed(() => parsedFields().length > 0);
+  const showFormMode = computed(() => viewMode() === "form" && parsedFields().length > 0);
+  const fieldValueById = (id: string, fallback: string) =>
+    parsedFields().find((x) => x.id === id)?.value ?? fallback;
+
   function updateField(field: ParsedConfigField, nextValue: string) {
-    const updated = applyConfigFieldEdit(content(), field, nextValue);
+    const live = parsedFields().find((x) => x.id === field.id) ?? field;
+    const updated = applyConfigFieldEdit(content(), live, nextValue);
     content.set(updated);
     dirty.set(true);
   }
@@ -70,6 +76,7 @@ export function GameFilesTab(props: {
     try {
       await gamesApi.writeFile(props.serverId, p, content());
       dirty.set(false);
+      await props.onRefresh();
       toast.success(`Saved ${p} (restart server to apply changes)`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to save file");
@@ -144,7 +151,7 @@ export function GameFilesTab(props: {
                   </div>
                 </div>
                 <div class="row" style="gap: 8px">
-                  <Show when={() => parsedFields().length > 0}>
+                  <Show when={hasParsedFields}>
                     {() => (
                       <div class="row" style="gap: 4px">
                         <button
@@ -187,7 +194,7 @@ export function GameFilesTab(props: {
               </Show>
 
               <Show
-                when={() => viewMode() === "form" && parsedFields().length > 0}
+                when={showFormMode}
                 fallback={
                   <textarea
                     class="textarea mono"
@@ -220,7 +227,7 @@ export function GameFilesTab(props: {
                     <div class="form-grid" style="max-height: 440px; overflow-y: auto; padding-right: 4px">
                       <For<ParsedConfigField>
                         each={filteredFields}
-                        by={(f) => `${f.id}:${f.value}`}
+                        by={(f) => `${selectedPath() ?? ""}:${f.id}:${f.kind}`}
                         fallback={
                           <div class="empty" style="grid-column: 1 / -1">
                             No settings match your filter.
@@ -241,7 +248,7 @@ export function GameFilesTab(props: {
                               <label class="row" style="gap: 8px; padding: 6px 0; cursor: pointer">
                                 <input
                                   type="checkbox"
-                                  checked={f.value.toLowerCase() === "true"}
+                                  checked={() => fieldValueById(f.id, f.value).toLowerCase() === "true"}
                                   onChange={(e: Event) =>
                                     updateField(
                                       f,
@@ -250,7 +257,11 @@ export function GameFilesTab(props: {
                                   }
                                 />
                                 <span class="mono" style="font-size: 12.5px">
-                                  {f.value.toLowerCase() === "true" ? "Enabled" : "Disabled"}
+                                  {() =>
+                                    fieldValueById(f.id, f.value).toLowerCase() === "true"
+                                      ? "Enabled"
+                                      : "Disabled"
+                                  }
                                 </span>
                               </label>
                             ) : (
@@ -258,7 +269,7 @@ export function GameFilesTab(props: {
                                 class="input mono"
                                 type={f.kind === "number" ? "number" : "text"}
                                 step={f.kind === "number" ? "any" : undefined}
-                                value={f.value}
+                                value={() => fieldValueById(f.id, f.value)}
                                 onInput={(e: Event) =>
                                   updateField(f, (e.target as HTMLInputElement).value)
                                 }

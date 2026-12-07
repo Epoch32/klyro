@@ -108,7 +108,9 @@ export function InterfacesTab() {
                   <tbody>
                     <For<HostInterfaceInfo>
                       each={filteredInterfaces}
-                      by={(i) => i.name}
+                      by={(i) =>
+                        `${i.name}:${i.mac}:${i.state}:${i.ipv4.join(",")}:${i.rx_bytes}:${i.tx_bytes}`
+                      }
                       fallback={
                         <tr>
                           <td colSpan={7}>

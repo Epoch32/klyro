@@ -42,9 +42,17 @@ export function BucketBrowserModal({
     const id = routeId();
     if (id && id !== lastId) {
       lastId = id;
+      bucketName.set("");
+      objects.set([]);
+      cacheStats.set(null);
       void refresh(id);
     }
-    if (!id) lastId = null;
+    if (!id) {
+      lastId = null;
+      bucketName.set("");
+      objects.set([]);
+      cacheStats.set(null);
+    }
   }
 
   async function handleUpload(e: Event) {
@@ -210,7 +218,7 @@ export function BucketBrowserModal({
               <tbody>
                 <For<BucketObjectEntry>
                   each={objects}
-                  by={(o) => `${o.key}:${o.in_cache}:${o.size}`}
+                  by={(o) => `${routeId() ?? ""}:${o.key}:${o.etag}:${o.in_cache}:${o.size}`}
                   fallback={
                     <tr>
                       <td colSpan={4}>

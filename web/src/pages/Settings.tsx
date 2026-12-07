@@ -1,3 +1,4 @@
+import { Show } from "@epoch32/visage";
 import { Tabs } from "@epoch32/visage/ui";
 import { createUrlTab } from "../utils/urlTab";
 import { AccessTokensTab } from "./settings/AccessTokensTab";
@@ -36,17 +37,23 @@ export function SettingsPage() {
           {
             value: "sso",
             label: "Identity & SSO",
-            content: () => <AutheliaTab />
+            content: () => (
+              <Show when={() => activeTab() === "sso"}>{() => <AutheliaTab />}</Show>
+            )
           },
           {
             value: "access",
             label: "Access & Tokens",
-            content: () => <AccessTokensTab />
+            content: () => (
+              <Show when={() => activeTab() === "access"}>{() => <AccessTokensTab />}</Show>
+            )
           },
           {
             value: "vault",
             label: "Vault Secrets",
-            content: () => <VaultSecretsTab />
+            content: () => (
+              <Show when={() => activeTab() === "vault"}>{() => <VaultSecretsTab />}</Show>
+            )
           },
           {
             value: "manifests",

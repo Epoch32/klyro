@@ -72,10 +72,18 @@ export function VaultSecretsTab() {
       await api.deleteSecret(path);
       const list = await api.listSecrets();
       secretPaths.set(list.paths);
+      if (list.paths.length <= 3) query.set("");
       toast.info(`Deleted vault://${path}`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to delete secret");
     }
+  }
+
+  if (isAdmin()) {
+    void api
+      .listSecrets()
+      .then((res) => secretPaths.set(res.paths))
+      .catch(() => {});
   }
 
   return (
@@ -98,7 +106,7 @@ export function VaultSecretsTab() {
                 <span class="badge badge-muted">Write-only</span>
               </div>
               <div class="row" style="gap: 8px">
-                <Show when={() => secretPaths().length > 3}>
+                <Show when={() => secretPaths().length > 3 || Boolean(query().trim())}>
                   {() => (
                     <div class="row" style="position: relative">
                       <Search

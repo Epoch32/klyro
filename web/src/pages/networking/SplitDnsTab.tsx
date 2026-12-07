@@ -287,7 +287,10 @@ export function SplitDnsTab() {
               <td class="panel-sub">Built-in cloud offload gateway</td>
               <td />
             </tr>
-            <For<DnsRecordInfo> each={filteredDns} by={(r) => r.fqdn}>
+            <For<DnsRecordInfo>
+              each={filteredDns}
+              by={(r) => `${r.fqdn}:${r.kind}:${r.ip}:${r.source}:${isAdmin()}`}
+            >
               {(r) => (
                 <tr>
                   <td class="mono" style="font-weight: 700">
@@ -335,7 +338,7 @@ export function SplitDnsTab() {
                 <h2 class="panel-title">Add Custom DNS Record</h2>
                 <p class="panel-sub">
                   {"Bare names append "}
-                  <span class="mono">{`.${dnsmasq()?.domain ?? "klyro"}`}</span>
+                  <span class="mono">{() => `.${dnsmasq()?.domain ?? "klyro"}`}</span>
                   {"."}
                 </p>
               </div>

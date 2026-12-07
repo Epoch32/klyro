@@ -182,22 +182,30 @@ export function NetworkingPage() {
           {
             value: "vlans",
             label: "VLANs & Bridges",
-            content: () => <VlansBridgesTab />
+            content: () => (
+              <Show when={() => activeTab() === "vlans"}>{() => <VlansBridgesTab />}</Show>
+            )
           },
           {
             value: "zones",
             label: "Zone Firewall Matrix",
-            content: () => <ZoneMatrixTab />
+            content: () => (
+              <Show when={() => activeTab() === "zones"}>{() => <ZoneMatrixTab />}</Show>
+            )
           },
           {
             value: "routing",
             label: "Routing & VPN Exits",
-            content: () => <RoutingPbrTab />
+            content: () => (
+              <Show when={() => activeTab() === "routing"}>{() => <RoutingPbrTab />}</Show>
+            )
           },
           {
             value: "qos",
             label: "QoS & Diagnostics",
-            content: () => <QosDiagnosticsTab />
+            content: () => (
+              <Show when={() => activeTab() === "qos"}>{() => <QosDiagnosticsTab />}</Show>
+            )
           },
           {
             value: "routes",
@@ -207,12 +215,16 @@ export function NetworkingPage() {
           {
             value: "vpn",
             label: "VPN (WireGuard)",
-            content: () => <WireGuardTab />
+            content: () => (
+              <Show when={() => activeTab() === "vpn"}>{() => <WireGuardTab />}</Show>
+            )
           },
           {
             value: "firewall",
             label: "Firewall & Ports",
-            content: () => <FirewallTab />
+            content: () => (
+              <Show when={() => activeTab() === "firewall"}>{() => <FirewallTab />}</Show>
+            )
           },
           {
             value: "interfaces",

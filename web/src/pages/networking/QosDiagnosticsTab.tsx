@@ -21,6 +21,7 @@ import {
   type QosRuleView
 } from "../../apiRouter";
 import { isAdmin, networks } from "../../store";
+import { bindSelectValue } from "../../utils/selectSync";
 import { QosShaperModal } from "./QosModal";
 
 const BPF_PRESETS = [
@@ -127,6 +128,7 @@ export function QosDiagnosticsTab() {
       toast.success(`Applied CAKE QoS (${Math.round(bw)} Mbps) on ${qosIface().trim()}`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to apply CAKE QoS");
+      await refreshRouter();
     } finally {
       busy.set(false);
     }
@@ -139,6 +141,7 @@ export function QosDiagnosticsTab() {
       toast.info(`CAKE QoS on ${r.interface} ${r.enabled ? "disabled" : "enabled"}`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to toggle QoS");
+      await refreshRouter();
     } finally {
       busy.set(false);
     }
@@ -151,6 +154,7 @@ export function QosDiagnosticsTab() {
       toast.info(`Restored default qdisc on ${r.interface}`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to delete QoS rule");
+      await refreshRouter();
     } finally {
       busy.set(false);
     }
@@ -201,7 +205,7 @@ export function QosDiagnosticsTab() {
     }
   }
 
-  if (!routerSnap()) void refreshRouter();
+  void refreshRouter();
   void refreshConntrack();
 
   return (
@@ -246,7 +250,7 @@ export function QosDiagnosticsTab() {
                   <For<QosRuleView>
                     each={qosRules}
                     by={(r) =>
-                      `${r.id}:${r.enabled}:${r.active}:${r.bandwidth_mbps}:${r.sent_bytes}:${r.dropped}`
+                      `${r.id}:${r.interface}:${r.enabled}:${r.active}:${r.bandwidth_mbps}:${r.diffserv}:${r.nat_aware}:${r.ack_filter}:${r.wash}:${r.sent_bytes}:${r.dropped}:${r.ecn_marked}:${r.comment}`
                     }
                   >
                     {(r) => (
@@ -331,6 +335,7 @@ export function QosDiagnosticsTab() {
               <label class="field-label">Capture Interface</label>
               <select
                 class="input mono"
+                ref={bindSelectValue(capIface, availableIfaces)}
                 value={capIface}
                 onChange={(e: Event) =>
                   capIface.set((e.target as HTMLSelectElement).value)
@@ -502,7 +507,7 @@ export function QosDiagnosticsTab() {
                   <For<ConntrackFlow>
                     each={() => ctSnap()?.flows ?? []}
                     by={(f) =>
-                      `${f.protocol}:${f.src_ip}:${f.src_port}:${f.dst_ip}:${f.dst_port}:${f.bytes}:${f.ttl_secs}`
+                      `${f.protocol}:${f.state}:${f.src_ip}:${f.src_port}:${f.dst_ip}:${f.dst_port}:${f.nat_active}:${f.reply_dst}:${f.packets}:${f.bytes}:${f.ttl_secs}`
                     }
                   >
                     {(f) => (

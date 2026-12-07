@@ -1,4 +1,4 @@
-import { For, Show, signal } from "@epoch32/visage";
+import { effect, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import {
   AlertTriangle,
@@ -21,10 +21,19 @@ import { askConfirm } from "../../components/ConfirmDialog";
 import { CopyChip } from "../../components/CopyChip";
 import { Modal } from "../../components/Modal";
 import { QrCode } from "../../components/QrCode";
-import { fmtAgo, fmtMem, isAdmin, taskDrawerOpen } from "../../store";
+import {
+  fmtAgo,
+  fmtMem,
+  hostRev,
+  isAdmin,
+  networkingRev,
+  refreshNetworking,
+  taskDrawerOpen
+} from "../../store";
 
 export function WireGuardTab() {
   const snap = signal<WireGuardSnapshot | null>(null);
+  const refreshTick = signal(0);
   const loading = signal(true);
   const saving = signal(false);
 
@@ -48,6 +57,7 @@ export function WireGuardTab() {
     try {
       const data = await api.getWireGuard();
       snap.set(data);
+      refreshTick.update((n) => n + 1);
       enabled.set(data.config.enabled);
       endpoint.set(data.config.endpoint || window.location.hostname);
       listenPort.set(String(data.config.listen_port || 51820));
@@ -80,6 +90,12 @@ export function WireGuardTab() {
         dns_server: dnsServer().trim() || "10.88.0.1"
       });
       snap.set(data);
+      refreshTick.update((n) => n + 1);
+      enabled.set(data.config.enabled);
+      endpoint.set(data.config.endpoint || window.location.hostname);
+      listenPort.set(String(data.config.listen_port || 51820));
+      dnsServer.set(data.config.dns_server || "10.88.0.1");
+      await refreshNetworking();
       toast.success(
         data.config.enabled
           ? `WireGuard VPN active on wg0 (UDP ${data.config.listen_port})`
@@ -122,6 +138,7 @@ export function WireGuardTab() {
       toast.success(`Created VPN device '${bundle.peer.name}' (${bundle.peer.assigned_ip})`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to create WireGuard device");
+      await refresh();
     } finally {
       creating.set(false);
     }
@@ -134,6 +151,7 @@ export function WireGuardTab() {
       toast.info(`${p.name}: ${res.enabled ? "enabled" : "paused"}`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to toggle device");
+      await refresh();
     }
   }
 
@@ -151,6 +169,7 @@ export function WireGuardTab() {
       toast.info(`Revoked '${p.name}'`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to revoke device");
+      await refresh();
     }
   }
 
@@ -175,6 +194,14 @@ export function WireGuardTab() {
   }
 
   void refresh();
+  let lastRevs = `${hostRev()}:${networkingRev()}`;
+  effect(() => {
+    const cur = `${hostRev()}:${networkingRev()}`;
+    if (cur !== lastRevs) {
+      lastRevs = cur;
+      void refresh();
+    }
+  });
 
   return (
     <div style="display: flex; flex-direction: column; gap: 18px">
@@ -339,7 +366,7 @@ export function WireGuardTab() {
             <For<WireGuardPeerView>
               each={() => snap()?.peers ?? []}
               by={(p) =>
-                `${p.id}:${p.enabled}:${p.online}:${p.rx_bytes}:${p.tx_bytes}:${p.latest_handshake_sec}:${(p.missing_cidrs ?? []).join(",")}`
+                `${refreshTick()}:${p.id}:${p.name}:${p.assigned_ip}:${p.tunnel_mode}:${p.enabled}:${p.online}:${p.rx_bytes}:${p.tx_bytes}:${p.latest_handshake_sec}:${(p.missing_cidrs ?? []).join(",")}`
               }
               fallback={
                 <tr>

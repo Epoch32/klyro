@@ -1,4 +1,4 @@
-import { computed, For, Show, signal } from "@epoch32/visage";
+import { computed, effect, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import { Plus, RefreshCw, RotateCw, ShieldCheck, Trash2, Upload } from "lucide-react";
 import {
@@ -15,9 +15,11 @@ import {
   fmtMem,
   isAdmin,
   offloads,
+  offloadsRev,
   taskDrawerOpen,
   workloads
 } from "../../store";
+import { bindSelectValue } from "../../utils/selectSync";
 
 function fmtInterval(hours: number): string {
   if (hours === 168) return "Weekly (7d)";
@@ -64,6 +66,15 @@ export function BackupsPanel({ workloadId }: { workloadId?: string }) {
       loading.set(false);
     }
   }
+
+  let lastOffloadsRev = offloadsRev();
+  effect(() => {
+    const rev = offloadsRev();
+    if (rev !== lastOffloadsRev) {
+      lastOffloadsRev = rev;
+      void refresh();
+    }
+  });
 
   function openBackupModal() {
     bkpWorkload.set(workloadId ?? workloads()[0]?.id ?? "");
@@ -250,7 +261,7 @@ export function BackupsPanel({ workloadId }: { workloadId?: string }) {
           <tbody>
             <For<BackupRecord>
               each={backups}
-              by={(b) => b.id}
+              by={(b) => `${b.id}:${b.workload_id}:${b.route_id}:${b.stored_bytes}:${b.encrypted}:${b.created_at_ms}`}
               fallback={
                 <tr>
                   <td colSpan={workloadId ? 6 : 7}>
@@ -339,7 +350,9 @@ export function BackupsPanel({ workloadId }: { workloadId?: string }) {
           <tbody>
             <For<BackupSchedule>
               each={schedules}
-              by={(s) => `${s.id}:${s.last_run_ms ?? 0}:${s.enabled}`}
+              by={(s) =>
+                `${s.id}:${s.workload_id}:${s.route_id}:${s.interval_hours}:${s.keep_last}:${s.last_run_ms ?? 0}:${s.enabled}`
+              }
               fallback={
                 <tr>
                   <td colSpan={6}>
@@ -399,6 +412,7 @@ export function BackupsPanel({ workloadId }: { workloadId?: string }) {
                   <label class="field-label">Workload</label>
                   <select
                     class="input mono"
+                    ref={bindSelectValue(bkpWorkload, workloads)}
                     value={bkpWorkload}
                     onChange={(e: Event) =>
                       bkpWorkload.set((e.target as HTMLSelectElement).value)
@@ -415,6 +429,7 @@ export function BackupsPanel({ workloadId }: { workloadId?: string }) {
               <label class="field-label">Destination S3 Offload Route</label>
               <select
                 class="input mono"
+                ref={bindSelectValue(bkpRoute, s3Routes)}
                 value={bkpRoute}
                 onChange={(e: Event) => bkpRoute.set((e.target as HTMLSelectElement).value)}
               >
@@ -464,6 +479,7 @@ export function BackupsPanel({ workloadId }: { workloadId?: string }) {
                   <label class="field-label">Target Scope</label>
                   <select
                     class="input mono"
+                    ref={bindSelectValue(schedWorkload, workloads)}
                     value={schedWorkload}
                     onChange={(e: Event) =>
                       schedWorkload.set((e.target as HTMLSelectElement).value)
@@ -481,6 +497,7 @@ export function BackupsPanel({ workloadId }: { workloadId?: string }) {
               <label class="field-label">Destination S3 Offload Route</label>
               <select
                 class="input mono"
+                ref={bindSelectValue(schedRoute, s3Routes)}
                 value={schedRoute}
                 onChange={(e: Event) => schedRoute.set((e.target as HTMLSelectElement).value)}
               >
@@ -494,6 +511,7 @@ export function BackupsPanel({ workloadId }: { workloadId?: string }) {
                 <label class="field-label">Frequency</label>
                 <select
                   class="input"
+                  ref={bindSelectValue(schedInterval)}
                   value={schedInterval}
                   onChange={(e: Event) =>
                     schedInterval.set((e.target as HTMLSelectElement).value)

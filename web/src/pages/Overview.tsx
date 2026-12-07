@@ -265,7 +265,7 @@ export function OverviewPage() {
               <div class="activity-list">
                 <For<WorkloadItem>
                   each={quickWorkloads}
-                  by={(w) => w.id}
+                  by={(w) => `${w.id}:${w.state}:${w.ip}:${w.vcpus}:${w.memory_bytes}`}
                   fallback={
                     <div class="empty">
                       No workloads yet.{" "}
@@ -425,7 +425,10 @@ export function OverviewPage() {
             <Show when={showServices}>
               {() => (
                 <div class="service-pills">
-                  <For<HostServiceInfo> each={() => host()!.services} by={(s) => s.name}>
+                  <For<HostServiceInfo>
+                    each={() => host()!.services}
+                    by={(s) => `${s.name}:${s.state}:${s.detail}`}
+                  >
                     {(s) => (
                       <span
                         class={

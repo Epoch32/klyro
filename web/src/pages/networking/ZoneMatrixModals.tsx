@@ -3,6 +3,7 @@ import { toast } from "@epoch32/visage/ui";
 import { Copy, Shield } from "lucide-react";
 import type { NetworkZone } from "../../apiRouter";
 import { Modal } from "../../components/Modal";
+import { bindSelectValue } from "../../utils/selectSync";
 import { networks } from "../../store";
 
 export function ZonePolicyModal(props: {
@@ -40,12 +41,13 @@ export function ZonePolicyModal(props: {
               <label class="field-label">From Zone</label>
               <select
                 class="input"
+                ref={bindSelectValue(props.fromZone, props.zones)}
                 value={props.fromZone}
                 onChange={(e: Event) =>
                   props.fromZone.set((e.target as HTMLSelectElement).value)
                 }
               >
-                <For<NetworkZone> each={props.zones} by={(z) => z.id}>
+                <For<NetworkZone> each={props.zones} by={(z) => `${z.id}:${z.label}`}>
                   {(z) => <option value={z.id}>{z.label}</option>}
                 </For>
               </select>
@@ -54,12 +56,13 @@ export function ZonePolicyModal(props: {
               <label class="field-label">To Zone</label>
               <select
                 class="input"
+                ref={bindSelectValue(props.toZone, props.zones)}
                 value={props.toZone}
                 onChange={(e: Event) =>
                   props.toZone.set((e.target as HTMLSelectElement).value)
                 }
               >
-                <For<NetworkZone> each={props.zones} by={(z) => z.id}>
+                <For<NetworkZone> each={props.zones} by={(z) => `${z.id}:${z.label}`}>
                   {(z) => <option value={z.id}>{z.label}</option>}
                 </For>
               </select>

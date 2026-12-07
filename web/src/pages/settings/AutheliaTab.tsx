@@ -1,4 +1,4 @@
-import { For, Show, signal } from "@epoch32/visage";
+import { effect, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import {
   AlertTriangle,
@@ -21,7 +21,7 @@ import {
 } from "../../api";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { CopyChip } from "../../components/CopyChip";
-import { installHostComponent, isAdmin, taskDrawerOpen } from "../../store";
+import { hostRev, installHostComponent, isAdmin, taskDrawerOpen } from "../../store";
 import { EnableLldapModal, OidcClientModal, UserEditorModal } from "./AutheliaModals";
 import { AutheliaPolicyCard } from "./AutheliaPolicyCard";
 
@@ -131,6 +131,14 @@ export function AutheliaTab() {
   }
 
   void refresh();
+  let lastHostRev = hostRev();
+  effect(() => {
+    const rev = hostRev();
+    if (rev !== lastHostRev) {
+      lastHostRev = rev;
+      void refresh();
+    }
+  });
 
   return (
     <Show
@@ -155,7 +163,7 @@ export function AutheliaTab() {
                 <Show when={() => Boolean(snap()?.portal_url)}>
                   {() => (
                     <a
-                      href={snap()!.portal_url}
+                      href={() => snap()?.portal_url ?? ""}
                       target="_blank"
                       rel="noopener noreferrer"
                       class="btn btn-sm"

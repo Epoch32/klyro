@@ -1,4 +1,4 @@
-import { For, onCleanup, Show, signal } from "@epoch32/visage";
+import { computed, effect, For, onCleanup, Show, signal } from "@epoch32/visage";
 import { Link, useNavigate } from "@epoch32/visage/router";
 import { toast } from "@epoch32/visage/ui";
 import {
@@ -14,7 +14,15 @@ import {
 } from "lucide-react";
 import { gamesApi, type GamePreset, type GameServerView } from "../apiGames";
 import { CopyChip } from "../components/CopyChip";
-import { canOperate, host, installHostComponent, isAdmin, taskDrawerOpen } from "../store";
+import {
+  canOperate,
+  gamesRev,
+  host,
+  hostRev,
+  installHostComponent,
+  isAdmin,
+  taskDrawerOpen
+} from "../store";
 import { CreateGameModal } from "./games/CreateGameModal";
 
 function fmtSteamBytes(bytes: number): string {
@@ -71,8 +79,18 @@ export function GamesPage() {
   }
 
   const hostAddr = () => window.location.hostname || host()?.hostname || "localhost";
+  const hasServers = computed(() => servers().length > 0);
 
   void refresh();
+
+  let lastRevs = `${gamesRev()}:${hostRev()}`;
+  effect(() => {
+    const cur = `${gamesRev()}:${hostRev()}`;
+    if (cur !== lastRevs) {
+      lastRevs = cur;
+      void refresh();
+    }
+  });
 
   const poll = setInterval(() => {
     if (servers().some((s) => s.steam_progress !== null)) {
@@ -149,7 +167,7 @@ export function GamesPage() {
       </Show>
 
       {/* Deployed Game Servers */}
-      <Show when={() => servers().length > 0}>
+      <Show when={hasServers}>
         {() => (
           <section style="display: flex; flex-direction: column; gap: 12px">
             <div class="panel-title">Your Servers</div>
@@ -157,7 +175,7 @@ export function GamesPage() {
               <For<GameServerView>
                 each={servers}
                 by={(s) =>
-                  `${s.id}:${s.state}:${s.name}:${s.a2s?.players ?? -1}:${s.primary_port ?? 0}:${s.steam_progress ? `${s.steam_progress.phase}:${s.steam_progress.percent.toFixed(1)}:${s.steam_progress.bytes_done}` : ""}`
+                  `${s.id}:${s.state}:${s.name}:${s.game_name}:${s.cpus}:${s.mem_mib}:${s.artwork.header_url}:${s.a2s?.reachable ?? false}:${s.a2s?.players ?? -1}:${s.a2s?.max_players ?? -1}:${s.primary_port ?? 0}:${hostAddr()}:${s.steam_progress ? `${s.steam_progress.phase}:${s.steam_progress.percent.toFixed(1)}:${s.steam_progress.bytes_done}:${s.steam_progress.bytes_total}` : ""}`
                 }
               >
                 {(s) => {
@@ -384,16 +402,6 @@ export function GamesPage() {
         onClose={() => modalOpen.set(false)}
         onCreated={(id) => {
           void refresh();
-
-  const poll = setInterval(() => {
-    if (servers().some((s) => s.steam_progress !== null)) {
-      void gamesApi
-        .list()
-        .then((list) => servers.set(list.servers))
-        .catch(() => {});
-    }
-  }, 3000);
-  onCleanup(() => clearInterval(poll));
           navigate(`/games/${encodeURIComponent(id)}`);
         }}
       />

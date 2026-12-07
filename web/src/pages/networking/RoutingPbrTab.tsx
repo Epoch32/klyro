@@ -11,7 +11,7 @@ import {
   type VpnGatewayView
 } from "../../apiRouter";
 import { askConfirm } from "../../components/ConfirmDialog";
-import { isAdmin } from "../../store";
+import { isAdmin, refreshNetworking } from "../../store";
 import {
   KernelTablesPanel,
   PolicyRouteModal,
@@ -75,9 +75,11 @@ export function RoutingPbrTab() {
       gwModalOpen.set(false);
       gwName.set("");
       gwConf.set("");
+      await refreshNetworking();
       toast.success("WireGuard exit gateway configured in its own routing table");
     } catch (err: any) {
       toast.error(err?.message || "Failed to add WireGuard exit gateway");
+      await refreshRouter();
     } finally {
       busy.set(false);
     }
@@ -87,9 +89,11 @@ export function RoutingPbrTab() {
     busy.set(true);
     try {
       routerSnap.set(await routerApi.toggleVpnGateway(gw.id));
+      await refreshNetworking();
       toast.info(`${gw.name} ${gw.enabled ? "disabled" : "enabled"}`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to toggle VPN gateway");
+      await refreshRouter();
     } finally {
       busy.set(false);
     }
@@ -106,9 +110,11 @@ export function RoutingPbrTab() {
     busy.set(true);
     try {
       routerSnap.set(await routerApi.deleteVpnGateway(gw.id));
+      await refreshNetworking();
       toast.info(`Removed ${gw.name}`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to delete VPN gateway");
+      await refreshRouter();
     } finally {
       busy.set(false);
     }
@@ -144,6 +150,7 @@ export function RoutingPbrTab() {
       toast.success("Policy route & kill-switch applied");
     } catch (err: any) {
       toast.error(err?.message || "Failed to add policy route");
+      await refreshRouter();
     } finally {
       busy.set(false);
     }
@@ -156,6 +163,7 @@ export function RoutingPbrTab() {
       toast.info(`Policy route "${pr.name}" ${pr.enabled ? "paused" : "enabled"}`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to toggle policy route");
+      await refreshRouter();
     } finally {
       busy.set(false);
     }
@@ -168,6 +176,7 @@ export function RoutingPbrTab() {
       toast.info(`Removed policy route ${pr.name}`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to delete policy route");
+      await refreshRouter();
     } finally {
       busy.set(false);
     }
@@ -199,6 +208,7 @@ export function RoutingPbrTab() {
       toast.success("Static route installed (proto 42)");
     } catch (err: any) {
       toast.error(err?.message || "Failed to add static route");
+      await refreshRouter();
     } finally {
       busy.set(false);
     }
@@ -211,6 +221,7 @@ export function RoutingPbrTab() {
       toast.info(`Route ${r.destination} ${r.enabled ? "disabled" : "enabled"}`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to toggle static route");
+      await refreshRouter();
     } finally {
       busy.set(false);
     }
@@ -223,14 +234,13 @@ export function RoutingPbrTab() {
       toast.info(`Removed route ${r.destination}`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to delete static route");
+      await refreshRouter();
     } finally {
       busy.set(false);
     }
   }
 
-  if (!routerSnap()) {
-    void refreshRouter();
-  }
+  void refreshRouter();
 
   return (
     <div style="display: flex; flex-direction: column; gap: 18px">
@@ -388,7 +398,9 @@ export function RoutingPbrTab() {
                 <tbody>
                   <For<PolicyRouteRule>
                     each={policyRoutes}
-                    by={(r) => `${r.id}:${r.source_cidr}:${r.gateway_id}:${r.kill_switch}:${r.enabled}`}
+                    by={(r) =>
+                      `${r.id}:${r.name}:${r.source_cidr}:${r.gateway_id}:${gatewayLabel(r.gateway_id)}:${r.kill_switch}:${r.priority}:${r.enabled}`
+                    }
                   >
                     {(r) => (
                       <tr style={r.enabled ? "" : "opacity: 0.55"}>
@@ -483,7 +495,9 @@ export function RoutingPbrTab() {
                 <tbody>
                   <For<StaticRouteEntry>
                     each={staticRoutes}
-                    by={(r) => `${r.id}:${r.destination}:${r.gateway}:${r.enabled}`}
+                    by={(r) =>
+                      `${r.id}:${r.destination}:${r.gateway}:${r.interface}:${r.metric ?? ""}:${r.comment}:${r.enabled}`
+                    }
                   >
                     {(r) => (
                       <tr style={r.enabled ? "" : "opacity: 0.55"}>

@@ -1,4 +1,4 @@
-import { computed, For, Show, signal } from "@epoch32/visage";
+import { computed, effect, For, Show, signal } from "@epoch32/visage";
 import { Link } from "@epoch32/visage/router";
 import { toast } from "@epoch32/visage/ui";
 import {
@@ -119,11 +119,13 @@ export function PublishedRoutesTab() {
   }
 
   // If navigated here from `/workloads/:id` ("Publish HTTPS Route"), pre-open modal!
-  const pendingWid = publishRouteWorkloadId();
-  if (pendingWid) {
-    publishRouteWorkloadId.set(null);
-    openNewModal(pendingWid);
-  }
+  effect(() => {
+    const pendingWid = publishRouteWorkloadId();
+    if (pendingWid) {
+      publishRouteWorkloadId.set(null);
+      openNewModal(pendingWid);
+    }
+  });
 
   const filtered = computed<PublishedRoute[]>(() => {
     const f = authFilter();
@@ -150,6 +152,7 @@ export function PublishedRoutesTab() {
       toast.success(`Updated https://${r.hostname}`);
     } catch (err: any) {
       toast.error(err?.message || `Failed to update ${r.hostname}`);
+      await refreshRoutes();
     }
   }
 
@@ -167,6 +170,7 @@ export function PublishedRoutesTab() {
       toast.info(`Unpublished https://${r.hostname}`);
     } catch (err: any) {
       toast.error(err?.message || `Failed to unpublish ${r.hostname}`);
+      await refreshRoutes();
     }
   }
 
@@ -178,6 +182,7 @@ export function PublishedRoutesTab() {
       toast.success("Validated & reloaded Caddy Published Routes");
     } catch (err: any) {
       toast.error(err?.message || "Caddy reload failed");
+      await refreshRoutes();
     } finally {
       reloadBusy.set(false);
     }
@@ -348,7 +353,9 @@ export function PublishedRoutesTab() {
           <tbody>
             <For<PublishedRoute>
               each={filtered}
-              by={(r) => r.hostname}
+              by={(r) =>
+                `${r.hostname}:${r.enabled}:${r.protect_sso}:${r.workload_id ?? ""}:${r.upstream_scheme}:${r.upstream_host}:${r.upstream_port}:${r.tls_internal}:${r.tls_insecure_skip_verify}:${status().klyro_domain ?? ""}:${(status().cookie_domains ?? []).join(",")}:${isAdmin()}`
+              }
               fallback={
                 <tr>
                   <td colSpan={6}>
@@ -489,7 +496,9 @@ export function PublishedRoutesTab() {
               <label class="field-label">Workload Base Domain (optional)</label>
               <input
                 class="input mono"
-                placeholder={status().klyro_domain ? `e.g. apps.otherdomain.com` : "e.g. apps.example.com"}
+                placeholder={() =>
+                  status().klyro_domain ? "e.g. apps.otherdomain.com" : "e.g. apps.example.com"
+                }
                 value={customBaseInput}
                 onInput={(e: Event) =>
                   customBaseInput.set((e.target as HTMLInputElement).value)

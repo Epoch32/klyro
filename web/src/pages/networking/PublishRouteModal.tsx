@@ -5,6 +5,7 @@ import { api, type WorkloadItem } from "../../api";
 import { CopyChip } from "../../components/CopyChip";
 import { Modal } from "../../components/Modal";
 import { publishedRoutes, refreshRoutes, workloads } from "../../store";
+import { bindSelectValue } from "../../utils/selectSync";
 import { analyzeDomainSetup } from "./domainWarning";
 
 const PORT_PRESETS = [80, 3000, 8080, 8096, 8443, 443];
@@ -75,6 +76,7 @@ export function PublishRouteModal(props: { draft: RouteFormDraft }) {
       toast.success(`Published https://${res.route.hostname} and reloaded Caddy`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to publish route");
+      await refreshRoutes();
     } finally {
       d.busy.set(false);
     }
@@ -101,11 +103,12 @@ export function PublishRouteModal(props: { draft: RouteFormDraft }) {
             <label class="field-label">Target Workload (optional — auto-fills SDN IP)</label>
             <select
               class="select"
+              ref={bindSelectValue(d.selectedWorkload, workloads)}
               value={d.selectedWorkload}
               onChange={(e: Event) => onSelectWorkload((e.target as HTMLSelectElement).value)}
             >
               <option value="">Custom IP / LAN Host</option>
-              <For<WorkloadItem> each={workloads} by={(w) => w.id}>
+              <For<WorkloadItem> each={workloads} by={(w) => `${w.id}:${w.ip}:${w.kind}`}>
                 {(w) => (
                   <option value={w.id}>
                     {`${w.id} (${w.ip || "no IP"} · ${w.kind})`}

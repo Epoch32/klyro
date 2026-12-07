@@ -3,6 +3,7 @@ import { toast } from "@epoch32/visage/ui";
 import { api, type FirewallSnapshot, type WorkloadItem } from "../../api";
 import { Modal } from "../../components/Modal";
 import { workloads } from "../../store";
+import { bindSelectValue } from "../../utils/selectSync";
 
 export function AddFirewallRuleModal({
   open,
@@ -188,12 +189,15 @@ export function AddPortForwardModal({
         workload_id: workload() || null,
         comment: comment().trim()
       });
+      const dstIp = targetIp().trim();
       open.set(false);
+      workload.set("");
+      targetIp.set("");
       extPort.set("");
       targetPort.set("");
       comment.set("");
       onSaved(next);
-      toast.success(`Forwarded :${ext} to ${targetIp()}:${dst}`);
+      toast.success(`Forwarded :${ext} to ${dstIp}:${dst}`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to add port forward");
     } finally {
@@ -215,11 +219,12 @@ export function AddPortForwardModal({
             <label class="field-label">Target Workload (optional)</label>
             <select
               class="input mono"
+              ref={bindSelectValue(workload, workloads)}
               value={workload}
               onChange={(e: Event) => selectWorkload((e.target as HTMLSelectElement).value)}
             >
               <option value="">Manual IPv4 target</option>
-              <For<WorkloadItem> each={workloads} by={(w) => w.id}>
+              <For<WorkloadItem> each={workloads} by={(w) => `${w.id}:${w.ip}`}>
                 {(w) => <option value={w.id}>{`${w.id} (${w.ip || "no IP"})`}</option>}
               </For>
             </select>
