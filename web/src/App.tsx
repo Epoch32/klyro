@@ -348,6 +348,17 @@ function Shell() {
                 </div>
               )}
             </Show>
+            <Show when={() => Boolean(auth()?.authenticated && !auth()?.oidc_configured)}>
+              {() => (
+                <Link
+                  href="/settings"
+                  class="badge badge-warn"
+                  style="text-decoration: none"
+                >
+                  <span>Bootstrap Mode — Configure SSO →</span>
+                </Link>
+              )}
+            </Show>
           </div>
 
           <div class="row" style="gap: 8px">

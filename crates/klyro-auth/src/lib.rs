@@ -100,13 +100,14 @@ impl AuthState {
         }
 
         if !self.enforce_auth {
+            let is_bootstrap = self.oidc.is_none();
             return Ok(AuthenticatedUser {
-                sub: "local-dev".into(),
-                username: "dev-admin".into(),
-                email: "dev@localhost".into(),
+                sub: if is_bootstrap { "local-bootstrap" } else { "local-dev" }.into(),
+                username: if is_bootstrap { "local-admin" } else { "dev-admin" }.into(),
+                email: "admin@localhost".into(),
                 role: Role::Admin,
                 groups: vec!["klyro-admins".into()],
-                auth_method: "dev_bypass".into(),
+                auth_method: if is_bootstrap { "local_bootstrap" } else { "dev_bypass" }.into(),
             });
         }
 
@@ -339,15 +340,46 @@ mod tests {
 
         let env_local = render_klyro_oidc_env(&local_cfg);
         assert!(env_local.contains("KLYRO_OIDC_ISSUER=https://klyro.local/authelia"));
+        assert!(env_local.contains("KLYRO_OIDC_INTERNAL_URL=http://127.0.0.1:9091/authelia"));
         assert!(env_local.contains("KLYRO_OIDC_CA_CERT="));
 
         let public_cfg = AutheliaBootstrapConfig::for_domain("klyro.example.com");
         let caddy_pub = render_caddyfile(&public_cfg);
         assert!(caddy_pub.contains("klyro.example.com {"));
         assert!(!caddy_pub.contains("tls internal"));
-        assert!(!render_klyro_oidc_env(&public_cfg).contains("KLYRO_OIDC_CA_CERT="));
+        let env_pub = render_klyro_oidc_env(&public_cfg);
+        assert!(env_pub.contains("KLYRO_OIDC_INTERNAL_URL=http://127.0.0.1:9091/authelia"));
+        assert!(!env_pub.contains("KLYRO_OIDC_CA_CERT="));
 
         let users = render_authelia_users_db(&local_cfg);
         assert!(users.contains("klyro-admins"));
+    }
+
+    #[test]
+    fn oidc_client_rewrites_issuer_urls_to_internal_loopback() {
+        let client = OidcClient::new(OidcConfig {
+            issuer_url: "https://klyro.example.com/authelia".into(),
+            internal_url: Some("http://127.0.0.1:9091/authelia".into()),
+            client_id: "klyro-ui".into(),
+            client_secret: "secret".into(),
+            redirect_uri: "https://klyro.example.com/auth/callback".into(),
+            scopes: vec!["openid".into()],
+            group_mapping: GroupRoleMapping::default(),
+            cookie_secure: true,
+        });
+        let (target, fwd) = client
+            .resolve_backend_target("https://klyro.example.com/authelia/api/oidc/token");
+        assert_eq!(target, "http://127.0.0.1:9091/authelia/api/oidc/token");
+        assert_eq!(fwd, Some(("klyro.example.com".into(), "https".into())));
+
+        let (other, other_fwd) =
+            client.resolve_backend_target("https://other.example.com/authelia/api/oidc/token");
+        assert_eq!(other, "https://other.example.com/authelia/api/oidc/token");
+        assert_eq!(other_fwd, None);
+
+        let (prefix_clash, clash_fwd) =
+            client.resolve_backend_target("https://klyro.example.com/authelia2/token");
+        assert_eq!(prefix_clash, "https://klyro.example.com/authelia2/token");
+        assert_eq!(clash_fwd, None);
     }
 }

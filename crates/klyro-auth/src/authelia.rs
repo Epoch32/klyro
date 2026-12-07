@@ -271,12 +271,19 @@ users:
 
 /// Renders `/etc/klyro/oidc.env` so `klyrod` connects automatically to the bundled Authelia IdP.
 pub fn render_klyro_oidc_env(cfg: &AutheliaBootstrapConfig) -> String {
+    let internal_url = cfg
+        .listen_addr
+        .strip_prefix("tcp://")
+        .map(|rest| format!("http://{rest}"))
+        .unwrap_or_else(|| "http://127.0.0.1:9091/authelia".into());
     let mut env = format!(
         "KLYRO_OIDC_ISSUER={}\n\
+         KLYRO_OIDC_INTERNAL_URL={}\n\
          KLYRO_OIDC_CLIENT_ID={}\n\
          KLYRO_OIDC_CLIENT_SECRET={}\n\
          KLYRO_OIDC_REDIRECT_URI={}/auth/callback\n",
         cfg.authelia_public_url.trim_end_matches('/'),
+        internal_url.trim_end_matches('/'),
         cfg.client_id,
         cfg.client_secret,
         cfg.klyro_public_url.trim_end_matches('/'),

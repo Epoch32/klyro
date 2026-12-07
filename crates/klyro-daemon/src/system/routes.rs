@@ -314,7 +314,10 @@ impl PublishedRoutesManager {
             return Err(err_msg);
         }
 
-        // Zero-downtime reload via Caddy admin API, falling back to systemd reload.
+        // Ensure Caddy auto-restarts on crash, then try zero-downtime reload.
+        // Debian's Caddy 2.6.2 can panic on `caddy reload`, killing the process;
+        // verify Caddy is still active afterward and fall back to `systemctl restart`.
+        super::sso::ensure_caddy_restart_dropin().await;
         let reload = Command::new("caddy")
             .args([
                 "reload",
@@ -327,22 +330,34 @@ impl PublishedRoutesManager {
             .output()
             .await;
 
-        let reloaded = matches!(reload, Ok(ref out) if out.status.success());
+        let reloaded = matches!(reload, Ok(ref out) if out.status.success())
+            && systemd_active("caddy").as_deref() == Some("active");
         if !reloaded {
-            let sys = Command::new("systemctl")
-                .args(["reload-or-restart", "caddy"])
+            let _ = Command::new("systemctl")
+                .args(["reset-failed", "caddy"])
                 .output()
                 .await;
-            if let Ok(out) = sys
-                && !out.status.success()
-            {
-                let msg = format!(
-                    "caddy reload failed: {}",
-                    String::from_utf8_lossy(&out.stderr).trim()
-                );
-                warn!("{msg}");
-                self.set_error(Some(msg.clone()));
-                return Err(msg);
+            let sys = Command::new("systemctl")
+                .args(["restart", "caddy"])
+                .output()
+                .await;
+            match sys {
+                Ok(out) if out.status.success() => {}
+                Ok(out) => {
+                    let msg = format!(
+                        "caddy restart failed: {}",
+                        String::from_utf8_lossy(&out.stderr).trim()
+                    );
+                    warn!("{msg}");
+                    self.set_error(Some(msg.clone()));
+                    return Err(msg);
+                }
+                Err(e) => {
+                    let msg = format!("caddy restart failed: {e}");
+                    warn!("{msg}");
+                    self.set_error(Some(msg.clone()));
+                    return Err(msg);
+                }
             }
         }
 

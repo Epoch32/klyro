@@ -309,9 +309,9 @@ mod tests {
         };
 
         let written = write_setup_output(&etc_dir, &state_dir, &ans).unwrap();
-        assert_eq!(written.len(), 8);
+        assert_eq!(written.len(), 7);
         assert!(etc_dir.join("klyrod.env").exists());
-        assert!(etc_dir.join("oidc.env").exists());
+        assert!(!etc_dir.join("oidc.env").exists());
         assert!(etc_dir.join("caddy/Caddyfile").exists());
         assert!(etc_dir.join("authelia/configuration.yml").exists());
         assert!(etc_dir.join("authelia/users_database.yml").exists());

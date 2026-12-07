@@ -50,6 +50,70 @@ fn read_existing_authelia_storage_key() -> Option<String> {
     None
 }
 
+const CADDY_DROPIN_DIR: &str = "/etc/systemd/system/caddy.service.d";
+const CADDY_DROPIN_PATH: &str = "/etc/systemd/system/caddy.service.d/klyro.conf";
+const CADDY_DROPIN_CONTENT: &str = "\
+# Managed by Klyro — ensure Caddy recovers automatically after a reload or runtime crash
+[Service]
+Restart=on-failure
+RestartSec=2s
+";
+
+/// Ensures Debian's `caddy.service` (which omits `Restart=`) has a systemd drop-in
+/// so Caddy cannot remain permanently dead after a crash (e.g. Caddy 2.6.2 reload panic).
+pub(crate) async fn ensure_caddy_restart_dropin() {
+    if fs::read_to_string(CADDY_DROPIN_PATH).ok().as_deref() == Some(CADDY_DROPIN_CONTENT) {
+        return;
+    }
+    if fs::create_dir_all(CADDY_DROPIN_DIR).is_ok()
+        && fs::write(CADDY_DROPIN_PATH, CADDY_DROPIN_CONTENT).is_ok()
+    {
+        let _ = tokio::process::Command::new("systemctl")
+            .arg("daemon-reload")
+            .output()
+            .await;
+    }
+}
+
+/// Validates `/etc/caddy/Caddyfile`, ensures the restart drop-in is installed, and
+/// cleanly restarts Caddy (avoiding Debian Caddy 2.6.2's `POST /load` reload panic).
+pub(crate) async fn restart_caddy_checked() -> Result<(), String> {
+    ensure_caddy_restart_dropin().await;
+    let val = tokio::process::Command::new("caddy")
+        .args([
+            "validate",
+            "--config",
+            "/etc/caddy/Caddyfile",
+            "--adapter",
+            "caddyfile",
+        ])
+        .output()
+        .await
+        .map_err(|e| format!("caddy validate failed: {e}"))?;
+    if !val.status.success() {
+        let stderr = String::from_utf8_lossy(&val.stderr).trim().to_string();
+        return Err(format!("caddy config invalid: {stderr}"));
+    }
+    let _ = tokio::process::Command::new("systemctl")
+        .args(["reset-failed", "caddy"])
+        .output()
+        .await;
+    let _ = tokio::process::Command::new("systemctl")
+        .args(["enable", "caddy"])
+        .output()
+        .await;
+    let restart = tokio::process::Command::new("systemctl")
+        .args(["restart", "caddy"])
+        .output()
+        .await
+        .map_err(|e| format!("systemctl restart caddy: {e}"))?;
+    if !restart.status.success() {
+        let err = String::from_utf8_lossy(&restart.stderr).trim().to_string();
+        return Err(format!("caddy failed to start: {err}"));
+    }
+    Ok(())
+}
+
 /// Renders and writes `/etc/authelia/*`, `/etc/caddy/Caddyfile`, and `/etc/klyro/oidc.env`,
 /// generates the OIDC RSA signing key if missing, validates with `authelia validate-config`,
 /// and enables + starts `authelia` and `caddy`.
@@ -140,8 +204,6 @@ WantedBy=multi-user.target\n";
     .map_err(|e| format!("write /etc/authelia/users_database.yml: {e}"))?;
     fs::write("/etc/caddy/Caddyfile", render_caddyfile(&cfg))
         .map_err(|e| format!("write /etc/caddy/Caddyfile: {e}"))?;
-    fs::write("/etc/klyro/oidc.env", render_klyro_oidc_env(&cfg))
-        .map_err(|e| format!("write /etc/klyro/oidc.env: {e}"))?;
 
     #[cfg(unix)]
     {
@@ -150,7 +212,6 @@ WantedBy=multi-user.target\n";
             "/etc/authelia/oidc_rsa.pem",
             "/etc/authelia/configuration.yml",
             "/etc/authelia/users_database.yml",
-            "/etc/klyro/oidc.env",
         ] {
             let _ = fs::set_permissions(p, fs::Permissions::from_mode(0o600));
         }
@@ -185,24 +246,33 @@ WantedBy=multi-user.target\n";
         .output()
         .await
         .map_err(|e| format!("systemctl enable authelia: {e}"))?;
-    let _ = tokio::process::Command::new("systemctl")
+    let restart_auth = tokio::process::Command::new("systemctl")
         .args(["restart", "authelia"])
         .output()
-        .await;
-    if !start_auth.status.success() {
-        let err = String::from_utf8_lossy(&start_auth.stderr).trim().to_string();
+        .await
+        .map_err(|e| format!("systemctl restart authelia: {e}"))?;
+    if !start_auth.status.success() || !restart_auth.status.success() {
+        let err = String::from_utf8_lossy(&restart_auth.stderr).trim().to_string();
+        let err = if err.is_empty() {
+            String::from_utf8_lossy(&start_auth.stderr).trim().to_string()
+        } else {
+            err
+        };
         return Err(format!("authelia failed to start: {err}"));
     }
 
     if binary_exists("caddy") {
-        let _ = tokio::process::Command::new("systemctl")
-            .args(["enable", "--now", "caddy"])
-            .output()
-            .await;
-        let _ = tokio::process::Command::new("systemctl")
-            .args(["reload-or-restart", "caddy"])
-            .output()
-            .await;
+        restart_caddy_checked().await?;
+    }
+
+    // Write `/etc/klyro/oidc.env` only after Authelia and Caddy are both validated and running,
+    // so a failed SSO bootstrap never leaves klyrod locked behind a broken OIDC endpoint.
+    fs::write("/etc/klyro/oidc.env", render_klyro_oidc_env(&cfg))
+        .map_err(|e| format!("write /etc/klyro/oidc.env: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions("/etc/klyro/oidc.env", fs::Permissions::from_mode(0o600));
     }
 
     Ok(cfg.klyro_public_url)
@@ -279,6 +349,10 @@ pub async fn control_host_service(
                     .into(),
             );
         }
+    }
+
+    if service == "caddy" && matches!(action, "start" | "restart") {
+        ensure_caddy_restart_dropin().await;
     }
 
     let args: Vec<&str> = match action {

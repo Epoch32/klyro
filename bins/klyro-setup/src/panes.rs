@@ -361,20 +361,41 @@ pub(crate) fn render_done_pane(frame: &mut Frame<'_>, area: Rect, app: &WizardAp
     render_step_title(frame, rows[0], "Setup Complete");
 
     let domain = klyro_auth::normalize_appliance_domain(&app.ans.hostname);
-    let endpoints = vec![
-        kv_dot_row(true, "Web UI", format!("https://{domain}")),
+    let ip = &app.hw.primary_ip;
+    let next_steps = vec![
+        kv_dot_row(true, "Local UI", "http://127.0.0.1:8080 (loopback)".into()),
         Line::raw(""),
-        kv_dot_row(true, "Auth / SSO", format!("https://{domain}/authelia")),
+        Line::styled("Remote host? Forward via SSH tunnel:", Style::default().fg(C_MUTED)),
+        Line::styled(
+            format!("  ssh -L 8080:127.0.0.1:8080 root@{ip}"),
+            Style::default().fg(C_ACCENT),
+        ),
+        Line::styled("  then open http://localhost:8080", Style::default().fg(C_DIM)),
         Line::raw(""),
-        kv_dot_row(true, "gRPC", format!("https://{}:50051", app.hw.primary_ip)),
-        Line::raw(""),
-        kv_dot_row(true, "S3 Gateway", format!("http://{}:9000", app.hw.primary_ip)),
-        Line::raw(""),
-        Line::styled("  klyroctl status", Style::default().fg(C_ACCENT)),
-        Line::styled("  klyroctl workload list", Style::default().fg(C_ACCENT)),
+        Line::styled(
+            format!("Enable HTTPS (https://{domain}):"),
+            Style::default().fg(C_MUTED),
+        ),
+        Line::styled(
+            "  1. Settings -> Appliance Stack -> Install All (or Caddy + Authelia)",
+            Style::default().fg(C_TEXT),
+        ),
+        Line::styled(
+            format!("  2. Click Configure & Start HTTPS + SSO ({domain})"),
+            Style::default().fg(C_TEXT),
+        ),
+        Line::styled(
+            "  3. Ensure TCP 80/443 reach this host (pause CF proxy for 1st cert)",
+            Style::default().fg(C_DIM),
+        ),
     ];
 
-    let mut files = Vec::new();
+    let mut files = vec![
+        kv_dot_row(false, "HTTPS UI", format!("https://{domain} (after step 2)")),
+        kv_dot_row(true, "gRPC", format!("https://{ip}:50051")),
+        kv_dot_row(true, "S3 Gateway", format!("http://{ip}:9000")),
+        Line::raw(""),
+    ];
     for f in &app.written_files {
         files.push(Line::from(vec![
             Span::styled("✓  ", Style::default().fg(C_SAGE)),
@@ -385,23 +406,23 @@ pub(crate) fn render_done_pane(frame: &mut Frame<'_>, area: Rect, app: &WizardAp
     if rows[1].width >= 76 {
         let cols = Layout::default()
             .direction(Direction::Horizontal)
-            .constraints([Constraint::Percentage(52), Constraint::Percentage(48)])
+            .constraints([Constraint::Percentage(56), Constraint::Percentage(44)])
             .spacing(2)
             .split(rows[1]);
         frame.render_widget(
-            Paragraph::new(endpoints)
+            Paragraph::new(next_steps)
                 .wrap(Wrap { trim: false })
-                .block(card_block("Endpoints")),
+                .block(card_block("Next Steps")),
             cols[0],
         );
         frame.render_widget(
             Paragraph::new(files)
                 .wrap(Wrap { trim: false })
-                .block(card_block("Written Files")),
+                .block(card_block("Endpoints & Written Files")),
             cols[1],
         );
     } else {
-        let mut combined = endpoints;
+        let mut combined = next_steps;
         combined.push(Line::raw(""));
         combined.extend(files);
         frame.render_widget(

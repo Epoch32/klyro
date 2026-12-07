@@ -19,6 +19,8 @@ const PENDING_AUTH_TTL_SECS: u64 = 300;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OidcConfig {
     pub issuer_url: String,
+    #[serde(default)]
+    pub internal_url: Option<String>,
     pub client_id: String,
     pub client_secret: String,
     pub redirect_uri: String,
@@ -31,6 +33,10 @@ impl OidcConfig {
     /// Loads OIDC configuration from environment variables (`KLYRO_OIDC_*`) if configured.
     pub fn from_env() -> Option<Self> {
         let issuer_url = std::env::var("KLYRO_OIDC_ISSUER").ok()?;
+        let internal_url = std::env::var("KLYRO_OIDC_INTERNAL_URL")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         let client_id = std::env::var("KLYRO_OIDC_CLIENT_ID").unwrap_or_else(|_| "klyro-ui".into());
         let client_secret = std::env::var("KLYRO_OIDC_CLIENT_SECRET").unwrap_or_default();
         let redirect_uri = std::env::var("KLYRO_OIDC_REDIRECT_URI")
@@ -38,6 +44,7 @@ impl OidcConfig {
         let cookie_secure = redirect_uri.starts_with("https://");
         Some(Self {
             issuer_url,
+            internal_url,
             client_id,
             client_secret,
             redirect_uri,
@@ -184,23 +191,25 @@ impl OidcClient {
             url_encode(&pending.code_verifier),
         );
 
-        let token_raw = http_request(
-            Method::POST,
-            &disc.token_endpoint,
-            Some(("application/x-www-form-urlencoded", form_body)),
-            Some(&format!("Basic {basic_creds}")),
-        )
-        .await?;
+        let token_raw = self
+            .backend_request(
+                Method::POST,
+                &disc.token_endpoint,
+                Some(("application/x-www-form-urlencoded", form_body)),
+                Some(&format!("Basic {basic_creds}")),
+            )
+            .await?;
         let token_resp: TokenResponse = serde_json::from_slice(&token_raw)
             .map_err(|e| AuthError::Oidc(format!("invalid token response: {e}")))?;
 
-        let userinfo_raw = http_request(
-            Method::GET,
-            &disc.userinfo_endpoint,
-            None,
-            Some(&format!("Bearer {}", token_resp.access_token)),
-        )
-        .await?;
+        let userinfo_raw = self
+            .backend_request(
+                Method::GET,
+                &disc.userinfo_endpoint,
+                None,
+                Some(&format!("Bearer {}", token_resp.access_token)),
+            )
+            .await?;
         let info: UserInfoResponse = serde_json::from_slice(&userinfo_raw)
             .map_err(|e| AuthError::Oidc(format!("invalid userinfo response: {e}")))?;
 
@@ -241,13 +250,60 @@ impl OidcClient {
             "{}/.well-known/openid-configuration",
             self.config.issuer_url.trim_end_matches('/')
         );
-        let body = http_request(Method::GET, &url, None, None).await?;
+        let body = self.backend_request(Method::GET, &url, None, None).await?;
         let disc: OidcDiscovery = serde_json::from_slice(&body)
             .map_err(|e| AuthError::Oidc(format!("invalid OIDC discovery document: {e}")))?;
         if let Ok(mut guard) = self.discovery.write() {
             *guard = Some(disc.clone());
         }
         Ok(disc)
+    }
+
+    async fn backend_request(
+        &self,
+        method: Method,
+        public_url: &str,
+        content_and_body: Option<(&str, String)>,
+        auth_header: Option<&str>,
+    ) -> Result<Vec<u8>, AuthError> {
+        let (target_url, forwarded) = self.resolve_backend_target(public_url);
+        let fwd_ref = forwarded
+            .as_ref()
+            .map(|(host, proto)| (host.as_str(), proto.as_str()));
+        http_request(method, &target_url, content_and_body, auth_header, fwd_ref).await
+    }
+
+    /// Rewrites issuer-scoped backend requests (discovery/token/userinfo) to `internal_url`
+    /// (e.g. `http://127.0.0.1:9091/authelia`) while preserving the public `Host` and
+    /// `X-Forwarded-Proto` headers so Authelia serves requests without routing out through
+    /// public DNS / Cloudflare / hairpin NAT.
+    pub(crate) fn resolve_backend_target(
+        &self,
+        public_url: &str,
+    ) -> (String, Option<(String, String)>) {
+        let Some(internal_raw) = self.config.internal_url.as_deref() else {
+            return (public_url.to_string(), None);
+        };
+        let issuer_base = self.config.issuer_url.trim_end_matches('/');
+        let Some(suffix) = public_url.strip_prefix(issuer_base) else {
+            return (public_url.to_string(), None);
+        };
+        if !suffix.is_empty() && !suffix.starts_with('/') && !suffix.starts_with('?') {
+            return (public_url.to_string(), None);
+        }
+        let Ok(pub_uri) = public_url.parse::<Uri>() else {
+            return (public_url.to_string(), None);
+        };
+        let Some(pub_host) = pub_uri.host() else {
+            return (public_url.to_string(), None);
+        };
+        let host_hdr = match pub_uri.port_u16() {
+            Some(port) => format!("{pub_host}:{port}"),
+            None => pub_host.to_string(),
+        };
+        let proto = pub_uri.scheme_str().unwrap_or("https").to_string();
+        let target = format!("{}{suffix}", internal_raw.trim_end_matches('/'));
+        (target, Some((host_hdr, proto)))
     }
 }
 
@@ -283,6 +339,7 @@ async fn http_request(
     raw_url: &str,
     content_and_body: Option<(&str, String)>,
     auth_header: Option<&str>,
+    forwarded: Option<(&str, &str)>,
 ) -> Result<Vec<u8>, AuthError> {
     let uri: Uri = raw_url
         .parse()
@@ -297,7 +354,9 @@ async fn http_request(
         .path_and_query()
         .map(|pq| pq.as_str())
         .unwrap_or("/");
-    let host_header = if uri.port_u16().is_some() {
+    let host_header = if let Some((fwd_host, _)) = forwarded {
+        fwd_host.to_string()
+    } else if uri.port_u16().is_some() {
         format!("{host}:{port}")
     } else {
         host.to_string()
@@ -309,6 +368,9 @@ async fn http_request(
         .header("host", host_header)
         .header("user-agent", "klyro-control-plane/0.1")
         .header("accept", "application/json");
+    if let Some((_, fwd_proto)) = forwarded {
+        req_builder = req_builder.header("x-forwarded-proto", fwd_proto);
+    }
     if let Some(auth) = auth_header {
         req_builder = req_builder.header(AUTHORIZATION, auth);
     }

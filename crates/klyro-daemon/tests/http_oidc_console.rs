@@ -84,6 +84,7 @@ async fn authelia_oidc_pkce_cookie_and_rbac_end_to_end() {
         b"test-cluster-session-key",
         Some(OidcConfig {
             issuer_url: issuer,
+            internal_url: None,
             client_id: "klyro-ui".into(),
             client_secret: "secret".into(),
             redirect_uri: "http://127.0.0.1:8080/auth/callback".into(),

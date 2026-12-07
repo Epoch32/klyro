@@ -137,7 +137,11 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
         let (extra_subnets, static_leases) = net_router.build_dnsmasq_dhcp();
         dnsmasq.set_router_dhcp(extra_subnets, static_leases);
     }
-    let auth = AuthState::new(&session_subkey, OidcConfig::from_env(), !cfg.insecure);
+    let oidc_cfg = OidcConfig::from_env();
+    // Loopback-only `:8080` stays in local bootstrap admin mode until OIDC is configured via
+    // Settings -> Appliance Stack -> Configure & Start HTTPS + SSO (`/etc/klyro/oidc.env`).
+    let enforce_auth = !cfg.insecure && oidc_cfg.is_some();
+    let auth = AuthState::new(&session_subkey, oidc_cfg, enforce_auth);
 
     let svc = ControlService {
         raft,
