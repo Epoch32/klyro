@@ -61,6 +61,18 @@ export interface QuickShareMountResponse {
   message: string;
 }
 
+export interface VmCheckpointInfo {
+  id: string;
+  workload_id: string;
+  label: string;
+  vmm: string;
+  includes_ram: boolean;
+  ram_bytes: number;
+  disk_bytes: number;
+  total_bytes: number;
+  created_at_ms: number;
+}
+
 async function jsonRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     credentials: "include",
@@ -138,6 +150,51 @@ export const workloadExtrasApi = {
 
   detectPorts: (id: string) =>
     jsonRequest<WorkloadPortsResponse>(`/v1/workloads/${encodeURIComponent(id)}/ports`),
+
+  pauseWorkload: (id: string) =>
+    jsonRequest<{ ok: boolean; paused: boolean; message: string }>(
+      `/v1/workloads/${encodeURIComponent(id)}/pause`,
+      { method: "POST" }
+    ),
+
+  resumeWorkload: (id: string) =>
+    jsonRequest<{ ok: boolean; paused: boolean; message: string }>(
+      `/v1/workloads/${encodeURIComponent(id)}/resume`,
+      { method: "POST" }
+    ),
+
+  listCheckpoints: (id: string) =>
+    jsonRequest<{ workload_id: string; paused: boolean; checkpoints: VmCheckpointInfo[] }>(
+      `/v1/workloads/${encodeURIComponent(id)}/checkpoints`
+    ),
+
+  createCheckpoint: (id: string, label: string, includeRam = true) =>
+    jsonRequest<VmCheckpointInfo>(`/v1/workloads/${encodeURIComponent(id)}/checkpoints`, {
+      method: "POST",
+      body: JSON.stringify({ label, include_ram: includeRam })
+    }),
+
+  restoreCheckpoint: (id: string, ckptId: string, restart = true) =>
+    jsonRequest<{ ok: boolean }>(
+      `/v1/workloads/${encodeURIComponent(id)}/checkpoints/${encodeURIComponent(ckptId)}/restore`,
+      { method: "POST", body: JSON.stringify({ restart }) }
+    ),
+
+  branchCheckpoint: (
+    id: string,
+    ckptId: string,
+    payload: { new_id: string; network?: string; dns_name?: string; start_now?: boolean }
+  ) =>
+    jsonRequest<{ ok: boolean; new_id: string; message: string }>(
+      `/v1/workloads/${encodeURIComponent(id)}/checkpoints/${encodeURIComponent(ckptId)}/branch`,
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+
+  deleteCheckpoint: (id: string, ckptId: string) =>
+    jsonRequest<{ deleted: boolean }>(
+      `/v1/workloads/${encodeURIComponent(id)}/checkpoints/${encodeURIComponent(ckptId)}`,
+      { method: "DELETE" }
+    ),
 
   fileRoots: (id: string) =>
     jsonRequest<{ workload_id: string; roots: WorkloadFileRoot[] }>(

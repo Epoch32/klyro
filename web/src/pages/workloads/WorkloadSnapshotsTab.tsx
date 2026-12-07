@@ -5,12 +5,17 @@ import { api, type LocalSnapshotRecord } from "../../api";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { Modal } from "../../components/Modal";
 import { canOperate, fmtAgo, fmtMem, isAdmin, refreshCore, workloadsRev } from "../../store";
+import { VmLiveStatePanel } from "./VmLiveStatePanel";
 
 export function WorkloadSnapshotsTab({
   workloadId,
+  isVm,
+  isRunning,
   onMutated
 }: {
   workloadId: string;
+  isVm?: () => boolean;
+  isRunning?: () => boolean;
   onMutated: () => Promise<void>;
 }) {
   const snapshots = signal<LocalSnapshotRecord[]>([]);
@@ -98,7 +103,17 @@ export function WorkloadSnapshotsTab({
   });
 
   return (
-    <section class="table-shell">
+    <div style="display: flex; flex-direction: column; gap: 18px">
+      <Show when={() => Boolean(isVm?.())}>
+        {() => (
+          <VmLiveStatePanel
+            workloadId={workloadId}
+            isRunning={() => Boolean(isRunning?.())}
+            onMutated={onMutated}
+          />
+        )}
+      </Show>
+      <section class="table-shell">
       <div class="table-bar">
         <div class="row" style="gap: 8px">
           <Layers size={15} />
@@ -230,6 +245,7 @@ export function WorkloadSnapshotsTab({
           </form>
         )}
       </Modal>
-    </section>
+      </section>
+    </div>
   );
 }

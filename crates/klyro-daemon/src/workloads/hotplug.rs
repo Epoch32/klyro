@@ -272,12 +272,24 @@ async fn hotunplug_lxc_nic(pid: u32, nic_idx: usize) -> Result<(), String> {
 /// Sends an HTTP/1.1 `PUT` JSON request over a Cloud Hypervisor Unix domain API socket.
 /// Parses headers + `Content-Length` directly instead of waiting for EOF so Cloud Hypervisor's
 /// keep-alive `micro_http` server never causes a read timeout.
-async fn ch_api_put(sock: &Path, endpoint: &str, body: &serde_json::Value) -> Result<(), String> {
-    let payload = body.to_string();
-    let req = format!(
-        "PUT {endpoint} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{payload}",
-        payload.len()
-    );
+pub(crate) async fn ch_api_put(
+    sock: &Path,
+    endpoint: &str,
+    body: &serde_json::Value,
+) -> Result<(), String> {
+    let payload = if body.is_null() {
+        String::new()
+    } else {
+        body.to_string()
+    };
+    let req = if payload.is_empty() {
+        format!("PUT {endpoint} HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n")
+    } else {
+        format!(
+            "PUT {endpoint} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{payload}",
+            payload.len()
+        )
+    };
     let stream = tokio::time::timeout(Duration::from_secs(3), UnixStream::connect(sock))
         .await
         .map_err(|_| format!("timed out connecting to Cloud Hypervisor socket '{}'", sock.display()))?
@@ -342,7 +354,7 @@ async fn ch_api_put(sock: &Path, endpoint: &str, body: &serde_json::Value) -> Re
 }
 
 /// Executes one or more QMP JSON-RPC commands over a QEMU Unix socket.
-async fn qmp_execute(sock: &Path, commands: &[serde_json::Value]) -> Result<(), String> {
+pub(crate) async fn qmp_execute(sock: &Path, commands: &[serde_json::Value]) -> Result<(), String> {
     let stream = tokio::time::timeout(Duration::from_secs(3), UnixStream::connect(sock))
         .await
         .map_err(|_| format!("timed out connecting to QEMU QMP socket '{}'", sock.display()))?

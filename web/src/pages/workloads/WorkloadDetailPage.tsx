@@ -431,7 +431,14 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
             label: "Snapshots",
             content: () => (
               <Show when={() => activeTab() === "snapshots"}>
-                {() => <WorkloadSnapshotsTab workloadId={id} onMutated={loadDetail} />}
+                {() => (
+                  <WorkloadSnapshotsTab
+                    workloadId={id}
+                    isVm={() => inspected()?.workload.kind.startsWith("vm") ?? false}
+                    isRunning={() => inspected()?.workload.state === "running"}
+                    onMutated={loadDetail}
+                  />
+                )}
               </Show>
             )
           },

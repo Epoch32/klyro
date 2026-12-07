@@ -22,6 +22,7 @@ mod workload_clone;
 mod workload_edit;
 mod workload_files;
 mod workload_ops;
+mod workload_state;
 mod workload_storage;
 mod workloads;
 
@@ -49,6 +50,7 @@ use self::workload_clone::*;
 use self::workload_edit::*;
 use self::workload_files::*;
 use self::workload_ops::*;
+use self::workload_state::*;
 use self::workload_storage::*;
 use self::workloads::*;
 
@@ -349,6 +351,24 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/workloads/{id}/start", post(http_start_workload))
         .route("/v1/workloads/{id}/stop", post(http_stop_workload))
         .route("/v1/workloads/{id}/restart", post(http_restart_workload))
+        .route("/v1/workloads/{id}/pause", post(http_pause_workload))
+        .route("/v1/workloads/{id}/resume", post(http_resume_workload))
+        .route(
+            "/v1/workloads/{id}/checkpoints",
+            get(http_list_checkpoints).post(http_create_checkpoint),
+        )
+        .route(
+            "/v1/workloads/{id}/checkpoints/{ckpt_id}",
+            delete(http_delete_checkpoint),
+        )
+        .route(
+            "/v1/workloads/{id}/checkpoints/{ckpt_id}/restore",
+            post(http_restore_checkpoint),
+        )
+        .route(
+            "/v1/workloads/{id}/checkpoints/{ckpt_id}/branch",
+            post(http_branch_checkpoint),
+        )
         .route("/v1/workloads/{id}/clone", post(http_clone_workload))
         .route("/v1/workloads/{id}/save-template", post(http_save_workload_template))
         .route("/v1/workloads/{id}/mounts/quick-share", post(http_quick_share_mount))

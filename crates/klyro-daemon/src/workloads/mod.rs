@@ -1,5 +1,6 @@
 mod hotplug;
 mod lifecycle;
+pub mod live_state;
 pub mod metrics;
 mod vm_net;
 
@@ -111,6 +112,7 @@ pub struct WorkloadSupervisor {
     pub(crate) network_bridges: Arc<RwLock<BTreeMap<String, String>>>,
     pub(crate) console: ConsoleManager,
     pub(crate) runtimes: Arc<RwLock<BTreeMap<String, RuntimeEntry>>>,
+    pub(crate) paused_vms: Arc<RwLock<std::collections::BTreeSet<String>>>,
     pub(crate) metrics: metrics::WorkloadMetricsStore,
 }
 
@@ -178,6 +180,7 @@ impl WorkloadSupervisor {
             network_bridges: Arc::new(RwLock::new(BTreeMap::new())),
             console,
             runtimes: Arc::new(RwLock::new(initial)),
+            paused_vms: Arc::new(RwLock::new(std::collections::BTreeSet::new())),
             metrics: metrics::WorkloadMetricsStore::default(),
         }
     }
