@@ -5,25 +5,32 @@ use std::path::{Path, PathBuf};
 use tokio::process::Command;
 
 impl WorkloadSupervisor {
-    pub(crate) async fn prepare_vm_root_disk(&self, id: &str, image_ref: &str) -> Result<PathBuf, String> {
+    pub(crate) async fn prepare_vm_root_disk(
+        &self,
+        id: &str,
+        image_ref: &str,
+    ) -> Result<(PathBuf, Option<PathBuf>), String> {
         // Explicit block devices / ZFS / LVM / offload URIs are attached directly.
         if image_ref.starts_with("zfs://")
             || image_ref.starts_with("lvm://")
             || image_ref.starts_with("offload.")
             || image_ref.starts_with("/dev/")
         {
-            return Ok(PathBuf::from(image_ref));
-        }
-
-        // Reuse existing per-VM writable disk if already provisioned.
-        let vm_disk = self.disks_dir.join(format!("{id}.raw"));
-        if vm_disk.is_file() {
-            return Ok(vm_disk);
+            return Ok((PathBuf::from(image_ref), None));
         }
 
         let resolved = klyro_vmm::storage::resolve_disk_source(image_ref, &self.vmm.images_dir)
             .map_err(|e| e.to_string())?;
         let src = PathBuf::from(&resolved);
+        let is_iso = src.extension().and_then(|e| e.to_str()) == Some("iso");
+
+        // Reuse existing per-VM writable disk if already provisioned.
+        let vm_disk = self.disks_dir.join(format!("{id}.raw"));
+        if vm_disk.is_file() {
+            let iso = if is_iso && src.is_file() { Some(src) } else { None };
+            return Ok((vm_disk, iso));
+        }
+
         if !src.is_file() {
             return Err(format!(
                 "Base image '{image_ref}' not found in {} — download it first in Storage & Images.",
@@ -31,9 +38,17 @@ impl WorkloadSupervisor {
             ));
         }
 
-        // ISO images are booted directly read-only without conversion.
-        if src.extension().and_then(|e| e.to_str()) == Some("iso") {
-            return Ok(src);
+        // ISO installer images get a sparse 32 GiB writable root disk + CD-ROM ISO attached.
+        if is_iso {
+            let file = fs::OpenOptions::new()
+                .create(true)
+                .truncate(true)
+                .write(true)
+                .open(&vm_disk)
+                .map_err(|e| format!("failed to allocate sparse VM disk: {e}"))?;
+            file.set_len(32 * 1024 * 1024 * 1024)
+                .map_err(|e| format!("failed to size sparse VM disk: {e}"))?;
+            return Ok((vm_disk, Some(src)));
         }
 
         // Convert qcow2/img to an isolated per-VM raw disk via qemu-img, or reflink-copy if raw.
@@ -78,8 +93,17 @@ impl WorkloadSupervisor {
                 ));
             }
         }
+        // Ensure cloud images (which often ship at ~2 GiB) have at least a 20 GiB sparse virtual
+        // disk so cloud-init's growpart/resizefs expands `/` automatically on first boot.
+        const MIN_VM_DISK_BYTES: u64 = 20 * 1024 * 1024 * 1024;
+        if let Ok(meta) = fs::metadata(&tmp)
+            && meta.len() < MIN_VM_DISK_BYTES
+            && let Ok(f) = fs::OpenOptions::new().write(true).open(&tmp)
+        {
+            let _ = f.set_len(MIN_VM_DISK_BYTES);
+        }
         fs::rename(&tmp, &vm_disk).map_err(|e| format!("finalize VM disk: {e}"))?;
-        Ok(vm_disk)
+        Ok((vm_disk, None))
     }
 
     pub fn reset_vm_disk(&self, id: &str) {

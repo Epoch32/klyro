@@ -7,7 +7,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use klyro_auth::Role;
-use klyro_core::manifest::{MountMode, MountSpec, RestartPolicy, Workload};
+use klyro_core::manifest::{MountMode, MountSpec, RestartPolicy, VmmKind, Workload};
 use klyro_core::types::{ByteSize, Hostname, MountMap, MountPath, NetworkRef};
 use klyro_raft::StateCommand;
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,7 @@ fn default_rw() -> String {
 pub(crate) struct UpdateWorkloadBody {
     vcpus: Option<u32>,
     memory: Option<String>,
+    vmm: Option<String>,
     image: Option<String>,
     network: Option<String>,
     start_on_boot: Option<bool>,
@@ -143,6 +144,13 @@ pub(crate) async fn http_update_workload(
             }
             if let Some(m) = parsed_mem {
                 vm.resources.memory = m;
+            }
+            if let Some(vmm_str) = body.vmm.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                vm.vmm = if vmm_str.eq_ignore_ascii_case("qemu") {
+                    VmmKind::Qemu
+                } else {
+                    VmmKind::CloudHypervisor
+                };
             }
             if let Some(img) = body.image.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                 vm.image = img.to_string();

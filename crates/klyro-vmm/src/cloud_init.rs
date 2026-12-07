@@ -91,11 +91,18 @@ pub fn write_nocloud_seed_iso(
         cfg.hostname.trim().to_string()
     };
 
-    let meta_data = format!(
-        "instance-id: {instance_id}\nlocal-hostname: {hostname}\n"
-    );
     let user_data = render_user_data(&hostname, cfg);
     let network_config = render_network_config(cfg, net);
+    // Include a deterministic hash of user_data + network_config in instance-id so editing
+    // Cloud-Init settings and restarting the VM re-applies them cleanly without wiping the disk.
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in user_data.as_bytes().iter().chain(network_config.as_bytes()) {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    let meta_data = format!(
+        "instance-id: {instance_id}-{h:08x}\nlocal-hostname: {hostname}\n"
+    );
 
     let iso_bytes = build_joliet_iso(
         "cidata",
@@ -217,7 +224,7 @@ pub fn render_network_config(cfg: &CloudInitConfig, net: &CloudInitNet) -> Strin
         out.push_str("    dhcp4: false\n");
         out.push_str(&format!("    addresses:\n      - {}/{}\n", net.ip, net.prefix_len));
         out.push_str(&format!(
-            "    routes:\n      - to: default\n        via: {}\n",
+            "    routes:\n      - to: 0.0.0.0/0\n        via: {}\n",
             net.gateway
         ));
         let dns: Vec<&str> = cfg
@@ -238,9 +245,10 @@ pub fn render_network_config(cfg: &CloudInitConfig, net: &CloudInitNet) -> Strin
         }
         out.push_str("      addresses:\n");
         if dns.is_empty() {
-            // Point guests at the Klyro SDN gateway (`dnsmasq` on `nxbr0:53`) for
-            // internal hostname resolution + upstream recursive forwarding.
+            // Point guests at the Klyro SDN gateway (`dnsmasq` on `:53`) for internal `.klyro`
+            // resolution, with 1.1.1.1 fallback so guests still have internet if dnsmasq is off.
             out.push_str(&format!("        - {}\n", net.gateway));
+            out.push_str("        - 1.1.1.1\n");
         } else {
             for ns in dns {
                 out.push_str(&format!("        - {}\n", yaml_quote(ns)));

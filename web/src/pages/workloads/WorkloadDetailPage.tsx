@@ -20,6 +20,7 @@ import {
 } from "../../components/CloudInitForm";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { CopyChip } from "../../components/CopyChip";
+import { VncDisplay } from "../../components/VncDisplay";
 import { WebTerminal } from "../../components/WebTerminal";
 import {
   canOperate,
@@ -45,6 +46,7 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
   const liveLogs = signal<boolean>(true);
   const { tab: activeTab, setTab: setActiveTab } = createUrlTab("summary", [
     "summary",
+    "display",
     "edit",
     "snapshots",
     "backups",
@@ -416,6 +418,15 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
                   </Show>
                 </div>
               </section>
+            )
+          },
+          {
+            value: "display",
+            label: "Display (GUI)",
+            content: () => (
+              <Show when={() => activeTab() === "display"}>
+                {() => <VncDisplay workloadId={id} />}
+              </Show>
             )
           },
           {

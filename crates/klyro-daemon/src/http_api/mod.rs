@@ -3,6 +3,7 @@ mod backups;
 mod cloud_mounts;
 mod cluster;
 mod console;
+mod display;
 mod firewall;
 mod games;
 mod host;
@@ -24,6 +25,7 @@ use self::backups::*;
 use self::cloud_mounts::*;
 use self::cluster::*;
 use self::console::*;
+use self::display::*;
 use self::firewall::*;
 use self::games::*;
 use self::host::*;
@@ -324,6 +326,8 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/workloads/{id}/cloud-init", put(http_update_cloud_init))
         .route("/v1/workloads/{id}/logs", get(http_workload_logs))
         .route("/v1/workloads/{id}/logs/stream", get(http_workload_logs_stream))
+        .route("/v1/workloads/{id}/display/info", get(http_workload_display_info))
+        .route("/v1/workloads/{id}/display/ws", get(http_workload_display_ws))
         .route("/v1/workloads/{id}/start", post(http_start_workload))
         .route("/v1/workloads/{id}/stop", post(http_stop_workload))
         .route("/v1/workloads/{id}/restart", post(http_restart_workload))

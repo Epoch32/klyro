@@ -15,13 +15,17 @@ impl DnsmasqManager {
         out.push_str(&format!("interface={}\n", self.bridge));
         out.push_str("interface=wg0\n");
         out.push_str("no-dhcp-interface=wg0\n");
-        out.push_str(&format!("listen-address={}\n", self.gateway));
-        let extras = self.extra_subnets();
+        let mut seen_gws = BTreeSet::new();
+        seen_gws.insert(self.gateway);
+        let extras: Vec<_> = self
+            .extra_subnets()
+            .into_iter()
+            .filter(|sub| seen_gws.insert(sub.gateway))
+            .collect();
         for sub in &extras {
             out.push_str(&format!("interface={}\n", sub.bridge));
-            out.push_str(&format!("listen-address={}\n", sub.gateway));
         }
-        out.push_str("bind-interfaces\n");
+        out.push_str("bind-dynamic\n");
         out.push_str("except-interface=lo\n");
         out.push_str("no-hosts\n");
         out.push_str("no-resolv\n");

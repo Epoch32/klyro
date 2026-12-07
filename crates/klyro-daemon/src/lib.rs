@@ -164,13 +164,14 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
     };
     svc.sync_live_engines(&svc.raft.state())
         .map_err(anyhow::Error::msg)?;
-    if svc.net_router.has_active_config() {
-        let boot_svc = svc.clone();
-        tokio::spawn(async move {
+    let boot_svc = svc.clone();
+    tokio::spawn(async move {
+        boot_svc.firewall.reconcile_on_boot().await;
+        if boot_svc.net_router.has_active_config() {
             boot_svc.net_router.reconcile_on_boot().await;
             let _ = boot_svc.sync_dnsmasq().await;
-        });
-    }
+        }
+    });
 
     Ok((svc, pki))
 }

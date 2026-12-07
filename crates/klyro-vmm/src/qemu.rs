@@ -12,6 +12,7 @@ pub fn plan_qemu(
 ) -> Result<LaunchPlan, VmmError> {
     let qmp_socket = run_dir.join(format!("{id}.qmp.sock"));
     let serial_sock = run_dir.join(format!("{id}.serial.sock"));
+    let vnc_sock = run_dir.join(format!("{id}.vnc.sock"));
     let mem_mib = (spec.resources.memory.as_bytes() / (1024 * 1024)).max(128);
 
     let mut args = vec![
@@ -25,8 +26,14 @@ pub fn plan_qemu(
         spec.resources.vcpus.to_string(),
         "-m".into(),
         format!("{mem_mib}M"),
-        "-display".into(),
-        "none".into(),
+        "-vga".into(),
+        "virtio".into(),
+        "-device".into(),
+        "qemu-xhci".into(),
+        "-device".into(),
+        "usb-tablet".into(),
+        "-vnc".into(),
+        format!("unix:{}", vnc_sock.display()),
         "-serial".into(),
         format!("unix:{},server,nowait", serial_sock.display()),
         "-qmp".into(),
@@ -37,8 +44,17 @@ pub fn plan_qemu(
     args.push("-drive".into());
     args.push(format!("file={root_img},if=virtio,format=raw"));
 
+    let mut has_install_iso = false;
     for (idx, disk) in spec.disks.iter().enumerate() {
         let dev = resolve_disk_source(&disk.source, images_dir)?;
+        let is_install_cd = disk.name.as_str() == "install_iso"
+            || (dev.ends_with(".iso") && disk.name.as_str() != "cidata");
+        if is_install_cd {
+            has_install_iso = true;
+            args.push("-drive".into());
+            args.push(format!("file={dev},media=cdrom,readonly=on"));
+            continue;
+        }
         let ro = if dev.ends_with(".iso") { ",readonly=on" } else { "" };
         match disk.bus {
             DiskBus::VirtioBlk => {
@@ -57,6 +73,10 @@ pub fn plan_qemu(
                 args.push(format!("nvme,serial={id}_{idx},drive={drive_id}"));
             }
         }
+    }
+    if has_install_iso {
+        args.push("-boot".into());
+        args.push("order=dc,menu=on".into());
     }
 
     let mac = deterministic_mac(id);

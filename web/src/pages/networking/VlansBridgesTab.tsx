@@ -97,9 +97,19 @@ export function VlansBridgesTab() {
   function switchMode(next: "vlan" | "isolated") {
     mode.set(next);
     if (next === "isolated") {
-      name.set("Isolated Lab");
-      bridgeName.set("br-lab");
-      cidr.set("10.42.90.1/24");
+      const usedCidrs = new Set(vlans().map((v) => v.cidr.split(".")[2]));
+      const usedBrs = new Set(vlans().map((v) => v.bridge_name));
+      let octet = 90;
+      while (usedCidrs.has(String(octet)) && octet < 250) octet += 1;
+      let br = "br-lab";
+      let idx = 2;
+      while (usedBrs.has(br)) {
+        br = `br-lab${idx}`;
+        idx += 1;
+      }
+      name.set(br === "br-lab" ? "Isolated Lab" : `Isolated Lab ${idx - 1}`);
+      bridgeName.set(br);
+      cidr.set(`10.42.${octet}.1/24`);
       zone.set("lab");
     } else {
       const vid = Number(vlanId()) || 20;

@@ -27,6 +27,7 @@ export function WorkloadEditTab({
 }) {
   const vcpus = signal("2");
   const memory = signal("2GiB");
+  const vmm = signal("cloud_hypervisor");
   const image = signal("");
   const network = signal("sdn.default");
   const dnsName = signal("");
@@ -78,6 +79,7 @@ export function WorkloadEditTab({
     if (!det || hydrated()) return;
     vcpus.set(String(det.workload.vcpus || 2));
     memory.set(formatMemoryInput(det.workload.memory_bytes || 2 * 1024 ** 3));
+    vmm.set(det.workload.kind.includes("qemu") ? "qemu" : "cloud_hypervisor");
     image.set(det.image || "");
     network.set(det.network || "sdn.default");
     dnsName.set(det.workload.dns_name || "");
@@ -144,6 +146,7 @@ export function WorkloadEditTab({
       const res = await api.updateWorkload(workloadId, {
         vcpus: Math.max(1, Number(vcpus()) || 1),
         memory: memory().trim() || "2GiB",
+        vmm: isVm() ? vmm() : undefined,
         image: image().trim() || undefined,
         network: network().trim() || undefined,
         start_on_boot: startOnBoot(),
@@ -212,25 +215,42 @@ export function WorkloadEditTab({
         <div class="field-row">
           <Show when={isVm}>
             {() => (
-              <div class="field">
-                <label class="field-label">Base Image / ISO</label>
-                <select
-                  class="input mono"
-                  value={image}
-                  onChange={(e: Event) => image.set((e.target as HTMLSelectElement).value)}
-                >
-                  <For<string>
-                    each={vmImageChoices}
-                    by={(img) => `${img}:${image() === img}`}
+              <>
+                <div class="field">
+                  <label class="field-label">Hypervisor VMM</label>
+                  <select
+                    class="input"
+                    value={vmm}
+                    onChange={(e: Event) => vmm.set((e.target as HTMLSelectElement).value)}
                   >
-                    {(img) => (
-                      <option value={img} selected={img === image()}>
-                        {img}
-                      </option>
-                    )}
-                  </For>
-                </select>
-              </div>
+                    <option value="cloud_hypervisor" selected={vmm() === "cloud_hypervisor"}>
+                      Cloud Hypervisor (headless + fast)
+                    </option>
+                    <option value="qemu" selected={vmm() === "qemu"}>
+                      QEMU / KVM (VirtIO-VGA Display + ISO)
+                    </option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="field-label">Base Image / ISO</label>
+                  <select
+                    class="input mono"
+                    value={image}
+                    onChange={(e: Event) => image.set((e.target as HTMLSelectElement).value)}
+                  >
+                    <For<string>
+                      each={vmImageChoices}
+                      by={(img) => `${img}:${image() === img}`}
+                    >
+                      {(img) => (
+                        <option value={img} selected={img === image()}>
+                          {img}
+                        </option>
+                      )}
+                    </For>
+                  </select>
+                </div>
+              </>
             )}
           </Show>
           <div class="field">

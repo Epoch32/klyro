@@ -117,6 +117,7 @@ pub struct DnsmasqManager {
     pub(crate) extra_subnets: Arc<RwLock<Vec<ExtraDhcpSubnet>>>,
     pub(crate) static_leases: Arc<RwLock<Vec<StaticDhcpLease>>>,
     pub(crate) last_error: Arc<RwLock<Option<String>>>,
+    pub(crate) sync_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl DnsmasqManager {
@@ -143,6 +144,7 @@ impl DnsmasqManager {
             extra_subnets: Arc::new(RwLock::new(Vec::new())),
             static_leases: Arc::new(RwLock::new(Vec::new())),
             last_error: Arc::new(RwLock::new(None)),
+            sync_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 
@@ -348,20 +350,40 @@ mod tests {
             mac: Some("52:54:00:aa:bb:cc".into()),
         }];
 
+        mgr.set_router_dhcp(
+            vec![ExtraDhcpSubnet {
+                bridge: "br-lab".into(),
+                gateway: Ipv4Addr::new(10, 42, 90, 1),
+                prefix_len: 24,
+                range_start: None,
+                range_end: None,
+                lease_time: "12h".into(),
+            }],
+            vec![StaticDhcpLease {
+                mac: "52:54:00:76:47:57".into(),
+                ip: Ipv4Addr::new(10, 42, 90, 2),
+                hostname: "babatesting".into(),
+            }],
+        );
+
         let conf = mgr.render_conf();
         assert!(conf.contains("interface=nxbr0"));
-        assert!(conf.contains("listen-address=10.88.0.1"));
-        assert!(conf.contains("bind-interfaces"));
+        assert!(conf.contains("interface=br-lab"));
+        assert!(conf.contains("bind-dynamic"));
         assert!(conf.contains("address=/.offload.klyro/10.88.0.1"));
         assert!(conf.contains("dhcp-range=10.88.0.127,10.88.0.253,255.255.255.0,12h"));
+        assert!(conf.contains("dhcp-range=set:br-lab,10.42.90.127,10.42.90.253,255.255.255.0,12h"));
+        assert!(conf.contains("dhcp-option=tag:br-lab,option:router,10.42.90.1"));
         assert!(conf.contains("dhcp-option=option:domain-search,klyro,vm.klyro,lxc.klyro,oci.klyro"));
 
         let hosts = mgr.render_hosts(&workloads);
         assert!(hosts.contains("10.88.0.2 web-01 web-01.klyro web-01.vm.klyro"));
         assert!(hosts.contains("192.168.1.50 nas.klyro nas"));
+        assert!(hosts.contains("10.42.90.2 babatesting babatesting.klyro"));
 
         let dhcp = mgr.render_dhcp_hosts(&workloads);
         assert!(dhcp.contains("52:54:00:aa:bb:cc,10.88.0.2,web-01"));
+        assert!(dhcp.contains("52:54:00:76:47:57,10.42.90.2,babatesting"));
 
         let resolv = mgr.render_resolv_conf();
         assert!(resolv.contains("search klyro vm.klyro lxc.klyro oci.klyro"));

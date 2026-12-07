@@ -124,6 +124,9 @@ mod tests {
             .unwrap();
         assert_eq!(plan.binary, "qemu-system-x86_64");
         assert!(plan.args.iter().any(|a| a == "q35,accel=kvm"));
+        assert!(plan.args.iter().any(|a| a == "virtio"));
+        assert!(plan.args.iter().any(|a| a == "usb-tablet"));
+        assert!(plan.args.iter().any(|a| a.starts_with("unix:") && a.ends_with(".vnc.sock")));
         assert!(plan.args.iter().any(|a| a == "vfio-pci,host=0000:01:00.0"));
         assert!(plan.args.iter().any(|a| a.contains("/dev/klyro-ublk/vm_archive_disk")));
     }

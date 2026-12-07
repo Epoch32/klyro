@@ -48,6 +48,7 @@ export function createExtraApi(apiFetch: FetchFn) {
       payload: {
         vcpus?: number;
         memory?: string;
+        vmm?: string;
         image?: string;
         network?: string;
         start_on_boot?: boolean;

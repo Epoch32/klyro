@@ -245,6 +245,15 @@ impl FirewallManager {
         Ok(self.snapshot())
     }
 
+    pub async fn reconcile_on_boot(&self) {
+        let cfg = self.config.read().expect("fw read").clone();
+        if (cfg.enabled || cfg.port_forwards.iter().any(|p| p.enabled))
+            && let Err(e) = self.persist_and_apply().await
+        {
+            tracing::warn!("firewall boot reconcile failed: {e}");
+        }
+    }
+
     pub async fn apply_now(&self) -> Result<FirewallSnapshot, String> {
         self.persist_and_apply().await?;
         Ok(self.snapshot())
@@ -372,6 +381,9 @@ fn validate_port_forward(pf: &mut PortForwardRule) -> Result<(), String> {
 /// Render an idempotent, isolated `nftables` ruleset for Klyro (`inet klyro_fw` + `ip klyro_nat`).
 pub fn render_nft_ruleset(cfg: &FirewallConfig) -> String {
     let mut out = String::new();
+    for legacy in ["inet nexus_fw", "ip nexus_nat", "inet nexus_wg", "ip nexus_wg_nat"] {
+        out.push_str(&format!("add table {legacy}\ndelete table {legacy}\n"));
+    }
     let has_forwards = cfg.port_forwards.iter().any(|p| p.enabled);
 
     if cfg.enabled || has_forwards {
@@ -390,9 +402,12 @@ pub fn render_nft_ruleset(cfg: &FirewallConfig) -> String {
         out.push_str("    ip protocol icmp accept\n");
         out.push_str("    ip6 nexthdr ipv6-icmp accept\n");
         if policy == "drop" {
-            // Lockout-safety: always permit SDN bridge, WireGuard VPN, SSH, HTTP/HTTPS, and Klyro gRPC
+            // Lockout-safety: always permit SDN bridge, WireGuard VPN, SSH, HTTP/HTTPS, Klyro gRPC,
+            // and DHCP/DNS requests arriving on Klyro VLAN/isolated bridges (`br-*`).
             out.push_str("    iifname \"nxbr0\" accept\n");
             out.push_str("    iifname \"wg0\" accept\n");
+            out.push_str("    iifname { \"br-*\", \"vlan*\" } udp dport { 53, 67 } accept\n");
+            out.push_str("    iifname { \"br-*\", \"vlan*\" } tcp dport 53 accept\n");
             out.push_str("    tcp dport { 22, 80, 443, 50051 } accept\n");
         }
         if cfg.enabled {

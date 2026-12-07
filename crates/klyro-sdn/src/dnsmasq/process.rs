@@ -9,6 +9,7 @@ impl DnsmasqManager {
     /// Writes `resolv.conf`, `hosts`, `dhcp-hosts`, and `dnsmasq.conf`, ensures `nxbr0` is up,
     /// and either sends `SIGHUP` (zero-downtime reload) or spawns/restarts `dnsmasq`.
     pub async fn sync(&self, workloads: &[WorkloadDnsHost]) -> DnsmasqStatus {
+        let _guard = self.sync_lock.lock().await;
         if let Err(e) = fs::create_dir_all(&self.run_dir) {
             self.set_error(Some(format!("create dns run dir failed: {e}")));
             return self.status();
@@ -30,20 +31,21 @@ impl DnsmasqManager {
             return self.status();
         };
 
-        let prev_conf = fs::read_to_string(self.conf_path()).ok();
-        let conf_changed = prev_conf.as_deref() != Some(conf_body.as_str());
-        if conf_changed
-            && let Err(e) = write_atomic(&self.conf_path(), &conf_body)
-        {
+        let applied_path = self.run_dir.join("dnsmasq.conf.applied");
+        let prev_applied = fs::read_to_string(&applied_path).ok();
+        let conf_changed = prev_applied.as_deref() != Some(conf_body.as_str());
+        if let Err(e) = write_atomic(&self.conf_path(), &conf_body) {
             self.set_error(Some(format!("failed to write dnsmasq.conf: {e}")));
             return self.status();
         }
 
         let current_pid = self.running_pid();
 
-        // Fast path: dnsmasq is alive and only hosts/dhcp-hosts changed -> SIGHUP!
+        // Fast path: dnsmasq is alive with a valid pidfile AND the running process actually
+        // started with this exact dnsmasq.conf (SIGHUP only reloads hosts/dhcp-hosts, not conf).
         if let Some(pid) = current_pid
             && !conf_changed
+            && self.pid_path().is_file()
         {
             let res = Command::new("kill")
                 .args(["-HUP", &pid.to_string()])
@@ -57,8 +59,15 @@ impl DnsmasqManager {
             }
         }
 
-        // Stop old instance if running and config changed.
-        if let Some(pid) = current_pid {
+        // Stop any running Klyro dnsmasq instance(s) (including orphans missing a pidfile)
+        // when config changed or before spawning a fresh daemon.
+        let mut to_stop = find_klyro_dnsmasq_pids(&self.conf_path());
+        if let Some(pid) = current_pid
+            && !to_stop.contains(&pid)
+        {
+            to_stop.push(pid);
+        }
+        for pid in to_stop {
             let _ = Command::new("kill")
                 .args(["-TERM", &pid.to_string()])
                 .status()
@@ -70,13 +79,16 @@ impl DnsmasqManager {
                     .status()
                     .await;
             }
-            let _ = fs::remove_file(self.pid_path());
         }
+        let _ = fs::remove_file(self.pid_path());
 
-        // Ensure the SDN bridge (`nxbr0`) exists with its gateway IP before binding port 53.
+        // Ensure the SDN bridge (`nxbr0`) and any DHCP-enabled VLAN bridges exist before starting dnsmasq.
         if let Err(e) = ensure_sdn_bridge(&self.bridge, self.gateway, self.prefix_len).await {
             self.set_error(Some(e));
             return self.status();
+        }
+        for sub in self.extra_subnets() {
+            let _ = ensure_sdn_bridge(&sub.bridge, sub.gateway, sub.prefix_len).await;
         }
 
         let conf_arg = format!("--conf-file={}", self.conf_path().display());
@@ -84,6 +96,7 @@ impl DnsmasqManager {
             Ok(out) if out.status.success() => {
                 tokio::time::sleep(std::time::Duration::from_millis(120)).await;
                 if let Some(pid) = self.running_pid() {
+                    let _ = write_atomic(&applied_path, &conf_body);
                     info!(
                         "Klyro SDN dnsmasq active (pid {pid}) on {}:53 (interface {})",
                         self.gateway, self.bridge
@@ -119,13 +132,13 @@ impl DnsmasqManager {
     }
 
     pub fn running_pid(&self) -> Option<u32> {
-        let raw = fs::read_to_string(self.pid_path()).ok()?;
-        let pid = raw.trim().parse::<u32>().ok()?;
-        if process_is_dnsmasq(pid) {
-            Some(pid)
-        } else {
-            None
+        if let Ok(raw) = fs::read_to_string(self.pid_path())
+            && let Ok(pid) = raw.trim().parse::<u32>()
+            && process_is_dnsmasq(pid)
+        {
+            return Some(pid);
         }
+        find_klyro_dnsmasq_pids(&self.conf_path()).into_iter().next()
     }
 
     pub fn status(&self) -> DnsmasqStatus {
@@ -205,6 +218,27 @@ pub fn find_dnsmasq_binary() -> Option<PathBuf> {
         }
     }
     None
+}
+
+fn find_klyro_dnsmasq_pids(conf_path: &Path) -> Vec<u32> {
+    let needle = format!("--conf-file={}", conf_path.display());
+    let mut pids = Vec::new();
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return pids;
+    };
+    for entry in entries.flatten() {
+        let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else {
+            continue;
+        };
+        let Ok(raw) = fs::read(entry.path().join("cmdline")) else {
+            continue;
+        };
+        let cmdline = String::from_utf8_lossy(&raw).replace('\0', " ");
+        if cmdline.contains("dnsmasq") && cmdline.contains(&needle) {
+            pids.push(pid);
+        }
+    }
+    pids
 }
 
 fn process_is_dnsmasq(pid: u32) -> bool {

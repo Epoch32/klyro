@@ -91,11 +91,20 @@ impl WorkloadSupervisor {
             let _ = fs::create_dir_all(&self.vmm.run_dir);
             let _ = fs::create_dir_all(&self.disks_dir);
 
-            // 1. Resolve base image & provision an isolated per-VM raw disk so the base template
-            //    is never mutated and Cloud Hypervisor / QEMU always receive a valid writable image.
-            let vm_disk = self.prepare_vm_root_disk(id, &vm.image).await?;
+            // 1. Resolve base image & provision an isolated per-VM raw disk (or sparse disk + ISO CD-ROM)
+            let (vm_disk, install_iso) = self.prepare_vm_root_disk(id, &vm.image).await?;
             let mut patched_vm = vm.clone();
             patched_vm.image = vm_disk.display().to_string();
+            if let Some(iso_path) = install_iso
+                && let Ok(iso_id) = Identifier::parse("install_iso")
+            {
+                patched_vm.disks.push(VmDisk {
+                    name: iso_id,
+                    source: iso_path.display().to_string(),
+                    size: None,
+                    bus: DiskBus::VirtioBlk,
+                });
+            }
 
             // 1b. If cloud-init is configured, render a NoCloud ISO 9660 + Joliet `cidata` seed
             //     image and attach it read-only so Debian/Ubuntu/Alpine cloud images configure
@@ -143,6 +152,7 @@ impl WorkloadSupervisor {
                 .await;
             let _ = fs::remove_file(&launch.control_socket);
             let _ = fs::remove_file(self.vmm.run_dir.join(format!("{id}.serial.sock")));
+            let _ = fs::remove_file(self.vmm.run_dir.join(format!("{id}.vnc.sock")));
             let _ = fs::remove_file(self.vmm.run_dir.join(format!("{id}.console.log")));
             let _ = fs::remove_file(self.vmm.run_dir.join(format!("{id}.serial.log")));
 

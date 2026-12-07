@@ -226,7 +226,27 @@ export function CloudInitFields(props: { draft: CloudInitDraft; alwaysExpanded?:
                   </div>
 
                   <div class="field">
-                    <label class="field-label">First-Boot Commands (`runcmd`, one per line)</label>
+                    <div class="row" style="justify-content: space-between; align-items: center">
+                      <label class="field-label">First-Boot Commands (`runcmd`, one per line)</label>
+                      <button
+                        type="button"
+                        class="btn btn-sm"
+                        style="font-size: 11px; padding: 2px 8px"
+                        onClick={() => {
+                          const user = d.username().trim() || "klyro";
+                          const script = [
+                            "if command -v pacman >/dev/null 2>&1; then pacman -Sy --noconfirm xfce4 xfce4-terminal tigervnc xorg-xauth dbus; elif command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y xfce4 xfce4-terminal tigervnc-standalone-server dbus-x11; elif command -v dnf >/dev/null 2>&1; then dnf install -y @xfce-desktop-environment tigervnc-server; fi",
+                            `mkdir -p /home/${user}/.vnc && printf '#!/bin/sh\\nunset SESSION_MANAGER DBUS_SESSION_BUS_ADDRESS\\nVNCBIN=$(command -v Xtigervnc || command -v Xvnc)\\n(sleep 2 && DISPLAY=:0 exec dbus-run-session startxfce4) &\\nexec "$VNCBIN" :0 -rfbport 5900 -SecurityTypes None -localhost no -geometry 1280x720 -depth 24\\n' > /home/${user}/.vnc/run.sh && chmod +x /home/${user}/.vnc/run.sh && chown -R ${user}:${user} /home/${user}/.vnc`,
+                            `printf '[Unit]\\nDescription=Klyro Browser Desktop VNC\\nAfter=network.target\\n[Service]\\nType=simple\\nUser=${user}\\nWorkingDirectory=/home/${user}\\nExecStart=/home/${user}/.vnc/run.sh\\nRestart=on-failure\\nRestartSec=3\\n[Install]\\nWantedBy=multi-user.target\\n' > /etc/systemd/system/klyro-vnc.service`,
+                            "systemctl daemon-reload && systemctl enable --now klyro-vnc.service"
+                          ].join("\n");
+                          const cur = d.runcmdText().trim();
+                          d.runcmdText.set(cur ? `${cur}\n${script}` : script);
+                        }}
+                      >
+                        + Add Browser Desktop (XFCE + VNC :5900)
+                      </button>
+                    </div>
                     <textarea
                       class="textarea mono"
                       style="min-height: 76px"

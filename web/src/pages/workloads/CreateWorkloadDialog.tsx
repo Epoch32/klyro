@@ -4,6 +4,7 @@ import { toast } from "@epoch32/visage/ui";
 import { Modal } from "../../components/Modal";
 import { Download } from "lucide-react";
 import { api } from "../../api";
+import { refreshRouter, routerSnap, vlanSdnName } from "../../apiRouter";
 import {
   buildCloudInitPayload,
   type CloudInitDraft,
@@ -63,6 +64,9 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
 
   // Keep selected image/template synchronized with rendered <option>s (preferring downloaded local images)
   effect(() => {
+    if (props.open() && !routerSnap()) {
+      void refreshRouter();
+    }
     const kind = newKind();
     const list = imageSuggestions();
     if (kind === "vm" && list.length > 0 && !list.includes(newImage())) {
@@ -71,6 +75,16 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
       newTemplate.set(list[0]);
     }
   });
+
+  function isDhcpNetwork(netName: string): boolean {
+    if (netName === "sdn.default") {
+      return Boolean(networks().dnsmasq?.running && networks().dnsmasq?.dhcp_enabled);
+    }
+    const vlan = (routerSnap()?.vlans ?? []).find(
+      (v) => v.enabled && vlanSdnName(v.bridge_name) === netName
+    );
+    return Boolean(vlan?.dhcp_enabled);
+  }
 
   const chInstalled = computed(
     () => (host()?.services ?? []).find((s) => s.name === "cloud-hypervisor")?.state === "available"
@@ -195,11 +209,15 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
                 />
               </div>
               <div class="field">
-                <label class="field-label">SDN Network</label>
+                <label class="field-label">SDN / VLAN Network</label>
                 <select
                   class="input mono"
                   value={newNetwork}
-                  onChange={(e: Event) => newNetwork.set((e.target as HTMLSelectElement).value)}
+                  onChange={(e: Event) => {
+                    const nextNet = (e.target as HTMLSelectElement).value;
+                    newNetwork.set(nextNet);
+                    createCi.useDhcp.set(isDhcpNetwork(nextNet));
+                  }}
                 >
                   <For<string> each={networkNames} by={(n) => `${n}:${newNetwork() === n}`}>
                     {(n) => (
@@ -211,6 +229,30 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
                 </select>
               </div>
             </div>
+
+            <Show when={() => newKind() === "vm"}>
+              {() => (
+                <div class="field-row">
+                  <div class="field">
+                    <label class="field-label">Guest IP Assignment</label>
+                    <select
+                      class="input"
+                      value={() => (createCi.useDhcp() ? "dhcp" : "static")}
+                      onChange={(e: Event) =>
+                        createCi.useDhcp.set((e.target as HTMLSelectElement).value === "dhcp")
+                      }
+                    >
+                      <option value="dhcp" selected={createCi.useDhcp()}>
+                        DHCP (via Klyro dnsmasq)
+                      </option>
+                      <option value="static" selected={!createCi.useDhcp()}>
+                        Static SDN IP (Cloud-Init Netplan)
+                      </option>
+                    </select>
+                  </div>
+                </div>
+              )}
+            </Show>
 
             <Show when={() => newKind() === "vm"}>
               {() => (
@@ -244,7 +286,13 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
                       <select
                         class="input mono"
                         value={newImage}
-                        onChange={(e: Event) => newImage.set((e.target as HTMLSelectElement).value)}
+                        onChange={(e: Event) => {
+                          const val = (e.target as HTMLSelectElement).value;
+                          newImage.set(val);
+                          if (val.toLowerCase().endsWith(".iso")) {
+                            newVmm.set("qemu");
+                          }
+                        }}
                       >
                         <For<string>
                           each={imageSuggestions}

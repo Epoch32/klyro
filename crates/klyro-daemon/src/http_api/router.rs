@@ -3,7 +3,7 @@ use crate::service::ControlService;
 use crate::system::now_unix_ms;
 use crate::system::router::{
     NetworkZone, VlanBridgeConfig, ZonePolicyRule, apply::teardown_vlan_bridge,
-    validate_iface_name, validate_ipv4_cidr,
+    nft::cidr_to_network, validate_iface_name, validate_ipv4_cidr,
 };
 use axum::Json;
 use axum::extract::{Path, State};
@@ -197,6 +197,18 @@ pub(crate) async fn http_create_router_vlan(
             if cfg.vlans.iter().any(|v| v.bridge_name == bridge_name) {
                 return Err(format!("bridge '{bridge_name}' already exists"));
             }
+            let new_net = cidr_to_network(&cidr);
+            if body.enabled
+                && let Some(clash) = cfg
+                    .vlans
+                    .iter()
+                    .find(|v| v.enabled && cidr_to_network(&v.cidr) == new_net)
+            {
+                return Err(format!(
+                    "subnet {new_net} is already assigned to bridge '{}' — pick a distinct subnet",
+                    clash.bridge_name
+                ));
+            }
             cfg.vlans.push(VlanBridgeConfig {
                 id: format!("vlan-{}", now_unix_ms()),
                 name,
@@ -241,6 +253,18 @@ pub(crate) async fn http_update_router_vlan(
         .mutate_and_apply(&svc.tasks, &summary, |cfg| {
             if !cfg.zones.iter().any(|z| z.id == body.zone) {
                 return Err(format!("unknown security zone '{}'", body.zone));
+            }
+            let new_net = cidr_to_network(&cidr);
+            if body.enabled
+                && let Some(clash) = cfg
+                    .vlans
+                    .iter()
+                    .find(|v| v.id != id && v.enabled && cidr_to_network(&v.cidr) == new_net)
+            {
+                return Err(format!(
+                    "subnet {new_net} is already assigned to bridge '{}' — pick a distinct subnet",
+                    clash.bridge_name
+                ));
             }
             let Some(v) = cfg.vlans.iter_mut().find(|v| v.id == id) else {
                 return Err(format!("VLAN/bridge '{id}' not found"));
