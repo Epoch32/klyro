@@ -1,3 +1,9 @@
+mod auth_cmd;
+mod hostname_cmd;
+mod ui;
+mod update_cmd;
+mod workload_cmd;
+
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use klyro_core::schema::{
@@ -7,11 +13,8 @@ use klyro_core::schema::{
 use klyro_core::validate::ConfigBundle;
 use klyro_proto::api::klyro_control_client::KlyroControlClient;
 use klyro_proto::api::{
-    ApplyRequest, ApplyUpdatesRequest, CheckUpdatesRequest, DeleteSecretRequest,
-    GetWorkloadLogsRequest, InspectWorkloadRequest, JoinClusterRequest, ListClusterNodesRequest,
-    ListSecretsRequest, ListSnapshotsRequest, ListWorkloadsRequest, ManifestFile,
-    PutSecretRequest, RestartWorkloadRequest, RollbackUpdateRequest, SetUpdateChannelRequest,
-    StartWorkloadRequest, StatusRequest, StopWorkloadRequest,
+    ApplyRequest, DeleteSecretRequest, JoinClusterRequest, ListClusterNodesRequest,
+    ListSecretsRequest, ManifestFile, PutSecretRequest, StatusRequest,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -19,7 +22,12 @@ use tonic::transport::{Certificate, Channel, ClientTlsConfig, Identity};
 use walkdir::WalkDir;
 
 #[derive(Debug, Parser)]
-#[command(name = "klyroctl", version, about = "Klyro CLI — manifest validator, schema sync, and cluster client")]
+#[command(
+    name = "klyroctl",
+    version,
+    about = "Klyro CLI — manifest validator, schema sync, host ops, and cluster client",
+    styles = ui::clap_styles()
+)]
 struct Cli {
     /// Control-plane gRPC endpoint (use http://... only when klyrod runs with --insecure).
     #[arg(long, global = true, default_value = "https://127.0.0.1:50051")]
@@ -28,6 +36,10 @@ struct Cli {
     /// Directory containing ca.crt, client.crt, and client.key for mTLS authentication.
     #[arg(long, global = true, default_value = ".klyro/data/pki")]
     pki_dir: PathBuf,
+
+    /// Emit machine-readable JSON instead of styled tables.
+    #[arg(long, global = true)]
+    json: bool,
 
     #[command(subcommand)]
     command: Commands,
@@ -75,13 +87,23 @@ enum Commands {
     /// Check, apply, or roll back live OS and Klyro appliance updates.
     Update {
         #[command(subcommand)]
-        action: UpdateAction,
+        action: update_cmd::UpdateAction,
     },
     /// Manage live VM, LXC, and OCI container workloads.
     #[command(visible_aliases = ["wl", "vm", "lxc"])]
     Workload {
         #[command(subcommand)]
-        action: WorkloadAction,
+        action: workload_cmd::WorkloadAction,
+    },
+    /// Inspect SSO status or reset an Authelia user password.
+    Auth {
+        #[command(subcommand)]
+        action: auth_cmd::AuthAction,
+    },
+    /// View or atomically change the node hostname, Caddy domain, and SSO URLs.
+    Hostname {
+        #[command(subcommand)]
+        action: hostname_cmd::HostnameAction,
     },
 }
 
@@ -112,71 +134,6 @@ enum ClusterAction {
     List,
     /// Add a peer node (`--join`) to this leader's Raft quorum.
     Join { node_id: u64, addr: String },
-}
-
-#[derive(Debug, Subcommand)]
-enum UpdateAction {
-    /// Check for pending Klyro and Debian security updates.
-    Check,
-    /// Snapshot root (when ZFS/LVM-thin is present) and apply pending updates.
-    Apply {
-        /// Upgrade only Klyro packages (never requires a host reboot).
-        #[arg(long)]
-        klyro_only: bool,
-        /// Show what would be upgraded without modifying the system.
-        #[arg(long)]
-        dry_run: bool,
-        /// Skip taking a pre-upgrade ZFS/LVM snapshot.
-        #[arg(long)]
-        skip_snapshot: bool,
-        /// Override Raft quorum safety check on rebooting updates.
-        #[arg(long)]
-        force: bool,
-    },
-    /// Switch release channel (stable, testing, nightly) or custom mirror URL.
-    Channel {
-        channel: String,
-        #[arg(long)]
-        repo_url: Option<String>,
-    },
-    /// List pre-upgrade root snapshots created by Klyro.
-    Snapshots,
-    /// Roll back root filesystem to a previous pre-upgrade snapshot.
-    Rollback { snapshot_id: String },
-}
-
-#[derive(Debug, Subcommand)]
-enum WorkloadAction {
-    /// List declared VMs, LXCs, and OCI containers with live state and IPs.
-    List {
-        /// Optional kind filter: vm, lxc, or oci.
-        #[arg(long)]
-        kind: Option<String>,
-    },
-    /// Start a VM, LXC, or OCI container workload.
-    Start {
-        id: String,
-        /// Show the rendered launch command and assigned IP without spawning.
-        #[arg(long)]
-        dry_run: bool,
-    },
-    /// Stop a running workload.
-    Stop {
-        id: String,
-        /// Force-kill (SIGKILL / lxc-stop -k).
-        #[arg(long)]
-        force: bool,
-    },
-    /// Restart a workload cleanly.
-    Restart { id: String },
-    /// Show detailed status, launch command, and generated config (e.g. LXC config).
-    Inspect { id: String },
-    /// Print recent console/runtime logs for a workload.
-    Logs {
-        id: String,
-        #[arg(long, default_value_t = 100)]
-        tail: u32,
-    },
 }
 
 async fn connect(endpoint: &str, pki_dir: &Path) -> Result<KlyroControlClient<Channel>> {
@@ -234,29 +191,47 @@ fn collect_manifest_files(paths: &[PathBuf]) -> Result<Vec<ManifestFile>> {
 }
 
 async fn run(cli: Cli) -> Result<bool> {
+    let json = cli.json;
     match cli.command {
         Commands::Validate { paths, strict } => {
             let report = ConfigBundle::load_paths(&paths)
                 .context("failed to load Klyro TOML manifests")?
                 .validate();
+            let (errs, warns) = (report.errors().count(), report.warnings().count());
+            let passed = errs == 0 && (!strict || warns == 0);
+            if json {
+                ui::print_json(&serde_json::json!({
+                    "ok": passed,
+                    "files_checked": report.files_checked.len(),
+                    "providers": report.providers_count,
+                    "offloads": report.offloads_count,
+                    "workloads": report.workloads_count,
+                    "errors": errs,
+                    "warnings": warns,
+                    "diagnostics": report.diagnostics.iter().map(|d| d.to_string()).collect::<Vec<_>>(),
+                }))?;
+                return Ok(passed);
+            }
             for diag in &report.diagnostics {
                 eprintln!("{diag}");
             }
-            let (errs, warns) = (report.errors().count(), report.warnings().count());
+            let icon = if passed { ui::ok("✓") } else { ui::err("✗") };
             println!(
-                "Checked {} file(s): {} provider(s), {} offload(s), {} workload(s) — {errs} error(s), {warns} warning(s)",
+                "{icon} Checked {} file(s): {} provider(s), {} offload(s), {} workload(s) — {} error(s), {} warning(s)",
                 report.files_checked.len(),
                 report.providers_count,
                 report.offloads_count,
                 report.workloads_count,
+                errs,
+                warns,
             );
-            Ok(errs == 0 && (!strict || warns == 0))
+            Ok(passed)
         }
         Commands::Schema {
             action: SchemaAction::Export { out_dir },
         } => {
             for path in write_schema_bundle(&generate_core_schemas()?, &out_dir)? {
-                println!("Exported {path}");
+                println!("{} Exported {}", ui::ok("✓"), path);
             }
             Ok(true)
         }
@@ -267,26 +242,55 @@ async fn run(cli: Cli) -> Result<bool> {
             let plugins = load_plugin_schemas_dir(&plugins_dir)?;
             merge_plugin_config_schemas(&mut bundle.providers, &plugins);
             for path in write_schema_bundle(&bundle, &out_dir)? {
-                println!("Synced {path}");
+                println!("{} Synced {}", ui::ok("✓"), path);
             }
-            println!("Merged {} plugin schema(s) from {}", plugins.len(), plugins_dir.display());
+            println!(
+                "{}",
+                ui::dim(&format!(
+                    "Merged {} plugin schema(s) from {}",
+                    plugins.len(),
+                    plugins_dir.display()
+                ))
+            );
             Ok(true)
         }
         Commands::Status => {
             let mut client = connect(&cli.endpoint, &cli.pki_dir).await?;
             let st = client.get_status(StatusRequest {}).await?.into_inner();
-            println!(
-                "Node {} ({}) | term={} applied={} | vault={} | providers={} offloads={} workloads={} secrets={}",
-                st.node_id,
-                st.raft_role,
-                st.raft_term,
-                st.last_applied_index,
-                if st.vault_unsealed { "unsealed" } else { "sealed" },
-                st.providers_count,
-                st.offloads_count,
-                st.workloads_count,
-                st.secrets_count,
-            );
+            if json {
+                ui::print_json(&serde_json::json!({
+                    "node_id": st.node_id,
+                    "raft_role": st.raft_role,
+                    "raft_term": st.raft_term,
+                    "last_applied_index": st.last_applied_index,
+                    "vault_unsealed": st.vault_unsealed,
+                    "providers": st.providers_count,
+                    "offloads": st.offloads_count,
+                    "workloads": st.workloads_count,
+                    "secrets": st.secrets_count,
+                }))?;
+                return Ok(true);
+            }
+            ui::header_line(&format!("Klyro Node {}", st.node_id));
+            ui::print_kv(&[
+                ("Raft Role", ui::state_badge(&st.raft_role)),
+                ("Raft Term / Index", format!("term {} · index #{}", st.raft_term, st.last_applied_index)),
+                (
+                    "Vault",
+                    if st.vault_unsealed {
+                        ui::state_badge("healthy") + "  (unsealed)"
+                    } else {
+                        ui::state_badge("failed") + "  (sealed)"
+                    },
+                ),
+                (
+                    "Resources",
+                    format!(
+                        "{} workloads · {} providers · {} offloads · {} secrets",
+                        st.workloads_count, st.providers_count, st.offloads_count, st.secrets_count
+                    ),
+                ),
+            ]);
             Ok(true)
         }
         Commands::Apply { paths, dry_run } => {
@@ -296,24 +300,45 @@ async fn run(cli: Cli) -> Result<bool> {
                 .apply_manifests(ApplyRequest { files, dry_run })
                 .await?
                 .into_inner();
+            let ok = resp.applied
+                || (dry_run && resp.diagnostics.iter().all(|d| d.severity != "error"));
+            if json {
+                ui::print_json(&serde_json::json!({
+                    "ok": ok,
+                    "applied": resp.applied,
+                    "raft_index": resp.raft_index,
+                    "providers": resp.providers_count,
+                    "offloads": resp.offloads_count,
+                    "workloads": resp.workloads_count,
+                    "diagnostics": resp.diagnostics.iter().map(|d| serde_json::json!({
+                        "severity": d.severity, "file": d.file, "subject": d.subject, "message": d.message
+                    })).collect::<Vec<_>>(),
+                }))?;
+                return Ok(ok);
+            }
             for d in &resp.diagnostics {
-                eprintln!("[{}] {} ({}): {}", d.severity.to_uppercase(), d.file, d.subject, d.message);
+                let sev = d.severity.to_uppercase();
+                eprintln!("[{sev}] {} ({}): {}", d.file, d.subject, d.message);
             }
             if resp.applied {
                 println!(
-                    "Applied at Raft index {}: {} provider(s), {} offload(s), {} workload(s)",
-                    resp.raft_index, resp.providers_count, resp.offloads_count, resp.workloads_count
+                    "{} Applied at Raft index {}: {} provider(s), {} offload(s), {} workload(s)",
+                    ui::ok("✓"),
+                    resp.raft_index,
+                    resp.providers_count,
+                    resp.offloads_count,
+                    resp.workloads_count
                 );
-                Ok(true)
-            } else if dry_run && resp.diagnostics.iter().all(|d| d.severity != "error") {
+            } else if ok {
                 println!(
-                    "Dry-run OK: {} provider(s), {} offload(s), {} workload(s)",
-                    resp.providers_count, resp.offloads_count, resp.workloads_count
+                    "{} Dry-run OK: {} provider(s), {} offload(s), {} workload(s)",
+                    ui::ok("✓"),
+                    resp.providers_count,
+                    resp.offloads_count,
+                    resp.workloads_count
                 );
-                Ok(true)
-            } else {
-                Ok(false)
             }
+            Ok(ok)
         }
         Commands::Secret { action } => {
             let mut client = connect(&cli.endpoint, &cli.pki_dir).await?;
@@ -326,12 +351,31 @@ async fn run(cli: Cli) -> Result<bool> {
                         })
                         .await?
                         .into_inner();
-                    println!("Stored {} (Raft index {})", resp.vault_uri, resp.raft_index);
+                    if json {
+                        ui::print_json(&serde_json::json!({
+                            "vault_uri": resp.vault_uri, "raft_index": resp.raft_index
+                        }))?;
+                    } else {
+                        println!(
+                            "{} Stored {} {}",
+                            ui::ok("✓"),
+                            ui::bold(&resp.vault_uri),
+                            ui::dim(&format!("(Raft index {})", resp.raft_index))
+                        );
+                    }
                 }
                 SecretAction::List => {
                     let resp = client.list_secrets(ListSecretsRequest {}).await?.into_inner();
-                    for path in resp.paths {
-                        println!("vault://{path}");
+                    if json {
+                        ui::print_json(&resp.paths)?;
+                    } else if resp.paths.is_empty() {
+                        println!("{}", ui::dim("No secrets stored in Vault."));
+                    } else {
+                        let mut tbl = ui::new_table(&["VAULT URI"]);
+                        for path in resp.paths {
+                            tbl.add_row(vec![format!("vault://{path}")]);
+                        }
+                        println!("{tbl}");
                     }
                 }
                 SecretAction::Delete { path } => {
@@ -339,10 +383,18 @@ async fn run(cli: Cli) -> Result<bool> {
                         .delete_secret(DeleteSecretRequest { path: path.clone() })
                         .await?
                         .into_inner();
-                    if resp.deleted {
-                        println!("Deleted vault://{path} (Raft index {})", resp.raft_index);
+                    if json {
+                        ui::print_json(&serde_json::json!({
+                            "path": path, "deleted": resp.deleted, "raft_index": resp.raft_index
+                        }))?;
+                    } else if resp.deleted {
+                        println!(
+                            "{} Deleted vault://{path} {}",
+                            ui::ok("✓"),
+                            ui::dim(&format!("(Raft index {})", resp.raft_index))
+                        );
                     } else {
-                        println!("Secret vault://{path} not found");
+                        println!("{} Secret vault://{path} not found", ui::warn("!"));
                     }
                 }
             }
@@ -356,7 +408,25 @@ async fn run(cli: Cli) -> Result<bool> {
                         .list_cluster_nodes(ListClusterNodesRequest {})
                         .await?
                         .into_inner();
-                    println!("Leader: node {}", resp.leader_id);
+                    if json {
+                        let nodes: Vec<_> = resp
+                            .nodes
+                            .iter()
+                            .map(|n| {
+                                serde_json::json!({
+                                    "node_id": n.node_id,
+                                    "addr": n.addr,
+                                    "is_leader": n.is_leader,
+                                    "is_voter": n.is_voter,
+                                })
+                            })
+                            .collect();
+                        ui::print_json(&serde_json::json!({
+                            "leader_id": resp.leader_id, "nodes": nodes
+                        }))?;
+                        return Ok(true);
+                    }
+                    let mut tbl = ui::new_table(&["NODE", "ROLE", "GRPC ADDRESS"]);
                     for n in resp.nodes {
                         let role = if n.is_leader {
                             "leader"
@@ -365,8 +435,13 @@ async fn run(cli: Cli) -> Result<bool> {
                         } else {
                             "learner"
                         };
-                        println!("  node {} ({}) — {role}", n.node_id, n.addr);
+                        tbl.add_row(vec![
+                            ui::bold(&format!("node-{}", n.node_id)),
+                            ui::state_badge(role),
+                            n.addr,
+                        ]);
                     }
+                    println!("{tbl}");
                 }
                 ClusterAction::Join { node_id, addr } => {
                     let resp = client
@@ -374,7 +449,8 @@ async fn run(cli: Cli) -> Result<bool> {
                         .await?
                         .into_inner();
                     println!(
-                        "Joined node {node_id} ({addr}) to cluster (leader: node {})",
+                        "{} Joined node-{node_id} ({addr}) to cluster (leader: node-{})",
+                        ui::ok("✓"),
                         resp.leader_id
                     );
                 }
@@ -390,190 +466,15 @@ async fn run(cli: Cli) -> Result<bool> {
             Ok(true)
         }
         Commands::Update { action } => {
-            let mut client = connect(&cli.endpoint, &cli.pki_dir).await?;
-            match action {
-                UpdateAction::Check => {
-                    let resp = client
-                        .check_updates(CheckUpdatesRequest {})
-                        .await?
-                        .into_inner();
-                    println!(
-                        "Channel: {} ({})\nSnapshot backend: {}\nReboot required: {}",
-                        resp.channel, resp.repo_url, resp.snapshot_backend, resp.reboot_required
-                    );
-                    if resp.pending.is_empty() {
-                        println!("System is up to date.");
-                    } else {
-                        println!("Pending updates ({}):", resp.pending.len());
-                        for p in resp.pending {
-                            let tag = if p.is_klyro_package {
-                                "[klyro]"
-                            } else if p.requires_reboot {
-                                "[reboot]"
-                            } else {
-                                "[os]"
-                            };
-                            println!(
-                                "  {tag:<8} {} {} -> {}",
-                                p.name, p.current_version, p.candidate_version
-                            );
-                        }
-                    }
-                }
-                UpdateAction::Apply {
-                    klyro_only,
-                    dry_run,
-                    skip_snapshot,
-                    force,
-                } => {
-                    let resp = client
-                        .apply_updates(ApplyUpdatesRequest {
-                            klyro_only,
-                            dry_run,
-                            skip_snapshot,
-                            force,
-                        })
-                        .await?
-                        .into_inner();
-                    if !resp.snapshot_id.is_empty() {
-                        println!("Pre-upgrade snapshot: {}", resp.snapshot_id);
-                    }
-                    if !resp.upgraded_packages.is_empty() {
-                        println!("Packages: {}", resp.upgraded_packages.join(", "));
-                    }
-                    println!("{}", resp.message);
-                    if resp.reboot_required {
-                        println!("Note: reboot required to activate updated kernel/system packages.");
-                    }
-                }
-                UpdateAction::Channel { channel, repo_url } => {
-                    let resp = client
-                        .set_update_channel(SetUpdateChannelRequest {
-                            channel,
-                            repo_url: repo_url.unwrap_or_default(),
-                        })
-                        .await?
-                        .into_inner();
-                    println!("Update channel set to '{}' ({})", resp.channel, resp.repo_url);
-                }
-                UpdateAction::Snapshots => {
-                    let resp = client
-                        .list_snapshots(ListSnapshotsRequest {})
-                        .await?
-                        .into_inner();
-                    if resp.snapshots.is_empty() {
-                        println!("No pre-upgrade snapshots found.");
-                    } else {
-                        for s in resp.snapshots {
-                            println!("  {} ({}) — {}", s.id, s.backend, s.created);
-                        }
-                    }
-                }
-                UpdateAction::Rollback { snapshot_id } => {
-                    let resp = client
-                        .rollback_update(RollbackUpdateRequest { snapshot_id })
-                        .await?
-                        .into_inner();
-                    println!("{}", resp.message);
-                }
-            }
-            Ok(true)
+            let client = connect(&cli.endpoint, &cli.pki_dir).await?;
+            update_cmd::run(client, action, json).await
         }
         Commands::Workload { action } => {
-            let mut client = connect(&cli.endpoint, &cli.pki_dir).await?;
-            match action {
-                WorkloadAction::List { kind } => {
-                    let resp = client
-                        .list_workloads(ListWorkloadsRequest {
-                            kind_filter: kind.unwrap_or_default(),
-                        })
-                        .await?
-                        .into_inner();
-                    if resp.workloads.is_empty() {
-                        println!("No workloads declared. Apply a workloads TOML manifest first.");
-                    } else {
-                        println!(
-                            "{:<20} {:<22} {:<10} {:<16} {:<6} MEMORY",
-                            "ID", "KIND", "STATE", "IP", "VCPU"
-                        );
-                        for w in resp.workloads {
-                            let mem_mib = w.memory_bytes / (1024 * 1024);
-                            println!(
-                                "{:<20} {:<22} {:<10} {:<16} {:<6} {} MiB",
-                                w.id, w.kind, w.state, w.ip, w.vcpus, mem_mib
-                            );
-                        }
-                    }
-                }
-                WorkloadAction::Start { id, dry_run } => {
-                    let resp = client
-                        .start_workload(StartWorkloadRequest { id, dry_run })
-                        .await?
-                        .into_inner();
-                    if let Some(w) = resp.workload {
-                        println!("{} [{}] ip={} {}", w.id, w.state, w.ip, w.message);
-                    }
-                }
-                WorkloadAction::Stop { id, force } => {
-                    let resp = client
-                        .stop_workload(StopWorkloadRequest { id, force })
-                        .await?
-                        .into_inner();
-                    if let Some(w) = resp.workload {
-                        println!("{} [{}] {}", w.id, w.state, w.message);
-                    }
-                }
-                WorkloadAction::Restart { id } => {
-                    let resp = client
-                        .restart_workload(RestartWorkloadRequest { id })
-                        .await?
-                        .into_inner();
-                    if let Some(w) = resp.workload {
-                        println!("{} [{}] ip={} {}", w.id, w.state, w.ip, w.message);
-                    }
-                }
-                WorkloadAction::Inspect { id } => {
-                    let resp = client
-                        .inspect_workload(InspectWorkloadRequest { id })
-                        .await?
-                        .into_inner();
-                    if let Some(w) = resp.workload {
-                        println!("ID:       {}", w.id);
-                        println!("Kind:     {}", w.kind);
-                        println!("State:    {} (pid: {})", w.state, w.pid);
-                        println!("IP:       {}", w.ip);
-                        if !w.dns_name.is_empty() {
-                            println!("DNS:      {}", w.dns_name);
-                        }
-                        println!(
-                            "Compute:  {} vCPU / {} MiB",
-                            w.vcpus,
-                            w.memory_bytes / (1024 * 1024)
-                        );
-                        println!("Log:      {}", w.log_path);
-                        println!("Command:  {}", w.command_line);
-                        if !resp.config_preview.is_empty() {
-                            println!("\n--- Generated Config ---\n{}", resp.config_preview);
-                        }
-                    }
-                }
-                WorkloadAction::Logs { id, tail } => {
-                    let resp = client
-                        .get_workload_logs(GetWorkloadLogsRequest {
-                            id,
-                            tail_lines: tail,
-                        })
-                        .await?
-                        .into_inner();
-                    if resp.logs.is_empty() {
-                        println!("(no logs yet)");
-                    } else {
-                        println!("{}", resp.logs);
-                    }
-                }
-            }
-            Ok(true)
+            let client = connect(&cli.endpoint, &cli.pki_dir).await?;
+            workload_cmd::run(client, action, json).await
         }
+        Commands::Auth { action } => auth_cmd::run(action, json).await,
+        Commands::Hostname { action } => hostname_cmd::run(action, json).await,
     }
 }
 
@@ -583,7 +484,7 @@ async fn main() -> ExitCode {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(err) => {
-            eprintln!("error: {err:#}");
+            eprintln!("{} {err:#}", ui::err("error:"));
             ExitCode::FAILURE
         }
     }
