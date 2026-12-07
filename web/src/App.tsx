@@ -136,7 +136,6 @@ function Shell() {
       <aside class={() => (mobileNavOpen() ? "sidebar mobile-open" : "sidebar")}>
         <div class="row" style="justify-content: space-between; flex-wrap: nowrap">
           <Link href="/" class="brand" activeClass="" onClick={closeNav}>
-            <span class="brand-mark">◆</span>
             <span>klyro</span>
           </Link>
           <button
@@ -446,7 +445,6 @@ export function App() {
               <div class="auth-gate">
                 <div class="auth-card" style="gap: 14px">
                   <div class="brand" style="padding: 0">
-                    <span class="brand-mark">◆</span>
                     <span>klyro</span>
                   </div>
                   <div class="skeleton" style="height: 16px; width: 62%" />
@@ -463,7 +461,6 @@ export function App() {
                   <div class="auth-gate">
                     <div class="auth-card">
                       <div class="brand" style="padding: 0">
-                        <span class="brand-mark">◆</span>
                         <span>klyro</span>
                       </div>
                       <div>
