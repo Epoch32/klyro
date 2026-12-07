@@ -44,20 +44,20 @@ pub(crate) enum Step {
     Done,
 }
 
-pub(crate) const ALL_STEPS: &[(Step, &str, &str)] = &[
-    (Step::Preflight, "Welcome", "Overview & preflight"),
-    (Step::Cluster, "Cluster", "Node identity & Raft"),
-    (Step::Storage, "Storage", "Local pool & NVMe cache"),
-    (Step::CloudOffload, "Cloud S3", "Optional cold tier"),
-    (Step::Review, "Review", "Validate & apply"),
-    (Step::Done, "Complete", "Endpoints & summary"),
+pub(crate) const ALL_STEPS: &[(Step, &str)] = &[
+    (Step::Preflight, "Preflight"),
+    (Step::Cluster, "Cluster"),
+    (Step::Storage, "Storage"),
+    (Step::CloudOffload, "Cloud S3"),
+    (Step::Review, "Review"),
+    (Step::Done, "Done"),
 ];
 
 impl Step {
     fn index(self) -> usize {
         ALL_STEPS
             .iter()
-            .position(|(s, _, _)| *s == self)
+            .position(|(s, _)| *s == self)
             .unwrap_or(0)
     }
 

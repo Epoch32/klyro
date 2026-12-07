@@ -48,7 +48,7 @@ pub(crate) fn push_text_field(
     lines: &mut Vec<Line<'static>>,
     selected: bool,
     label: &'static str,
-    help: &'static str,
+    help: Option<&'static str>,
     value: &str,
     input_width: usize,
 ) {
@@ -72,10 +72,12 @@ pub(crate) fn push_text_field(
             Span::styled("▎", Style::default().fg(C_ACCENT).bg(C_SURFACE)),
             Span::styled(trailing, Style::default().bg(C_SURFACE)),
         ]));
-        lines.push(Line::from(vec![
-            Span::styled("▍ ", Style::default().fg(C_DIM)),
-            Span::styled(help, Style::default().fg(C_MUTED)),
-        ]));
+        if let Some(h) = help {
+            lines.push(Line::from(vec![
+                Span::styled("▍ ", Style::default().fg(C_DIM)),
+                Span::styled(h, Style::default().fg(C_MUTED)),
+            ]));
+        }
     } else {
         let (display, style) = if value.is_empty() {
             (" (empty)".to_string(), Style::default().fg(C_DIM))
@@ -83,10 +85,12 @@ pub(crate) fn push_text_field(
             (format!(" {value}"), Style::default().fg(C_TEXT))
         };
         lines.push(Line::from(vec![Span::raw("  "), Span::styled(display, style)]));
-        lines.push(Line::from(vec![
-            Span::raw("  "),
-            Span::styled(help, Style::default().fg(C_DIM)),
-        ]));
+        if let Some(h) = help {
+            lines.push(Line::from(vec![
+                Span::raw("  "),
+                Span::styled(h, Style::default().fg(C_DIM)),
+            ]));
+        }
     }
     lines.push(Line::raw(""));
 }
@@ -95,7 +99,7 @@ pub(crate) fn push_selector_field(
     lines: &mut Vec<Line<'static>>,
     selected: bool,
     label: &'static str,
-    help: &'static str,
+    help: Option<&'static str>,
     options: &[(&'static str, bool)],
 ) {
     let prefix = if selected {
@@ -145,16 +149,18 @@ pub(crate) fn push_selector_field(
     }
     lines.push(Line::from(row));
 
-    let help_prefix = if selected {
-        Span::styled("▍ ", Style::default().fg(C_DIM))
-    } else {
-        Span::raw("  ")
-    };
-    let help_color = if selected { C_MUTED } else { C_DIM };
-    lines.push(Line::from(vec![
-        help_prefix,
-        Span::styled(help, Style::default().fg(help_color)),
-    ]));
+    if let Some(h) = help {
+        let help_prefix = if selected {
+            Span::styled("▍ ", Style::default().fg(C_DIM))
+        } else {
+            Span::raw("  ")
+        };
+        let help_color = if selected { C_MUTED } else { C_DIM };
+        lines.push(Line::from(vec![
+            help_prefix,
+            Span::styled(h, Style::default().fg(help_color)),
+        ]));
+    }
     lines.push(Line::raw(""));
 }
 
@@ -172,8 +178,8 @@ pub(crate) fn render_header(frame: &mut Frame<'_>, area: Rect, app: &WizardApp) 
         .split(inner);
 
     let left = Paragraph::new(Line::from(vec![
-        Span::styled("◆ KLYRO", Style::default().fg(C_ACCENT).add_modifier(Modifier::BOLD)),
-        Span::styled("   Appliance First-Boot Setup", Style::default().fg(C_MUTED)),
+        Span::styled("klyro", Style::default().fg(C_ACCENT).add_modifier(Modifier::BOLD)),
+        Span::styled("   setup", Style::default().fg(C_MUTED)),
     ]));
     let right = Paragraph::new(Line::from(vec![
         Span::styled(&app.hw.primary_ip, Style::default().fg(C_MUTED)),
@@ -204,19 +210,15 @@ pub(crate) fn render_sidebar(frame: &mut Frame<'_>, area: Rect, app: &WizardApp)
 
     let active_idx = app.step.index();
     let mut step_lines = vec![
-        Line::styled("SETUP STEPS", Style::default().fg(C_DIM)),
+        Line::styled("STEPS", Style::default().fg(C_DIM)),
         Line::raw(""),
     ];
-    for (i, (_, title, subtitle)) in ALL_STEPS.iter().enumerate() {
+    for (i, (_, title)) in ALL_STEPS.iter().enumerate() {
         if i < active_idx {
             step_lines.push(Line::from(vec![
                 Span::styled("  ✓  ", Style::default().fg(C_SAGE)),
                 Span::styled(*title, Style::default().fg(C_MUTED)),
             ]));
-            step_lines.push(Line::styled(
-                format!("     {subtitle}"),
-                Style::default().fg(C_DIM),
-            ));
         } else if i == active_idx {
             let pad = " ".repeat(18usize.saturating_sub(title.len()));
             step_lines.push(Line::from(vec![
@@ -230,19 +232,11 @@ pub(crate) fn render_sidebar(frame: &mut Frame<'_>, area: Rect, app: &WizardApp)
                         .add_modifier(Modifier::BOLD),
                 ),
             ]));
-            step_lines.push(Line::from(vec![
-                Span::styled("▍ ", Style::default().fg(C_DIM)),
-                Span::styled(format!("   {subtitle}"), Style::default().fg(C_MUTED)),
-            ]));
         } else {
             step_lines.push(Line::from(vec![
                 Span::styled("  ○  ", Style::default().fg(C_DIM)),
                 Span::styled(*title, Style::default().fg(C_DIM)),
             ]));
-            step_lines.push(Line::styled(
-                format!("     {subtitle}"),
-                Style::default().fg(C_DIM),
-            ));
         }
         step_lines.push(Line::raw(""));
     }
@@ -287,7 +281,7 @@ pub(crate) fn render_sidebar(frame: &mut Frame<'_>, area: Rect, app: &WizardApp)
 pub(crate) fn render_compact_stepper(frame: &mut Frame<'_>, area: Rect, app: &WizardApp) {
     let active_idx = app.step.index();
     let mut spans = vec![Span::raw("  ")];
-    for (i, (_, label, _)) in ALL_STEPS.iter().enumerate() {
+    for (i, (_, label)) in ALL_STEPS.iter().enumerate() {
         if i > 0 {
             spans.push(Span::styled(" · ", Style::default().fg(C_DIM)));
         }
@@ -307,25 +301,12 @@ pub(crate) fn render_compact_stepper(frame: &mut Frame<'_>, area: Rect, app: &Wi
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-pub(crate) fn render_step_title(frame: &mut Frame<'_>, area: Rect, title: &'static str, subtitle: &'static str) {
-    let lines = vec![
-        Line::styled(
-            title,
-            Style::default().fg(C_TEXT).add_modifier(Modifier::BOLD),
-        ),
-        Line::styled(subtitle, Style::default().fg(C_MUTED)),
-    ];
+pub(crate) fn render_step_title(frame: &mut Frame<'_>, area: Rect, title: &'static str) {
+    let lines = vec![Line::styled(
+        title,
+        Style::default().fg(C_TEXT).add_modifier(Modifier::BOLD),
+    )];
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
-}
-
-pub(crate) fn numbered_step_row(num: &'static str, title: &'static str, detail: &'static str) -> Vec<Line<'static>> {
-    vec![
-        Line::from(vec![
-            Span::styled(format!("{num}  "), Style::default().fg(C_ACCENT)),
-            Span::styled(title, Style::default().fg(C_TEXT).add_modifier(Modifier::BOLD)),
-        ]),
-        Line::styled(format!("   {detail}"), Style::default().fg(C_MUTED)),
-    ]
 }
 
 
