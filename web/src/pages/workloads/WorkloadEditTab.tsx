@@ -4,6 +4,7 @@ import { FolderPlus, Loader2, Plus, Trash2 } from "lucide-react";
 import {
   api,
   type OffloadRouteInfo,
+  type WorkloadDiskInfo,
   type WorkloadInspect,
   type WorkloadMount
 } from "../../api";
@@ -12,6 +13,7 @@ import { canOperate, fmtMem, networks, offloads, refreshCore, storage } from "..
 import { bindSelectValue } from "../../utils/selectSync";
 import { ExtraNetworksPicker } from "./ExtraNetworksPicker";
 import { PciPassthroughPicker } from "./PciPassthroughPicker";
+import { VmDisksEditor } from "./VmDisksEditor";
 
 function formatMemoryInput(bytes: number): string {
   const gib = bytes / (1024 * 1024 * 1024);
@@ -41,6 +43,7 @@ export function WorkloadEditTab({
   const diskGrowGib = signal("");
   const envText = signal("");
   const mounts = signal<WorkloadMount[]>([]);
+  const disks = signal<WorkloadDiskInfo[]>([]);
   const pciPassthrough = signal<string[]>([]);
 
   // Quick-add mount bar
@@ -95,6 +98,7 @@ export function WorkloadEditTab({
     startOnBoot.set(Boolean(det.start_on_boot));
     restartPolicy.set(det.restart || "unless_stopped");
     mounts.set(det.mounts ? det.mounts.map((m) => ({ ...m })) : []);
+    disks.set(det.disks ? det.disks.map((d) => ({ ...d })) : []);
     pciPassthrough.set(det.pci_passthrough ? [...det.pci_passthrough] : []);
     const envLines = Object.entries(det.env ?? {}).map(([k, v]) => `${k}=${v}`);
     envText.set(envLines.join("\n"));
@@ -185,6 +189,7 @@ export function WorkloadEditTab({
         restart: isOci() ? restartPolicy() : undefined,
         env: isOci() ? parseEnvMap() : undefined,
         mounts: mounts(),
+        disks: isVm() ? disks() : undefined,
         pci_passthrough: isVm() ? pciPassthrough() : undefined,
         disk_grow_gib: isVm() && grow && grow > 0 ? grow : null,
         restart_now: restartNow
@@ -384,6 +389,8 @@ export function WorkloadEditTab({
           )}
         </Show>
       </section>
+
+      <Show when={isVm}>{() => <VmDisksEditor disks={disks} />}</Show>
 
       <section class="panel" style="display: flex; flex-direction: column; gap: 14px">
         <div class="panel-header" style="flex-wrap: wrap; gap: 10px">

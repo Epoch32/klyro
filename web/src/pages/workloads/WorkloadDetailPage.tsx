@@ -1,8 +1,9 @@
 import { computed, effect, onCleanup, Show, signal } from "@epoch32/visage";
 import { Link, useNavigate } from "@epoch32/visage/router";
 import { Tabs, toast } from "@epoch32/visage/ui";
-import { Loader2, Play, RotateCw, Square, Trash2 } from "lucide-react";
+import { Download, Loader2, Play, RotateCw, Square, Trash2 } from "lucide-react";
 import { api, type WorkloadInspect } from "../../api";
+import { workloadExtrasApi } from "../../apiWorkloadExtras";
 import {
   buildCloudInitPayload,
   type CloudInitDraft,
@@ -55,6 +56,7 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
   ]);
   const ciBusy = signal(false);
   const ciResetDisk = signal(false);
+  const pullBusy = signal(false);
   const detailCi: CloudInitDraft = {
     enabled: signal(true),
     hostname: signal(""),
@@ -141,6 +143,18 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
   async function doAction(action: "start" | "stop" | "restart") {
     await runWorkloadAction(id, action);
     await loadDetail();
+  }
+
+  async function doPullRecreate() {
+    pullBusy.set(true);
+    try {
+      const res = await workloadExtrasApi.pullRecreateOci(id);
+      toast.info(`Pulling latest ${res.image} & recreating '${id}'…`);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to pull & recreate OCI container");
+    } finally {
+      pullBusy.set(false);
+    }
   }
 
   async function doDelete() {
@@ -248,6 +262,21 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
                 }
                 <span>{() => (workloadBusy()[id] === "stop" ? "Stopping…" : "Stop")}</span>
               </button>
+              <Show when={() => inspected()?.workload.kind === "oci"}>
+                {() => (
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    disabled={pullBusy}
+                    onClick={() => void doPullRecreate()}
+                  >
+                    {() =>
+                      pullBusy() ? <Loader2 size={12} class="spin" /> : <Download size={12} />
+                    }
+                    <span>{() => (pullBusy() ? "Pulling…" : "Pull & Recreate")}</span>
+                  </button>
+                )}
+              </Show>
               <WorkloadCloneActions workloadId={id} inspected={inspected} />
               <WorkloadMigrateModal
                 workloadId={id}

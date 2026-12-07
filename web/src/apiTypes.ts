@@ -1,5 +1,5 @@
 export * from "./apiExtraTypes";
-import type { WorkloadMount } from "./apiExtraTypes";
+import type { WorkloadDiskInfo, WorkloadMount } from "./apiExtraTypes";
 
 export interface AuthUser {
   sub: string;
@@ -102,6 +102,7 @@ export interface WorkloadInspect {
   network?: string | null;
   extra_networks?: string[];
   nics?: WorkloadNicInfo[];
+  disks?: WorkloadDiskInfo[];
   pci_passthrough?: string[];
   start_on_boot?: boolean;
   mounts?: WorkloadMount[];

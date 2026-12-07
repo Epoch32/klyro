@@ -1,7 +1,8 @@
-import { computed, For, Show, type WritableSignal } from "@epoch32/visage";
+import { computed, effect, For, Show, signal, type WritableSignal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import { AlertTriangle } from "lucide-react";
-import { api, type WorkloadItem } from "../../api";
+import { api, type DetectedPortInfo, type WorkloadItem } from "../../api";
+import { workloadExtrasApi } from "../../apiWorkloadExtras";
 import { CopyChip } from "../../components/CopyChip";
 import { Modal } from "../../components/Modal";
 import { publishedRoutes, refreshRoutes, workloads } from "../../store";
@@ -32,16 +33,46 @@ export function suggestDomainFor(slug: string): string {
 
 export function PublishRouteModal(props: { draft: RouteFormDraft }) {
   const d = props.draft;
+  const detectedPorts = signal<DetectedPortInfo[]>([]);
+  let lastProbedKey = "";
 
   const domainWarning = computed(() =>
     analyzeDomainSetup(d.hostname(), d.protectSso(), publishedRoutes().status)
   );
 
+  effect(() => {
+    const isOpen = d.open();
+    const wid = d.selectedWorkload().trim();
+    if (!isOpen || !wid) {
+      detectedPorts.set([]);
+      lastProbedKey = "";
+      return;
+    }
+    const key = `${wid}:${d.editingHost() ?? ""}`;
+    if (key === lastProbedKey) return;
+    lastProbedKey = key;
+    void workloadExtrasApi
+      .detectPorts(wid)
+      .then((res) => {
+        if (d.selectedWorkload().trim() !== wid) return;
+        detectedPorts.set(res.ports ?? []);
+        if (!d.editingHost() && res.suggested_port) {
+          d.upstreamPort.set(String(res.suggested_port));
+          d.upstreamScheme.set(res.suggested_scheme === "https" ? "https" : "http");
+        }
+      })
+      .catch(() => detectedPorts.set([]));
+  });
+
   function onSelectWorkload(wid: string) {
     d.selectedWorkload.set(wid);
-    if (!wid) return;
+    if (!wid) {
+      detectedPorts.set([]);
+      return;
+    }
     const wk = workloads().find((w) => w.id === wid);
-    if (wk?.ip) d.upstreamHost.set(wk.ip);
+    const preferredIp = wk?.dhcp_ip || wk?.ip;
+    if (preferredIp) d.upstreamHost.set(preferredIp);
     if (!d.editingHost()) {
       const suggested = suggestDomainFor(wid);
       d.hostname.set(suggested);
@@ -172,6 +203,33 @@ export function PublishRouteModal(props: { draft: RouteFormDraft }) {
               </select>
             </div>
           </div>
+
+          <Show when={() => detectedPorts().length > 0}>
+            {() => (
+              <div class="row" style="gap: 6px; flex-wrap: wrap">
+                <span class="panel-sub">Detected ports:</span>
+                <For<DetectedPortInfo>
+                  each={detectedPorts}
+                  by={(p) => `${p.port}:${p.scheme}:${p.source}`}
+                >
+                  {(p) => (
+                    <button
+                      type="button"
+                      class="badge badge-accent mono"
+                      style="border: none; cursor: pointer"
+                      title={`Source: ${p.source}`}
+                      onClick={() => {
+                        d.upstreamPort.set(String(p.port));
+                        d.upstreamScheme.set(p.scheme === "https" ? "https" : "http");
+                      }}
+                    >
+                      {`${p.scheme}://:${p.port}`}
+                    </button>
+                  )}
+                </For>
+              </div>
+            )}
+          </Show>
 
           <div class="row" style="gap: 6px">
             <span class="panel-sub">Common ports:</span>

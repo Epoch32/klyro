@@ -1,4 +1,8 @@
-import type { MigrateWorkloadResponse, WorkloadMetricsSnapshot } from "./apiExtraTypes";
+import type {
+  MigrateWorkloadResponse,
+  WorkloadMetricsSnapshot,
+  WorkloadPortsResponse
+} from "./apiExtraTypes";
 
 export interface WorkloadFileRoot {
   id: string;
@@ -125,6 +129,15 @@ export const workloadExtrasApi = {
       method: "POST",
       body: JSON.stringify({ target_node: targetNode, restart })
     }),
+
+  pullRecreateOci: (id: string) =>
+    jsonRequest<{ ok: boolean; task_id: string; workload_id: string; image: string }>(
+      `/v1/workloads/${encodeURIComponent(id)}/pull-recreate`,
+      { method: "POST" }
+    ),
+
+  detectPorts: (id: string) =>
+    jsonRequest<WorkloadPortsResponse>(`/v1/workloads/${encodeURIComponent(id)}/ports`),
 
   fileRoots: (id: string) =>
     jsonRequest<{ workload_id: string; roots: WorkloadFileRoot[] }>(

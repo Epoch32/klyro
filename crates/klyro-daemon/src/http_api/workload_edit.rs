@@ -1,4 +1,5 @@
 use super::workload_ops::validate_pci_list;
+use super::workload_storage::{HttpWorkloadDisk, parse_and_provision_vm_disks};
 use super::{ApiErr, api_err};
 use crate::service::ControlService;
 use crate::system::snapshots::{
@@ -40,6 +41,7 @@ pub(crate) struct UpdateWorkloadBody {
     restart: Option<String>,
     env: Option<BTreeMap<String, String>>,
     mounts: Option<Vec<HttpWorkloadMount>>,
+    disks: Option<Vec<HttpWorkloadDisk>>,
     pci_passthrough: Option<Vec<String>>,
     target_node: Option<Option<u64>>,
     disk_grow_gib: Option<u64>,
@@ -177,6 +179,13 @@ pub(crate) async fn http_update_workload(
         ),
         None => None,
     };
+    let parsed_disks = match body.disks {
+        Some(list) => Some(
+            parse_and_provision_vm_disks(list, &svc.data_dir, &id)
+                .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?,
+        ),
+        None => None,
+    };
 
     match wk {
         Workload::Vm(vm) => {
@@ -216,6 +225,9 @@ pub(crate) async fn http_update_workload(
             }
             if let Some(m) = parsed_mounts {
                 vm.mounts = m;
+            }
+            if let Some(d) = parsed_disks {
+                vm.disks = d;
             }
             if let Some(pci) = parsed_pci {
                 vm.resources.pci_passthrough = pci;

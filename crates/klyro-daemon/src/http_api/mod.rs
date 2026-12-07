@@ -22,6 +22,7 @@ mod workload_clone;
 mod workload_edit;
 mod workload_files;
 mod workload_ops;
+mod workload_storage;
 mod workloads;
 
 use self::authelia::*;
@@ -48,6 +49,7 @@ use self::workload_clone::*;
 use self::workload_edit::*;
 use self::workload_files::*;
 use self::workload_ops::*;
+use self::workload_storage::*;
 use self::workloads::*;
 
 use crate::service::ControlService;
@@ -324,6 +326,8 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/workloads/{id}", put(http_update_workload).delete(http_delete_workload))
         .route("/v1/workloads/{id}/inspect", get(http_inspect_workload))
         .route("/v1/workloads/{id}/metrics", get(http_workload_metrics))
+        .route("/v1/workloads/{id}/ports", get(http_detect_workload_ports))
+        .route("/v1/workloads/{id}/pull-recreate", post(http_pull_recreate_oci))
         .route("/v1/workloads/{id}/migrate", post(http_migrate_workload))
         .route(
             "/v1/workloads/{id}/snapshots",

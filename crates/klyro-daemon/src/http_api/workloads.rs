@@ -1,5 +1,6 @@
 use super::workload_edit::HttpWorkloadMount;
 use super::workload_ops::{match_dhcp_lease, validate_pci_list};
+use super::workload_storage::{HttpWorkloadDisk, http_vm_disks_for};
 use super::{ApiErr, api_err};
 use crate::service::ControlService;
 use axum::extract::{Path, State};
@@ -60,6 +61,7 @@ pub(crate) struct HttpInspectWorkload {
     network: Option<String>,
     extra_networks: Vec<String>,
     nics: Vec<HttpWorkloadNic>,
+    disks: Vec<HttpWorkloadDisk>,
     pci_passthrough: Vec<String>,
     start_on_boot: bool,
     mounts: Vec<HttpWorkloadMount>,
@@ -516,6 +518,7 @@ pub(crate) async fn http_inspect_workload(
         network,
         extra_networks,
         nics,
+        disks: http_vm_disks_for(&wk),
         pci_passthrough: wk.pci_passthrough().to_vec(),
         start_on_boot,
         mounts,

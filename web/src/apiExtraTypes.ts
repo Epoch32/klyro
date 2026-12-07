@@ -23,6 +23,27 @@ export interface WorkloadMount {
   mode: "rw" | "ro" | string;
 }
 
+export interface WorkloadDiskInfo {
+  name: string;
+  source: string;
+  size?: string | null;
+  bus: "virtio_blk" | "scsi" | "nvme" | string;
+}
+
+export interface DetectedPortInfo {
+  port: number;
+  protocol: string;
+  scheme: "http" | "https" | string;
+  source: string;
+}
+
+export interface WorkloadPortsResponse {
+  workload_id: string;
+  suggested_port: number | null;
+  suggested_scheme: "http" | "https" | string;
+  ports: DetectedPortInfo[];
+}
+
 export interface LocalSnapshotRecord {
   id: string;
   workload_id: string;

@@ -10,6 +10,7 @@ import type {
   LocalSnapshotRecord,
   RegistrySearchResponse,
   WireGuardSnapshot,
+  WorkloadDiskInfo,
   WorkloadMount
 } from "./apiExtraTypes";
 import type { CaddyRoutesStatus } from "./apiTypes";
@@ -59,6 +60,7 @@ export function createExtraApi(apiFetch: FetchFn) {
         restart?: string;
         env?: Record<string, string>;
         mounts?: WorkloadMount[];
+        disks?: WorkloadDiskInfo[];
         pci_passthrough?: string[];
         target_node?: number | null;
         disk_grow_gib?: number | null;
