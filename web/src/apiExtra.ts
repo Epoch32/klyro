@@ -5,12 +5,14 @@ import type {
   CloudMountStatus,
   CreatedOidcClientResult,
   CreatedWireGuardPeerBundle,
+  HostPciSnapshot,
   LldapGroupView,
   LocalSnapshotRecord,
   RegistrySearchResponse,
   WireGuardSnapshot,
   WorkloadMount
 } from "./apiExtraTypes";
+import type { CaddyRoutesStatus } from "./apiTypes";
 
 type FetchFn = <T>(path: string, init?: RequestInit) => Promise<T>;
 
@@ -57,6 +59,8 @@ export function createExtraApi(apiFetch: FetchFn) {
         restart?: string;
         env?: Record<string, string>;
         mounts?: WorkloadMount[];
+        pci_passthrough?: string[];
+        target_node?: number | null;
         disk_grow_gib?: number | null;
         restart_now?: boolean;
       }
@@ -204,6 +208,24 @@ export function createExtraApi(apiFetch: FetchFn) {
         { method: "DELETE" }
       ),
     clearAutheliaNotification: () =>
-      apiFetch<{ cleared: boolean }>("/v1/authelia/notification/clear", { method: "POST" })
+      apiFetch<{ cleared: boolean }>("/v1/authelia/notification/clear", { method: "POST" }),
+    updateRoutesTls: (payload: {
+      enabled: boolean;
+      wildcard_domain?: string | null;
+      api_token?: string | null;
+    }) =>
+      apiFetch<{ ok: boolean; message: string; status: CaddyRoutesStatus }>("/v1/routes/tls", {
+        method: "PUT",
+        body: JSON.stringify(payload)
+      }),
+    listHostPci: () => apiFetch<HostPciSnapshot>("/v1/host/pci"),
+    setHostPciVfio: (addr: string, bind: boolean) =>
+      apiFetch<{ ok: boolean; message: string; pci: HostPciSnapshot }>(
+        `/v1/host/pci/${encodeURIComponent(addr)}/vfio`,
+        {
+          method: "POST",
+          body: JSON.stringify({ bind })
+        }
+      )
   };
 }

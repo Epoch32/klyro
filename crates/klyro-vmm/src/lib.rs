@@ -162,6 +162,7 @@ mod tests {
             mounts: MountMap::default(),
             offload_hooks: Default::default(),
             start_on_boot: false,
+            target_node: None,
         }
     }
 

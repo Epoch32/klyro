@@ -1,3 +1,5 @@
+import type { MigrateWorkloadResponse, WorkloadMetricsSnapshot } from "./apiExtraTypes";
+
 export interface WorkloadFileRoot {
   id: string;
   label: string;
@@ -114,6 +116,15 @@ export const workloadExtrasApi = {
         body: JSON.stringify(payload)
       }
     ),
+
+  workloadMetrics: (id: string) =>
+    jsonRequest<WorkloadMetricsSnapshot>(`/v1/workloads/${encodeURIComponent(id)}/metrics`),
+
+  migrateWorkload: (id: string, targetNode: number, restart = false) =>
+    jsonRequest<MigrateWorkloadResponse>(`/v1/workloads/${encodeURIComponent(id)}/migrate`, {
+      method: "POST",
+      body: JSON.stringify({ target_node: targetNode, restart })
+    }),
 
   fileRoots: (id: string) =>
     jsonRequest<{ workload_id: string; roots: WorkloadFileRoot[] }>(

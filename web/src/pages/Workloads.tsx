@@ -70,6 +70,7 @@ export function WorkloadsPage() {
       return (
         w.id.toLowerCase().includes(q) ||
         w.ip.includes(q) ||
+        (w.dhcp_ip ?? "").includes(q) ||
         w.dns_name.toLowerCase().includes(q)
       );
     });
@@ -292,7 +293,7 @@ export function WorkloadsPage() {
             <For<WorkloadItem>
               each={filtered}
               by={(w) =>
-                `${w.id}:${w.kind}:${w.state}:${w.ip}:${w.dns_name}:${w.vcpus}:${w.memory_bytes}:${canOperate()}:${isAdmin()}`
+                `${w.id}:${w.kind}:${w.state}:${w.ip}:${w.dhcp_ip ?? ""}:${w.dns_name}:${w.vcpus}:${w.memory_bytes}:${w.target_node ?? ""}:${w.cpu_pct ?? ""}:${w.rss_bytes ?? ""}:${canOperate()}:${isAdmin()}`
               }
               fallback={
                 <tr>
@@ -328,6 +329,9 @@ export function WorkloadsPage() {
                     <div class="row" style="gap: 8px; flex-wrap: nowrap">
                       <Box size={14} color="#b4a7e8" style="flex-shrink: 0" />
                       <span style="font-weight: 700">{w.id}</span>
+                      {w.target_node ? (
+                        <span class="badge badge-muted mono">{`node-${w.target_node}`}</span>
+                      ) : null}
                     </div>
                   </td>
                   <td class="mono">{w.kind}</td>
@@ -337,10 +341,32 @@ export function WorkloadsPage() {
                       <span>{() => workloadBusy()[w.id] ? `${workloadBusy()[w.id]}…` : w.state}</span>
                     </span>
                   </td>
-                  <td class="mono">{w.ip ? <CopyChip value={w.ip} /> : "—"}</td>
+                  <td class="mono">
+                    {w.dhcp_ip && w.dhcp_ip !== w.ip ? (
+                      <div class="row" style="gap: 6px; flex-wrap: nowrap">
+                        <CopyChip value={w.dhcp_ip} />
+                        <span class="badge badge-sage">DHCP</span>
+                      </div>
+                    ) : w.ip ? (
+                      <div class="row" style="gap: 6px; flex-wrap: nowrap">
+                        <CopyChip value={w.ip} />
+                        {w.dhcp_ip ? <span class="badge badge-sage">DHCP</span> : null}
+                      </div>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
                   <td class="mono">{w.dns_name ? <CopyChip value={w.dns_name} /> : "—"}</td>
-                  <td class="mono">{w.vcpus}</td>
-                  <td class="mono">{fmtMem(w.memory_bytes)}</td>
+                  <td class="mono">
+                    {w.state === "running" && typeof w.cpu_pct === "number"
+                      ? `${w.vcpus} (${w.cpu_pct.toFixed(0)}%)`
+                      : w.vcpus}
+                  </td>
+                  <td class="mono">
+                    {w.state === "running" && typeof w.rss_bytes === "number" && w.rss_bytes > 0
+                      ? `${fmtMem(w.rss_bytes)} / ${fmtMem(w.memory_bytes)}`
+                      : fmtMem(w.memory_bytes)}
+                  </td>
                   <td
                     onClick={(e: MouseEvent) => {
                       e.stopPropagation();

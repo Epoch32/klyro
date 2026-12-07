@@ -8,6 +8,7 @@ mod firewall;
 mod games;
 mod host;
 mod host_manage;
+mod host_pci;
 mod networking;
 mod offload;
 pub(crate) mod offload_ops;
@@ -20,6 +21,7 @@ mod workload_actions;
 mod workload_clone;
 mod workload_edit;
 mod workload_files;
+mod workload_ops;
 mod workloads;
 
 use self::authelia::*;
@@ -32,6 +34,7 @@ use self::firewall::*;
 use self::games::*;
 use self::host::*;
 use self::host_manage::*;
+use self::host_pci::*;
 use self::networking::*;
 use self::offload::*;
 use self::offload_ops::*;
@@ -44,6 +47,7 @@ use self::workload_actions::*;
 use self::workload_clone::*;
 use self::workload_edit::*;
 use self::workload_files::*;
+use self::workload_ops::*;
 use self::workloads::*;
 
 use crate::service::ControlService;
@@ -173,6 +177,8 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/host/disks", get(http_list_disks))
         .route("/v1/host/disks/mount", post(http_mount_disk))
         .route("/v1/host/disks/unmount", post(http_unmount_disk))
+        .route("/v1/host/pci", get(http_list_host_pci))
+        .route("/v1/host/pci/{addr}/vfio", post(http_set_host_pci_vfio))
         .route("/v1/host/logs", get(http_host_logs))
         .route("/v1/host/logs/stream", get(http_host_logs_stream))
         .route("/v1/firewall", get(http_get_firewall))
@@ -259,6 +265,7 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/networks/dns/reload", post(http_reload_dns))
         .route("/v1/routes", get(http_list_routes).post(http_upsert_route))
         .route("/v1/routes/config", put(http_update_routes_config))
+        .route("/v1/routes/tls", put(http_update_routes_tls))
         .route("/v1/routes/reload", post(http_reload_routes))
         .route("/v1/routes/{hostname}", put(http_update_route).delete(http_delete_route))
         .route("/v1/storage", get(http_storage))
@@ -315,6 +322,8 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/workloads/import-compose", post(http_import_compose))
         .route("/v1/workloads/{id}", put(http_update_workload).delete(http_delete_workload))
         .route("/v1/workloads/{id}/inspect", get(http_inspect_workload))
+        .route("/v1/workloads/{id}/metrics", get(http_workload_metrics))
+        .route("/v1/workloads/{id}/migrate", post(http_migrate_workload))
         .route(
             "/v1/workloads/{id}/snapshots",
             get(http_list_workload_snapshots).post(http_create_workload_snapshot),

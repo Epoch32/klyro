@@ -1,7 +1,9 @@
 mod hotplug;
 mod lifecycle;
+pub mod metrics;
 mod vm_net;
 
+pub use metrics::{WorkloadMetricSample, WorkloadMetricsSnapshot};
 pub(crate) use vm_net::{process_alive, tap_name_for, tap_name_for_nic};
 
 use crate::system::ConsoleManager;
@@ -109,6 +111,7 @@ pub struct WorkloadSupervisor {
     pub(crate) network_bridges: Arc<RwLock<BTreeMap<String, String>>>,
     pub(crate) console: ConsoleManager,
     pub(crate) runtimes: Arc<RwLock<BTreeMap<String, RuntimeEntry>>>,
+    pub(crate) metrics: metrics::WorkloadMetricsStore,
 }
 
 impl WorkloadSupervisor {
@@ -175,7 +178,27 @@ impl WorkloadSupervisor {
             network_bridges: Arc::new(RwLock::new(BTreeMap::new())),
             console,
             runtimes: Arc::new(RwLock::new(initial)),
+            metrics: metrics::WorkloadMetricsStore::default(),
         }
+    }
+
+    pub fn latest_metrics(&self, id: &str) -> Option<WorkloadMetricSample> {
+        self.metrics.latest(id)
+    }
+
+    pub fn sample_metrics(&self, id: &str, workload: &Workload) -> WorkloadMetricsSnapshot {
+        let entry = self.refresh_entry(id);
+        let pid = (entry.state == WorkloadState::Running)
+            .then_some(entry.pid)
+            .flatten();
+        let mut ifaces = Vec::new();
+        if matches!(workload, Workload::Vm(_)) {
+            ifaces.push(tap_name_for(id));
+            for idx in 1..=workload.extra_networks().len() {
+                ifaces.push(tap_name_for_nic(id, idx));
+            }
+        }
+        self.metrics.sample(id, pid, &ifaces)
     }
 
     pub fn bridge_for_network(&self, network: &str) -> String {

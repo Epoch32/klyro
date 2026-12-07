@@ -170,3 +170,60 @@ export interface CreatedOidcClientResult {
   public: boolean;
   redirect_uris: string[];
 }
+
+export interface Dns01TlsStatus {
+  enabled: boolean;
+  provider: string | null;
+  wildcard_domain: string | null;
+  token_configured: boolean;
+  cloudflare_module_installed: boolean;
+  env_file: string;
+}
+
+export interface PciDeviceInfo {
+  address: string;
+  vendor_id: string;
+  device_id: string;
+  class_code: string;
+  class_name: string;
+  description: string;
+  driver: string | null;
+  iommu_group: number | null;
+  vfio_bound: boolean;
+  is_gpu: boolean;
+  is_usb: boolean;
+}
+
+export interface HostPciSnapshot {
+  iommu_enabled: boolean;
+  vfio_loaded: boolean;
+  devices: PciDeviceInfo[];
+}
+
+export interface WorkloadMetricSample {
+  ts_ms: number;
+  cpu_pct: number;
+  rss_bytes: number;
+  disk_read_bytes: number;
+  disk_write_bytes: number;
+  net_rx_bytes: number;
+  net_tx_bytes: number;
+}
+
+export interface WorkloadMetricsSnapshot {
+  workload_id: string;
+  running: boolean;
+  pid: number;
+  current: WorkloadMetricSample;
+  history: WorkloadMetricSample[];
+}
+
+export interface MigrateWorkloadResponse {
+  ok: boolean;
+  workload_id: string;
+  from_node: number;
+  target_node: number;
+  stopped_local: boolean;
+  started_local: boolean;
+  message: string;
+}

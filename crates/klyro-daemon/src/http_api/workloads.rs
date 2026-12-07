@@ -1,4 +1,5 @@
 use super::workload_edit::HttpWorkloadMount;
+use super::workload_ops::{match_dhcp_lease, validate_pci_list};
 use super::{ApiErr, api_err};
 use crate::service::ControlService;
 use axum::extract::{Path, State};
@@ -21,12 +22,20 @@ pub(crate) struct HttpWorkload {
     state: String,
     pid: u32,
     ip: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dhcp_ip: Option<String>,
     dns_name: String,
     vcpus: u32,
     memory_bytes: u64,
     command_line: String,
     log_path: String,
     message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target_node: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cpu_pct: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rss_bytes: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -35,6 +44,8 @@ pub(crate) struct HttpWorkloadNic {
     network: String,
     bridge: String,
     ip: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dhcp_ip: Option<String>,
     mac: String,
     primary: bool,
 }
@@ -49,6 +60,7 @@ pub(crate) struct HttpInspectWorkload {
     network: Option<String>,
     extra_networks: Vec<String>,
     nics: Vec<HttpWorkloadNic>,
+    pci_passthrough: Vec<String>,
     start_on_boot: bool,
     mounts: Vec<HttpWorkloadMount>,
     env: BTreeMap<String, String>,
@@ -108,15 +120,10 @@ pub(crate) struct CreateWorkloadBody {
     cloud_init: Option<CloudInitConfig>,
     #[serde(default)]
     start_on_boot: bool,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct UpdateCloudInitBody {
-    cloud_init: CloudInitConfig,
     #[serde(default)]
-    reset_disk: bool,
+    pci_passthrough: Vec<String>,
     #[serde(default)]
-    restart: bool,
+    target_node: Option<u64>,
 }
 
 fn default_true() -> bool {
@@ -173,11 +180,13 @@ pub(crate) async fn http_create_workload(
                 .map_err(|e| api_err(StatusCode::BAD_REQUEST, format!("invalid DNS name: {e}")))?,
         )
     };
+    let pci_passthrough = validate_pci_list(&body.pci_passthrough)
+        .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     let resources = Resources {
         vcpus: body.vcpus.max(1),
         memory,
         gpu: None,
-        pci_passthrough: Vec::new(),
+        pci_passthrough,
     };
 
     let workload = match body.kind.trim().to_ascii_lowercase().as_str() {
@@ -208,6 +217,7 @@ pub(crate) async fn http_create_workload(
                 mounts: MountMap::default(),
                 offload_hooks: OffloadHooks::default(),
                 start_on_boot: body.start_on_boot,
+                target_node: body.target_node,
             })
         }
         "lxc" => {
@@ -227,6 +237,7 @@ pub(crate) async fn http_create_workload(
                 mounts: MountMap::default(),
                 offload_hooks: OffloadHooks::default(),
                 start_on_boot: body.start_on_boot,
+                target_node: body.target_node,
             })
         }
         "oci" => {
@@ -245,6 +256,7 @@ pub(crate) async fn http_create_workload(
                 offload_hooks: OffloadHooks::default(),
                 restart: Default::default(),
                 start_on_boot: body.start_on_boot,
+                target_node: body.target_node,
             })
         }
         other => {
@@ -358,11 +370,29 @@ pub(crate) async fn http_list_workloads(
 ) -> Result<Json<Vec<HttpWorkload>>, ApiErr> {
     svc.auth.authorize(&headers, Role::Viewer)?;
     let st = svc.raft.state();
+    let leases = svc.dnsmasq.read_active_leases();
     let list = svc
         .workloads
         .list(&st.workloads)
         .into_iter()
-        .map(to_http_workload)
+        .map(|s| {
+            let wk = st.workloads.get(&s.id);
+            let mut item = to_http_workload(s);
+            if let Some(wk) = wk {
+                let mac = matches!(wk, Workload::Vm(_))
+                    .then(|| klyro_vmm::deterministic_mac(&item.id))
+                    .unwrap_or_default();
+                item.dhcp_ip = match_dhcp_lease(&leases, &item.id, &item.dns_name, &mac);
+                item.target_node = wk.target_node();
+                if item.state == "running" {
+                    let m = svc.workloads.latest_metrics(&item.id)
+                        .unwrap_or_else(|| svc.workloads.sample_metrics(&item.id, wk).current);
+                    item.cpu_pct = Some(m.cpu_pct);
+                    item.rss_bytes = Some(m.rss_bytes);
+                }
+            }
+            item
+        })
         .collect();
     Ok(Json(list))
 }
@@ -444,39 +474,49 @@ pub(crate) async fn http_inspect_workload(
         .iter()
         .map(|n| n.as_str().to_string())
         .collect();
+    let leases = svc.dnsmasq.read_active_leases();
     let mut nics = Vec::new();
+    let mut primary_dhcp_ip = None;
     if let Ok(plan) = svc.workloads.plan(&id, &wk) {
         let primary_mac = if matches!(wk, Workload::Vm(_)) {
             klyro_vmm::deterministic_mac(&id)
         } else {
             String::new()
         };
+        primary_dhcp_ip = match_dhcp_lease(&leases, &id, &summary.dns_name, &primary_mac);
         nics.push(HttpWorkloadNic {
             index: 0,
             network: network.clone().unwrap_or_else(|| "sdn.default".into()),
             bridge: plan.bridge,
             ip: plan.ip.to_string(),
+            dhcp_ip: primary_dhcp_ip.clone(),
             mac: primary_mac,
             primary: true,
         });
         for (idx, nic) in plan.extra_nics.into_iter().enumerate() {
+            let nic_dhcp = match_dhcp_lease(&leases, &format!("{id}-nic{}", idx + 1), "", &nic.mac);
             nics.push(HttpWorkloadNic {
                 index: idx + 1,
                 network: nic.network,
                 bridge: nic.bridge,
                 ip: nic.ip.to_string(),
+                dhcp_ip: nic_dhcp,
                 mac: nic.mac,
                 primary: false,
             });
         }
     }
+    let mut http_wk = to_http_workload(summary);
+    http_wk.dhcp_ip = primary_dhcp_ip;
+    http_wk.target_node = wk.target_node();
     Ok(Json(HttpInspectWorkload {
-        workload: to_http_workload(summary),
+        workload: http_wk,
         config_preview,
         image,
         network,
         extra_networks,
         nics,
+        pci_passthrough: wk.pci_passthrough().to_vec(),
         start_on_boot,
         mounts,
         env,
@@ -486,71 +526,6 @@ pub(crate) async fn http_inspect_workload(
     }))
 }
 
-pub(crate) async fn http_update_cloud_init(
-    State(svc): State<ControlService>,
-    Path(id): Path<String>,
-    headers: HeaderMap,
-    Json(body): Json<UpdateCloudInitBody>,
-) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
-    let mut st = svc.raft.state();
-    let Some(wk) = st.workloads.get_mut(&id) else {
-        return Err(api_err(StatusCode::NOT_FOUND, format!("workload '{id}' not found")));
-    };
-    let Workload::Vm(vm) = wk else {
-        return Err(api_err(
-            StatusCode::BAD_REQUEST,
-            "cloud-init is only supported on VM workloads",
-        ));
-    };
-
-    vm.cloud_init = if body.cloud_init.is_active() {
-        Some(body.cloud_init.to_manifest_map())
-    } else {
-        None
-    };
-    let updated_wk = wk.clone();
-
-    svc.raft
-        .commit(StateCommand::ApplyBundle {
-            providers: st.providers,
-            offloads: st.offloads,
-            workloads: st.workloads,
-        })
-        .await
-        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    if body.reset_disk || body.restart {
-        let _ = svc.workloads.stop(&id, &updated_wk, false).await;
-    }
-    if body.reset_disk {
-        svc.workloads.reset_vm_disk(&id);
-    }
-    if body.restart {
-        svc.workloads
-            .start(&id, &updated_wk, &svc.dns_zone, false)
-            .await
-            .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
-    }
-
-    let msg = if body.reset_disk && body.restart {
-        format!("Saved cloud-init, reset VM disk, and rebooted '{id}'")
-    } else if body.restart {
-        format!("Saved cloud-init seed ISO and restarted '{id}'")
-    } else {
-        format!("Saved cloud-init configuration for '{id}'")
-    };
-    svc.tasks.record_instant(
-        "workload.cloud_init",
-        format!("Update cloud-init on '{id}'"),
-        &id,
-        true,
-        &msg,
-    );
-    svc.tasks.notify_state_changed("workloads");
-    Ok(Json(serde_json::json!({ "ok": true, "message": msg })))
-}
-
 pub(crate) fn to_http_workload(s: crate::workloads::WorkloadSummary) -> HttpWorkload {
     HttpWorkload {
         id: s.id,
@@ -558,12 +533,16 @@ pub(crate) fn to_http_workload(s: crate::workloads::WorkloadSummary) -> HttpWork
         state: s.state.as_str().into(),
         pid: s.pid,
         ip: s.ip,
+        dhcp_ip: None,
         dns_name: s.dns_name,
         vcpus: s.vcpus,
         memory_bytes: s.memory_bytes,
         command_line: s.command_line,
         log_path: s.log_path,
         message: s.message,
+        target_node: None,
+        cpu_pct: None,
+        rss_bytes: None,
     }
 }
 

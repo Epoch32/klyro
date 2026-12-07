@@ -25,6 +25,7 @@ import {
   workloads
 } from "../../store";
 import { analyzeDomainSetup } from "./domainWarning";
+import { CloudflareTlsCard } from "./CloudflareTlsCard";
 import { PublishRouteModal, type RouteFormDraft, suggestDomainFor } from "./PublishRouteModal";
 
 export function PublishedRoutesTab() {
@@ -304,6 +305,8 @@ export function PublishedRoutesTab() {
           )}
         </Show>
       </section>
+
+      <CloudflareTlsCard />
 
       <section class="table-shell">
         <div class="table-bar">

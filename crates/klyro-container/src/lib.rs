@@ -156,6 +156,7 @@ mod tests {
                 s3_env_inject: Some(OffloadRef::parse("offload.media_objects").unwrap()),
             },
             start_on_boot: false,
+            target_node: None,
         };
 
         let plan = plan_oci_launch("jellyfin", &spec, &OciHostConfig::default()).unwrap();

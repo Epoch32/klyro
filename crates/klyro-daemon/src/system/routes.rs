@@ -1,6 +1,10 @@
 use super::host::{binary_exists, systemd_active};
 use super::now_unix_ms;
-use klyro_auth::{is_local_domain, session_cookie_domain};
+use super::routes_tls::{
+    Dns01TlsConfig, Dns01TlsStatus, render_caddy_routes_snippet, resolve_cf_env_path,
+    write_cloudflare_env_file,
+};
+use klyro_auth::session_cookie_domain;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -56,18 +60,22 @@ pub struct CaddyRoutesStatus {
     pub cookie_domains: Vec<String>,
     pub routes_file: String,
     pub last_error: Option<String>,
+    pub dns01: Dns01TlsStatus,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct RoutesConfig {
     #[serde(default)]
     default_base_domain: Option<String>,
+    #[serde(default)]
+    dns01: Dns01TlsConfig,
 }
 
 #[derive(Clone)]
 pub struct PublishedRoutesManager {
     store_path: PathBuf,
     config_path: PathBuf,
+    cf_env_path: PathBuf,
     caddy_routes_path: PathBuf,
     caddyfile_path: PathBuf,
     routes: Arc<RwLock<BTreeMap<String, PublishedRoute>>>,
@@ -94,9 +102,11 @@ impl PublishedRoutesManager {
             .and_then(|s| serde_json::from_str::<RoutesConfig>(&s).ok())
             .unwrap_or_default();
 
+        let cf_env_path = resolve_cf_env_path(data_dir);
         Self {
             store_path,
             config_path,
+            cf_env_path,
             caddy_routes_path,
             caddyfile_path: PathBuf::from(CADDYFILE_PATH),
             routes: Arc::new(RwLock::new(loaded)),
@@ -119,18 +129,46 @@ impl PublishedRoutesManager {
             Some(s) if !s.trim().is_empty() => Some(validate_hostname(&s)?),
             _ => None,
         };
-        let next = RoutesConfig {
-            default_base_domain: cleaned.clone(),
-        };
+        let mut next = self.config.read().expect("routes config lock").clone();
+        next.default_base_domain = cleaned.clone();
+        self.save_config(&next)?;
+        Ok(cleaned)
+    }
+
+    fn save_config(&self, next: &RoutesConfig) -> Result<(), String> {
         if let Some(parent) = self.config_path.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        let body = serde_json::to_string_pretty(&next).map_err(|e| e.to_string())?;
+        let body = serde_json::to_string_pretty(next).map_err(|e| e.to_string())?;
         let tmp = self.config_path.with_extension("json.part");
         fs::write(&tmp, body).map_err(|e| e.to_string())?;
         fs::rename(&tmp, &self.config_path).map_err(|e| e.to_string())?;
-        *self.config.write().expect("routes config lock") = next;
-        Ok(cleaned)
+        *self.config.write().expect("routes config lock") = next.clone();
+        Ok(())
+    }
+
+    /// Configures Cloudflare DNS-01 TLS + wildcard domain, writes the env file, and reloads Caddy.
+    pub async fn set_dns01_config(
+        &self,
+        dns01: Dns01TlsConfig,
+        new_token: Option<&str>,
+    ) -> Result<(), String> {
+        dns01.validate()?;
+        if !dns01.is_cloudflare_enabled() {
+            let _ = write_cloudflare_env_file(&self.cf_env_path, None);
+        } else if let Some(tok) = new_token {
+            write_cloudflare_env_file(&self.cf_env_path, Some(tok))?;
+        }
+        let prev = self.config.read().expect("routes config lock").clone();
+        let mut next = prev.clone();
+        next.dns01 = dns01;
+        self.save_config(&next)?;
+        if let Err(err) = self.apply_to_caddy().await {
+            let _ = self.save_config(&prev);
+            let _ = self.apply_to_caddy().await;
+            return Err(err);
+        }
+        Ok(())
     }
 
     pub fn list(&self) -> Vec<PublishedRoute> {
@@ -213,51 +251,9 @@ impl PublishedRoutesManager {
     /// Renders the managed Caddyfile snippet containing all enabled published routes.
     pub fn render_caddy_snippet(&self) -> String {
         let map = self.routes.read().expect("routes lock");
-        let mut out = String::from("# Managed by Klyro Published Routes — do not edit manually\n");
+        let tls = self.config.read().expect("routes config lock").dns01.clone();
         let enabled: Vec<&PublishedRoute> = map.values().filter(|r| r.enabled).collect();
-        if enabled.is_empty() {
-            out.push_str("# (No active published routes)\n");
-            return out;
-        }
-
-        for r in enabled {
-            out.push('\n');
-            out.push_str(&format!("{} {{\n", r.hostname));
-            if r.tls_internal || is_local_domain(&r.hostname) {
-                out.push_str("    tls internal\n");
-            }
-            out.push_str("    encode zstd gzip\n");
-            out.push_str("    header {\n");
-            out.push_str("        X-Content-Type-Options \"nosniff\"\n");
-            out.push_str("        Referrer-Policy \"strict-origin-when-cross-origin\"\n");
-            out.push_str("    }\n");
-
-            if r.protect_sso {
-                out.push_str("    forward_auth 127.0.0.1:9091 {\n");
-                out.push_str("        uri /authelia/api/authz/forward-auth\n");
-                out.push_str(
-                    "        copy_headers Remote-User Remote-Groups Remote-Email Remote-Name\n",
-                );
-                out.push_str("    }\n");
-            }
-
-            let target = if r.upstream_scheme == "https" {
-                format!("https://{}:{}", r.upstream_host, r.upstream_port)
-            } else {
-                format!("{}:{}", r.upstream_host, r.upstream_port)
-            };
-
-            out.push_str(&format!("    reverse_proxy {target} {{\n"));
-            out.push_str("        flush_interval -1\n");
-            if r.upstream_scheme == "https" && r.tls_insecure_skip_verify {
-                out.push_str("        transport http {\n");
-                out.push_str("            tls_insecure_skip_verify\n");
-                out.push_str("        }\n");
-            }
-            out.push_str("    }\n");
-            out.push_str("}\n");
-        }
-        out
+        render_caddy_routes_snippet(&enabled, &tls)
     }
 
     /// Writes `klyro-routes.caddy`, ensures `/etc/caddy/Caddyfile` imports it, validates
@@ -367,19 +363,20 @@ impl PublishedRoutesManager {
     }
 
     pub fn status(&self) -> CaddyRoutesStatus {
+        self.status_with_vault(false)
+    }
+
+    pub fn status_with_vault(&self, token_in_vault: bool) -> CaddyRoutesStatus {
         let caddy_installed = binary_exists("caddy");
         let caddy_active = systemd_active("caddy").as_deref() == Some("active");
         let authelia_active = systemd_active("authelia").as_deref() == Some("active");
         let (detected_base, klyro_domain, cookie_domains) = detect_host_domains();
-        let custom_base_domain = self
-            .config
-            .read()
-            .expect("routes config lock")
-            .default_base_domain
-            .clone();
+        let cfg = self.config.read().expect("routes config lock").clone();
+        let custom_base_domain = cfg.default_base_domain;
         let base_domain = custom_base_domain.clone().or(detected_base);
         let cookie_domain = cookie_domains.first().cloned();
         let last_error = self.last_error.read().expect("routes error lock").clone();
+        let dns01 = cfg.dns01.status(&self.cf_env_path, token_in_vault);
 
         CaddyRoutesStatus {
             caddy_installed,
@@ -392,6 +389,7 @@ impl PublishedRoutesManager {
             cookie_domains,
             routes_file: self.caddy_routes_path.display().to_string(),
             last_error,
+            dns01,
         }
     }
 

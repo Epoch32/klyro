@@ -1,3 +1,4 @@
+use super::workload_ops::validate_pci_list;
 use super::{ApiErr, api_err};
 use crate::service::ControlService;
 use crate::system::snapshots::{
@@ -39,6 +40,8 @@ pub(crate) struct UpdateWorkloadBody {
     restart: Option<String>,
     env: Option<BTreeMap<String, String>>,
     mounts: Option<Vec<HttpWorkloadMount>>,
+    pci_passthrough: Option<Vec<String>>,
+    target_node: Option<Option<u64>>,
     disk_grow_gib: Option<u64>,
     #[serde(default)]
     restart_now: bool,
@@ -168,6 +171,12 @@ pub(crate) async fn http_update_workload(
         ),
         None => None,
     };
+    let parsed_pci = match body.pci_passthrough {
+        Some(list) => Some(
+            validate_pci_list(&list).map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?,
+        ),
+        None => None,
+    };
 
     match wk {
         Workload::Vm(vm) => {
@@ -208,6 +217,12 @@ pub(crate) async fn http_update_workload(
             if let Some(m) = parsed_mounts {
                 vm.mounts = m;
             }
+            if let Some(pci) = parsed_pci {
+                vm.resources.pci_passthrough = pci;
+            }
+            if let Some(tn) = body.target_node {
+                vm.target_node = tn;
+            }
         }
         Workload::Lxc(lxc) => {
             if let Some(v) = body.vcpus {
@@ -240,6 +255,9 @@ pub(crate) async fn http_update_workload(
             if let Some(m) = parsed_mounts {
                 lxc.mounts = m;
             }
+            if let Some(tn) = body.target_node {
+                lxc.target_node = tn;
+            }
         }
         Workload::Oci(oci) => {
             if let Some(v) = body.vcpus {
@@ -268,6 +286,9 @@ pub(crate) async fn http_update_workload(
             }
             if let Some(m) = parsed_mounts {
                 oci.mounts = m;
+            }
+            if let Some(tn) = body.target_node {
+                oci.target_node = tn;
             }
         }
         Workload::Kubernetes(_) => {

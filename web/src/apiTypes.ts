@@ -58,12 +58,16 @@ export interface WorkloadItem {
   state: "running" | "stopped" | "failed";
   pid: number;
   ip: string;
+  dhcp_ip?: string | null;
   dns_name: string;
   vcpus: number;
   memory_bytes: number;
   command_line: string;
   log_path: string;
   message: string;
+  target_node?: number | null;
+  cpu_pct?: number | null;
+  rss_bytes?: number | null;
 }
 
 export interface CloudInitConfig {
@@ -86,6 +90,7 @@ export interface WorkloadNicInfo {
   network: string;
   bridge: string;
   ip: string;
+  dhcp_ip?: string | null;
   mac: string;
   primary: boolean;
 }
@@ -97,6 +102,7 @@ export interface WorkloadInspect {
   network?: string | null;
   extra_networks?: string[];
   nics?: WorkloadNicInfo[];
+  pci_passthrough?: string[];
   start_on_boot?: boolean;
   mounts?: WorkloadMount[];
   env?: Record<string, string>;
@@ -415,6 +421,7 @@ export interface CaddyRoutesStatus {
   cookie_domains: string[];
   routes_file: string;
   last_error: string | null;
+  dns01?: import("./apiExtraTypes").Dns01TlsStatus;
 }
 
 export interface RoutesResponse {

@@ -168,6 +168,7 @@ pub fn import_docker_compose_yaml(yaml: &str, default_network: &str) -> Result<W
                 mounts: draft.mounts,
                 offload_hooks: OffloadHooks::default(),
                 start_on_boot: false,
+                target_node: None,
             }),
         );
     }

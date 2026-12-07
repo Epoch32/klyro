@@ -1,8 +1,8 @@
-import { computed, effect, For, onCleanup, Show, signal } from "@epoch32/visage";
+import { computed, effect, onCleanup, Show, signal } from "@epoch32/visage";
 import { Link, useNavigate } from "@epoch32/visage/router";
 import { Tabs, toast } from "@epoch32/visage/ui";
-import { Loader2, Network, Play, RotateCw, Square, Trash2 } from "lucide-react";
-import { api, type WorkloadInspect, type WorkloadNicInfo } from "../../api";
+import { Loader2, Play, RotateCw, Square, Trash2 } from "lucide-react";
+import { api, type WorkloadInspect } from "../../api";
 import {
   buildCloudInitPayload,
   type CloudInitDraft,
@@ -29,6 +29,9 @@ import { stateBadge, stateDot } from "./stateHelpers";
 import { WorkloadCloneActions } from "./WorkloadCloneActions";
 import { WorkloadEditTab } from "./WorkloadEditTab";
 import { WorkloadFilesTab } from "./WorkloadFilesTab";
+import { WorkloadMetricsStrip } from "./WorkloadMetricsStrip";
+import { WorkloadMigrateModal } from "./WorkloadMigrateModal";
+import { WorkloadNicsTable } from "./WorkloadNicsTable";
 import { WorkloadPublishedRoutes } from "./WorkloadPublishedRoutes";
 import { WorkloadSnapshotsTab } from "./WorkloadSnapshotsTab";
 
@@ -246,6 +249,11 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
                 <span>{() => (workloadBusy()[id] === "stop" ? "Stopping…" : "Stop")}</span>
               </button>
               <WorkloadCloneActions workloadId={id} inspected={inspected} />
+              <WorkloadMigrateModal
+                workloadId={id}
+                currentNode={() => inspected()?.workload.target_node}
+                onMigrated={loadDetail}
+              />
               <Show when={isAdmin}>
                 {() => (
                   <button
@@ -281,11 +289,22 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
                     <span class="kv-val mono">{() => inspected()?.workload.kind ?? "—"}</span>
                   </div>
                   <div class="kv-item">
-                    <span class="kv-key">SDN IP</span>
+                    <span class="kv-key">SDN / DHCP IP</span>
                     <span class="kv-val mono">
                       {() => {
-                        const ip = inspected()?.workload.ip;
-                        return ip ? <CopyChip value={ip} /> : "—";
+                        const wk = inspected()?.workload;
+                        if (!wk) return "—";
+                        const live = wk.dhcp_ip;
+                        return live ? (
+                          <div class="row" style="gap: 6px">
+                            <CopyChip value={live} />
+                            <span class="badge badge-sage">DHCP</span>
+                          </div>
+                        ) : wk.ip ? (
+                          <CopyChip value={wk.ip} />
+                        ) : (
+                          "—"
+                        );
                       }}
                     </span>
                   </div>
@@ -325,73 +344,30 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
                     </span>
                   </div>
                   <div class="kv-item">
-                    <span class="kv-key">Attached Mounts</span>
+                    <span class="kv-key">Target Node</span>
                     <span class="kv-val mono">
-                      {() => String(inspected()?.mounts?.length ?? 0)}
+                      {() => {
+                        const tn = inspected()?.workload.target_node;
+                        return tn ? `node-${tn}` : "Auto";
+                      }}
                     </span>
                   </div>
                 </div>
+                <WorkloadMetricsStrip
+                  workloadId={id}
+                  running={() => inspected()?.workload.state === "running"}
+                  memoryLimitBytes={() => inspected()?.workload.memory_bytes ?? 0}
+                />
                 <div class="kv-item">
                   <span class="kv-key">Supervisor Launch Plan</span>
                   <span class="kv-val mono">{() => inspected()?.workload.command_line || "—"}</span>
                 </div>
 
-                <Show when={() => (inspected()?.nics?.length ?? 0) > 1}>
-                  {() => (
-                    <div style="padding-top: 14px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px">
-                      <div class="row" style="gap: 8px">
-                        <Network size={14} color="#b4a7e8" />
-                        <span class="panel-title">Attached Network Interfaces</span>
-                      </div>
-                      <div class="table-shell">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>NIC</th>
-                              <th>SDN / VLAN</th>
-                              <th>Bridge</th>
-                              <th>IPv4</th>
-                              <th>MAC</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            <For<WorkloadNicInfo>
-                              each={() => inspected()?.nics ?? []}
-                              by={(n) =>
-                                `${n.index}:${n.network}:${n.bridge}:${n.ip}:${n.mac}:${n.primary}`
-                              }
-                            >
-                              {(nic) => (
-                                <tr>
-                                  <td class="mono">
-                                    <div class="row" style="gap: 6px">
-                                      <span>{`nic${nic.index}`}</span>
-                                      {nic.primary ? (
-                                        <span class="badge badge-accent">Primary</span>
-                                      ) : null}
-                                    </div>
-                                  </td>
-                                  <td class="mono">{nic.network}</td>
-                                  <td class="mono">{nic.bridge}</td>
-                                  <td class="mono">
-                                    <CopyChip value={nic.ip} />
-                                  </td>
-                                  <td class="mono" style="color: var(--text-dim)">
-                                    {nic.mac || "—"}
-                                  </td>
-                                </tr>
-                              )}
-                            </For>
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  )}
-                </Show>
+                <WorkloadNicsTable nics={() => inspected()?.nics ?? []} />
 
                 <WorkloadPublishedRoutes
                   workloadId={id}
-                  workloadIp={() => inspected()?.workload.ip}
+                  workloadIp={() => inspected()?.workload.dhcp_ip || inspected()?.workload.ip}
                 />
               </section>
             )

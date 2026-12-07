@@ -87,6 +87,8 @@ export const api = {
     extra_networks?: string[];
     dns_name?: string;
     cloud_init?: CloudInitConfig;
+    pci_passthrough?: string[];
+    target_node?: number | null;
   }) =>
     apiFetch<WorkloadItem>("/v1/workloads", {
       method: "POST",

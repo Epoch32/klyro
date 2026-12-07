@@ -22,6 +22,7 @@ import { createUrlTab } from "../../utils/urlTab";
 import { NodeDisksTab } from "./NodeDisksTab";
 import { NodeLogsTab } from "./NodeLogsTab";
 import { NodePackagesTab } from "./NodePackagesTab";
+import { NodePciTab } from "./NodePciTab";
 import { NodeProcessesTab } from "./NodeProcessesTab";
 import { NodeServicesTab } from "./NodeServicesTab";
 import { NodeSnapshotsTab } from "./NodeSnapshotsTab";
@@ -33,6 +34,7 @@ export function NodeDetailPage(props: { params: { id: string } }) {
     "services",
     "packages",
     "disks",
+    "pci",
     "processes",
     "logs",
     "terminal",
@@ -301,6 +303,27 @@ export function NodeDetailPage(props: { params: { id: string } }) {
                     }
                   >
                     {() => <NodeDisksTab />}
+                  </Show>
+                )}
+              </Show>
+            )
+          },
+          {
+            value: "pci",
+            label: "PCIe / VFIO",
+            content: () => (
+              <Show when={() => activeTab() === "pci"}>
+                {() => (
+                  <Show
+                    when={isLocal}
+                    fallback={
+                      <div class="panel">
+                        <div class="panel-title">PCIe / VFIO Passthrough</div>
+                        <p class="panel-sub">Local node only.</p>
+                      </div>
+                    }
+                  >
+                    {() => <NodePciTab />}
                   </Show>
                 )}
               </Show>

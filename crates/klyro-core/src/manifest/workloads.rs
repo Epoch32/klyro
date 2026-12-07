@@ -139,6 +139,33 @@ impl Workload {
             Self::Oci(_) | Self::Kubernetes(_) => &[],
         }
     }
+
+    pub fn target_node(&self) -> Option<u64> {
+        match self {
+            Self::Vm(v) => v.target_node,
+            Self::Lxc(v) => v.target_node,
+            Self::Oci(v) => v.target_node,
+            Self::Kubernetes(_) => None,
+        }
+    }
+
+    pub fn set_target_node(&mut self, node: Option<u64>) {
+        match self {
+            Self::Vm(v) => v.target_node = node,
+            Self::Lxc(v) => v.target_node = node,
+            Self::Oci(v) => v.target_node = node,
+            Self::Kubernetes(_) => {}
+        }
+    }
+
+    pub fn pci_passthrough(&self) -> &[String] {
+        match self {
+            Self::Vm(v) => &v.resources.pci_passthrough,
+            Self::Lxc(v) => &v.resources.pci_passthrough,
+            Self::Oci(v) => &v.resources.pci_passthrough,
+            Self::Kubernetes(_) => &[],
+        }
+    }
 }
 
 fn default_true() -> bool {
@@ -171,6 +198,8 @@ pub struct VmWorkload {
     pub offload_hooks: OffloadHooks,
     #[serde(default)]
     pub start_on_boot: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_node: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -193,6 +222,8 @@ pub struct LxcWorkload {
     pub offload_hooks: OffloadHooks,
     #[serde(default)]
     pub start_on_boot: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_node: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -215,6 +246,8 @@ pub struct OciWorkload {
     pub offload_hooks: OffloadHooks,
     #[serde(default)]
     pub start_on_boot: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_node: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

@@ -3,7 +3,7 @@ import { useNavigate } from "@epoch32/visage/router";
 import { toast } from "@epoch32/visage/ui";
 import { Modal } from "../../components/Modal";
 import { Download } from "lucide-react";
-import { api } from "../../api";
+import { api, type ClusterNode } from "../../api";
 import { refreshRouter, routerSnap, vlanSdnName } from "../../apiRouter";
 import {
   buildCloudInitPayload,
@@ -15,6 +15,7 @@ import {
   installHostComponent,
   isAdmin,
   networks,
+  nodes,
   refreshCore,
   storage
 } from "../../store";
@@ -34,6 +35,7 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
   const newNetwork = signal("sdn.default");
   const extraNetworks = signal<string[]>([]);
   const newDns = signal("");
+  const targetNode = signal("");
   const submitting = signal(false);
 
   const createCi: CloudInitDraft = {
@@ -130,11 +132,13 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
         network: newNetwork().trim() || "sdn.default",
         extra_networks: kind !== "oci" ? extraNetworks() : undefined,
         dns_name: newDns().trim(),
+        target_node: targetNode() ? Number(targetNode()) : undefined,
         cloud_init: kind === "vm" && createCi.enabled() ? buildCloudInitPayload(createCi) : undefined
       });
       props.open.set(false);
       newId.set("");
       newDns.set("");
+      targetNode.set("");
       extraNetworks.set([]);
       await refreshCore();
       toast.success(`Created ${created.kind} '${created.id}'`);
@@ -429,6 +433,32 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
                 />
               </div>
             </div>
+
+            <Show when={() => nodes().length > 1}>
+              {() => (
+                <div class="field">
+                  <label class="field-label">Target Cluster Node (optional)</label>
+                  <select
+                    class="input mono"
+                    ref={bindSelectValue(targetNode, nodes)}
+                    value={targetNode}
+                    onChange={(e: Event) => targetNode.set((e.target as HTMLSelectElement).value)}
+                  >
+                    <option value="">Auto (any node)</option>
+                    <For<ClusterNode>
+                      each={nodes}
+                      by={(n) => `${n.node_id}:${n.addr}:${n.is_leader}`}
+                    >
+                      {(n) => (
+                        <option value={String(n.node_id)}>
+                          {`node-${n.node_id} (${n.addr})${n.is_leader ? " · Leader" : ""}`}
+                        </option>
+                      )}
+                    </For>
+                  </select>
+                </div>
+              )}
+            </Show>
 
             <div class="dialog-foot">
               <button type="button" class="btn" onClick={() => props.open.set(false)}>

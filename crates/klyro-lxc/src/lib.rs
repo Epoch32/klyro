@@ -194,6 +194,7 @@ mod tests {
                 s3_env_inject: None,
             },
             start_on_boot: false,
+            target_node: None,
         };
 
         let net = LxcNetConfig {

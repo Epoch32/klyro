@@ -1,11 +1,17 @@
 use super::{ApiErr, api_err};
 use crate::service::ControlService;
-use crate::system::PublishedRoute;
+use crate::system::{CLOUDFLARE_VAULT_PATH, CaddyRoutesStatus, Dns01TlsConfig, PublishedRoute};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
 use klyro_auth::Role;
+use klyro_raft::StateCommand;
 use serde::Deserialize;
+
+fn routes_status_for(svc: &ControlService) -> CaddyRoutesStatus {
+    let has_token = svc.raft.state().secrets.contains_key(CLOUDFLARE_VAULT_PATH);
+    svc.routes.status_with_vault(has_token)
+}
 
 #[derive(Deserialize)]
 pub(crate) struct UpsertRouteBody {
@@ -61,7 +67,7 @@ pub(crate) async fn http_list_routes(
 ) -> Result<Json<serde_json::Value>, ApiErr> {
     svc.auth.authorize(&headers, Role::Viewer)?;
     let routes = svc.routes.list();
-    let status = svc.routes.status();
+    let status = routes_status_for(&svc);
     Ok(Json(serde_json::json!({
         "routes": routes,
         "status": status,
@@ -119,7 +125,7 @@ pub(crate) async fn http_upsert_route(
 
     Ok(Json(serde_json::json!({
         "route": saved,
-        "status": svc.routes.status(),
+        "status": routes_status_for(&svc),
     })))
 }
 
@@ -181,7 +187,7 @@ pub(crate) async fn http_update_route(
 
     Ok(Json(serde_json::json!({
         "route": saved,
-        "status": svc.routes.status(),
+        "status": routes_status_for(&svc),
     })))
 }
 
@@ -212,7 +218,7 @@ pub(crate) async fn http_delete_route(
     svc.tasks.notify_state_changed("networking");
     Ok(Json(serde_json::json!({
         "deleted": hostname,
-        "status": svc.routes.status(),
+        "status": routes_status_for(&svc),
     })))
 }
 
@@ -245,7 +251,96 @@ pub(crate) async fn http_update_routes_config(
     svc.tasks.notify_state_changed("networking");
     Ok(Json(serde_json::json!({
         "default_base_domain": saved,
-        "status": svc.routes.status(),
+        "status": routes_status_for(&svc),
+    })))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct UpdateRoutesTlsBody {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub wildcard_domain: Option<String>,
+    #[serde(default)]
+    pub api_token: Option<String>,
+}
+
+pub(crate) async fn http_update_routes_tls(
+    State(svc): State<ControlService>,
+    headers: HeaderMap,
+    Json(body): Json<UpdateRoutesTlsBody>,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    svc.auth.authorize(&headers, Role::Admin)?;
+    let trimmed_token = body
+        .api_token
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let mut effective_token: Option<String> = trimmed_token.map(ToString::to_string);
+    if body.enabled {
+        if let Some(tok) = trimmed_token {
+            let sealed = svc
+                .vault
+                .seal(CLOUDFLARE_VAULT_PATH, tok.as_bytes())
+                .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            svc.raft
+                .commit(StateCommand::PutSecret {
+                    path: CLOUDFLARE_VAULT_PATH.to_string(),
+                    sealed,
+                })
+                .await
+                .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        } else if let Some(sealed) = svc.raft.state().secrets.get(CLOUDFLARE_VAULT_PATH) {
+            if let Ok(raw) = svc.vault.unseal(CLOUDFLARE_VAULT_PATH, sealed)
+                && let Ok(s) = String::from_utf8(raw)
+            {
+                effective_token = Some(s);
+            }
+        } else {
+            return Err(api_err(
+                StatusCode::BAD_REQUEST,
+                "Cloudflare API token is required when enabling DNS-01 TLS for the first time",
+            ));
+        }
+    }
+
+    let wildcard = body
+        .wildcard_domain
+        .as_deref()
+        .map(|d| d.trim().trim_start_matches("*.").to_ascii_lowercase())
+        .filter(|d| !d.is_empty());
+
+    let cfg = if body.enabled {
+        Dns01TlsConfig {
+            provider: Some("cloudflare".into()),
+            wildcard_domain: wildcard.clone(),
+            vault_path: Some(CLOUDFLARE_VAULT_PATH.into()),
+        }
+    } else {
+        Dns01TlsConfig::default()
+    };
+
+    svc.routes
+        .set_dns01_config(cfg, effective_token.as_deref())
+        .await
+        .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
+
+    let msg = if body.enabled {
+        match wildcard {
+            Some(dom) => format!("Enabled Cloudflare DNS-01 wildcard TLS for *.{dom}"),
+            None => "Enabled Cloudflare DNS-01 TLS for published routes".into(),
+        }
+    } else {
+        "Disabled Cloudflare DNS-01 TLS (using standard HTTP-01)".into()
+    };
+    svc.tasks.record_instant("route.tls", "Update Caddy DNS-01 TLS", "cloudflare", true, &msg);
+    svc.tasks.notify_state_changed("networking");
+
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "message": msg,
+        "status": routes_status_for(&svc),
     })))
 }
 
@@ -261,6 +356,6 @@ pub(crate) async fn http_reload_routes(
     svc.tasks.notify_state_changed("networking");
     Ok(Json(serde_json::json!({
         "ok": true,
-        "status": svc.routes.status(),
+        "status": routes_status_for(&svc),
     })))
 }

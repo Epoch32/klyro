@@ -12,6 +12,7 @@ pub(crate) mod progress;
 pub(crate) mod registry;
 pub(crate) mod router;
 mod routes;
+pub(crate) mod routes_tls;
 pub(crate) mod snapshots;
 mod sso;
 pub(crate) mod storage_meter;
@@ -34,6 +35,7 @@ pub use images::{CatalogImage, LocalImageInfo, catalog_templates, scan_local_ima
 pub use installer::spawn_component_install;
 pub use router::RouterManager;
 pub use routes::{CaddyRoutesStatus, PublishedRoute, PublishedRoutesManager};
+pub use routes_tls::{CLOUDFLARE_VAULT_PATH, Dns01TlsConfig, Dns01TlsStatus};
 pub use sso::{configure_sso_files_and_start, control_host_service};
 pub use tasks::{SystemEvent, TaskHub, TaskProgress, TaskRecord};
 

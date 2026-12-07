@@ -11,6 +11,7 @@ import { workloadExtrasApi } from "../../apiWorkloadExtras";
 import { canOperate, fmtMem, networks, offloads, refreshCore, storage } from "../../store";
 import { bindSelectValue } from "../../utils/selectSync";
 import { ExtraNetworksPicker } from "./ExtraNetworksPicker";
+import { PciPassthroughPicker } from "./PciPassthroughPicker";
 
 function formatMemoryInput(bytes: number): string {
   const gib = bytes / (1024 * 1024 * 1024);
@@ -40,6 +41,7 @@ export function WorkloadEditTab({
   const diskGrowGib = signal("");
   const envText = signal("");
   const mounts = signal<WorkloadMount[]>([]);
+  const pciPassthrough = signal<string[]>([]);
 
   // Quick-add mount bar
   const newMountSourceType = signal<"offload" | "host">("offload");
@@ -93,6 +95,7 @@ export function WorkloadEditTab({
     startOnBoot.set(Boolean(det.start_on_boot));
     restartPolicy.set(det.restart || "unless_stopped");
     mounts.set(det.mounts ? det.mounts.map((m) => ({ ...m })) : []);
+    pciPassthrough.set(det.pci_passthrough ? [...det.pci_passthrough] : []);
     const envLines = Object.entries(det.env ?? {}).map(([k, v]) => `${k}=${v}`);
     envText.set(envLines.join("\n"));
   });
@@ -182,6 +185,7 @@ export function WorkloadEditTab({
         restart: isOci() ? restartPolicy() : undefined,
         env: isOci() ? parseEnvMap() : undefined,
         mounts: mounts(),
+        pci_passthrough: isVm() ? pciPassthrough() : undefined,
         disk_grow_gib: isVm() && grow && grow > 0 ? grow : null,
         restart_now: restartNow
       });
@@ -328,7 +332,11 @@ export function WorkloadEditTab({
               </div>
             )}
           </Show>
-          <Show when={isOci}>
+          <Show when={isVm}>
+          {() => <PciPassthroughPicker selected={pciPassthrough} />}
+        </Show>
+
+        <Show when={isOci}>
             {() => (
               <div class="field">
                 <label class="field-label">Restart Policy</label>
@@ -356,6 +364,10 @@ export function WorkloadEditTab({
             </label>
           </div>
         </div>
+
+        <Show when={isVm}>
+          {() => <PciPassthroughPicker selected={pciPassthrough} />}
+        </Show>
 
         <Show when={isOci}>
           {() => (
