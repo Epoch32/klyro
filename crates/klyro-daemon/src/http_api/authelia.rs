@@ -358,6 +358,7 @@ pub(crate) async fn http_update_authelia_config(
     apply_managed_configuration(&svc.data_dir, &next)
         .await
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
+    crate::system::sso::ensure_local_oidc_loopback();
     svc.tasks.record_instant(
         "authelia.config",
         "Updated Authelia SSO policy & configuration",

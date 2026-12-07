@@ -53,11 +53,97 @@ fn read_existing_authelia_storage_key() -> Option<String> {
 const CADDY_DROPIN_DIR: &str = "/etc/systemd/system/caddy.service.d";
 const CADDY_DROPIN_PATH: &str = "/etc/systemd/system/caddy.service.d/klyro.conf";
 const CADDY_DROPIN_CONTENT: &str = "\
-# Managed by Klyro — ensure Caddy recovers automatically after a reload or runtime crash
+# Managed by Klyro — ensure Caddy recovers automatically and loads optional Cloudflare DNS-01 env
 [Service]
 Restart=on-failure
 RestartSec=2s
+EnvironmentFile=-/etc/caddy/cloudflare.env
 ";
+
+const DEFAULT_INTERNAL_OIDC_URL: &str = "http://127.0.0.1:9091/authelia";
+
+/// Ensures `KLYRO_OIDC_INTERNAL_URL` is present when `KLYRO_OIDC_ISSUER` is configured,
+/// returning `Some(updated)` if a change is needed or `None` if already present / unconfigured.
+pub fn ensure_oidc_env_loopback(raw: &str) -> Option<String> {
+    let has_issuer = raw
+        .lines()
+        .any(|l| l.trim().starts_with("KLYRO_OIDC_ISSUER="));
+    let has_internal = raw
+        .lines()
+        .any(|l| l.trim().starts_with("KLYRO_OIDC_INTERNAL_URL="));
+    if !has_issuer || has_internal {
+        return None;
+    }
+    let mut out = raw.trim_end().to_string();
+    out.push_str(&format!("\nKLYRO_OIDC_INTERNAL_URL={DEFAULT_INTERNAL_OIDC_URL}\n"));
+    Some(out)
+}
+
+/// Best-effort upgrade of `/etc/klyro/oidc.env` to include loopback OIDC URL.
+pub(crate) fn ensure_local_oidc_loopback() -> bool {
+    let path = Path::new("/etc/klyro/oidc.env");
+    let Ok(raw) = fs::read_to_string(path) else {
+        return false;
+    };
+    let Some(updated) = ensure_oidc_env_loopback(&raw) else {
+        return false;
+    };
+    let tmp = "/etc/klyro/oidc.env.tmp";
+    if fs::write(tmp, updated).is_ok() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(tmp, fs::Permissions::from_mode(0o600));
+        }
+        return fs::rename(tmp, path).is_ok();
+    }
+    false
+}
+
+/// Replaces the `authentication_backend:` file block in a freshly rendered Authelia config
+/// with the active LLDAP block so re-bootstrapping SSO never drops an existing LLDAP directory.
+pub fn apply_lldap_backend_override(
+    authelia_yaml: &str,
+    lldap: &super::authelia::lldap::LldapStoredState,
+) -> String {
+    let quote = super::authelia::render::yaml_single_quote;
+    let ldap_block = format!(
+        "authentication_backend:\n  ldap:\n    implementation: 'lldap'\n    address: '{}'\n    base_dn: {}\n    user: {}\n    password: {}\n    timeout: '5s'",
+        super::authelia::lldap::LLDAP_LDAP_URL,
+        quote(&lldap.base_dn),
+        quote(&format!("uid={},ou=people,{}", lldap.bind_username, lldap.base_dn)),
+        quote(&lldap.bind_password),
+    );
+    let mut out = Vec::new();
+    let mut skipping = false;
+    let mut replaced = false;
+    for line in authelia_yaml.lines() {
+        let trimmed = line.trim();
+        let is_top_key = !line.starts_with(' ')
+            && !line.starts_with('\t')
+            && !trimmed.is_empty()
+            && !trimmed.starts_with('#')
+            && trimmed != "---";
+        if is_top_key {
+            if trimmed == "authentication_backend:" {
+                out.push(ldap_block.clone());
+                skipping = true;
+                replaced = true;
+                continue;
+            }
+            skipping = false;
+        }
+        if !skipping {
+            out.push(line.to_string());
+        }
+    }
+    if !replaced {
+        out.push(ldap_block);
+    }
+    let mut rendered = out.join("\n");
+    rendered.push('\n');
+    rendered
+}
 
 /// Ensures Debian's `caddy.service` (which omits `Restart=`) has a systemd drop-in
 /// so Caddy cannot remain permanently dead after a crash (e.g. Caddy 2.6.2 reload panic).
@@ -192,11 +278,13 @@ ConfigurationDirectory=authelia\n\
 WantedBy=multi-user.target\n";
     fs::write(unit_path, unit).map_err(|e| format!("write authelia.service: {e}"))?;
 
-    fs::write(
-        "/etc/authelia/configuration.yml",
-        render_authelia_configuration(&cfg),
-    )
-    .map_err(|e| format!("write /etc/authelia/configuration.yml: {e}"))?;
+    let mut rendered_authelia = render_authelia_configuration(&cfg);
+    if let Some(lldap_state) = super::authelia::lldap::load_lldap_state(Path::new("/var/lib/klyro"))
+    {
+        rendered_authelia = apply_lldap_backend_override(&rendered_authelia, &lldap_state);
+    }
+    fs::write("/etc/authelia/configuration.yml", rendered_authelia)
+        .map_err(|e| format!("write /etc/authelia/configuration.yml: {e}"))?;
     fs::write(
         "/etc/authelia/users_database.yml",
         render_authelia_users_db(&cfg),
@@ -400,5 +488,37 @@ pub async fn control_host_service(
     );
     tasks.notify_state_changed("host");
     Ok(msg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::system::authelia::lldap::LldapStoredState;
+
+    #[test]
+    fn appends_loopback_oidc_url_once_when_missing() {
+        let env = "KLYRO_OIDC_ISSUER=https://example.com/authelia\nKLYRO_OIDC_CLIENT_ID=klyro-ui\n";
+        let upgraded = ensure_oidc_env_loopback(env).expect("should append");
+        assert!(upgraded.contains("KLYRO_OIDC_INTERNAL_URL=http://127.0.0.1:9091/authelia"));
+        assert!(ensure_oidc_env_loopback(&upgraded).is_none());
+        assert!(ensure_oidc_env_loopback("# empty\n").is_none());
+    }
+
+    #[test]
+    fn preserves_lldap_backend_when_rendering_bootstrap_config() {
+        let base = "---\nauthentication_backend:\n  file:\n    path: '/etc/authelia/users_database.yml'\naccess_control:\n  default_policy: one_factor\n";
+        let st = LldapStoredState {
+            base_dn: "dc=example,dc=com".into(),
+            admin_username: "admin".into(),
+            admin_password: "secret".into(),
+            bind_username: "authelia_bind".into(),
+            bind_password: "bindpass".into(),
+        };
+        let out = apply_lldap_backend_override(base, &st);
+        assert!(out.contains("implementation: 'lldap'"));
+        assert!(out.contains("base_dn: 'dc=example,dc=com'"));
+        assert!(!out.contains("users_database.yml"));
+        assert!(out.contains("access_control:"));
+    }
 }
 

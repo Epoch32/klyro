@@ -27,6 +27,7 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
             | "authelia"
             | "lldap"
             | "caddy"
+            | "caddy-cloudflare"
             | "avahi-daemon"
             | "qemu"
             | "virtiofsd"
@@ -74,12 +75,14 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
         let mut want_ch = false;
         let mut want_authelia = false;
         let mut want_lldap = false;
+        let mut want_caddy_cf = false;
 
         for t in &targets {
             match *t {
                 "cloud-hypervisor" => want_ch = true,
                 "authelia" => want_authelia = true,
                 "lldap" => want_lldap = true,
+                "caddy-cloudflare" => want_caddy_cf = true,
                 "caddy" => {
                     apt_pkgs.push("caddy".into());
                     enable_units.push("caddy");
@@ -116,7 +119,8 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
         let ch_w: u16 = if want_ch { 25 } else { 0 };
         let auth_w: u16 = if want_authelia { 25 } else { 0 };
         let lldap_w: u16 = if want_lldap { 25 } else { 0 };
-        let total_w = (apt_w + ch_w + auth_w + lldap_w).max(1);
+        let caddy_cf_w: u16 = if want_caddy_cf { 25 } else { 0 };
+        let total_w = (apt_w + ch_w + auth_w + lldap_w + caddy_cf_w).max(1);
         let mut cursor: u16 = 0;
         let mut next_window = |weight: u16| -> ProgressWindow {
             let start = ((cursor * 100) / total_w) as u8;
@@ -173,6 +177,17 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
         if want_lldap {
             let win = next_window(lldap_w);
             if let Err(err) = install_lldap(&tasks, &task_id_clone, win).await {
+                tasks.append_log(&task_id_clone, err.clone(), None);
+                failed.push(err);
+            }
+        }
+
+        // 5. Official Caddy binary pre-built with caddy-dns/cloudflare
+        if want_caddy_cf {
+            let win = next_window(caddy_cf_w);
+            if let Err(err) =
+                super::installer_caddy::install_caddy_cloudflare(&tasks, &task_id_clone, win).await
+            {
                 tasks.append_log(&task_id_clone, err.clone(), None);
                 failed.push(err);
             }

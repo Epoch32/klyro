@@ -1,9 +1,9 @@
 import { computed, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
-import { AlertTriangle, Cloud, KeyRound } from "lucide-react";
+import { AlertTriangle, Cloud, Download, KeyRound } from "lucide-react";
 import { api } from "../../api";
 import { Modal } from "../../components/Modal";
-import { isAdmin, publishedRoutes, refreshRoutes } from "../../store";
+import { installHostComponent, isAdmin, publishedRoutes, refreshRoutes } from "../../store";
 
 export function CloudflareTlsCard() {
   const modalOpen = signal(false);
@@ -93,16 +93,31 @@ export function CloudflareTlsCard() {
           </div>
         </div>
 
-        <Show when={() => Boolean(dns01()?.enabled && !dns01()?.cloudflare_module_installed)}>
+        <Show when={() => !dns01()?.cloudflare_module_installed}>
           {() => (
             <div class="warn-banner" style="margin-top: 4px">
-              <div class="row" style="gap: 8px; align-items: center">
-                <AlertTriangle size={14} />
-                <span>
-                  Install Caddy with the <code class="mono">caddy-dns/cloudflare</code> module
-                  (e.g. <code class="mono">xcaddy build --with github.com/caddy-dns/cloudflare</code>)
-                  for DNS-01 challenges.
-                </span>
+              <div
+                class="row"
+                style="gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap"
+              >
+                <div class="row" style="gap: 8px; align-items: center">
+                  <AlertTriangle size={14} />
+                  <span>
+                    Caddy does not include <code class="mono">dns.providers.cloudflare</code> yet.
+                  </span>
+                </div>
+                <Show when={isAdmin}>
+                  {() => (
+                    <button
+                      type="button"
+                      class="btn btn-primary btn-sm"
+                      onClick={() => void installHostComponent("caddy-cloudflare")}
+                    >
+                      <Download size={12} />
+                      <span>Install Caddy + Cloudflare Plugin</span>
+                    </button>
+                  )}
+                </Show>
               </div>
             </div>
           )}

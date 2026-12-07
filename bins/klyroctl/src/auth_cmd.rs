@@ -44,6 +44,12 @@ pub enum AuthAction {
         #[arg(long)]
         no_restart: bool,
     },
+    /// Add loopback KLYRO_OIDC_INTERNAL_URL to /etc/klyro/oidc.env and restart klyrod.
+    EnableLoopback {
+        /// Skip restarting klyrod.service after updating /etc/klyro/oidc.env.
+        #[arg(long)]
+        no_restart: bool,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -70,7 +76,72 @@ pub async fn run(action: AuthAction, json: bool) -> Result<bool> {
             create,
             no_restart,
         } => cmd_reset_password(&username, password, create, no_restart, json).await,
+        AuthAction::EnableLoopback { no_restart } => cmd_enable_loopback(no_restart, json).await,
     }
+}
+
+async fn cmd_enable_loopback(no_restart: bool, json: bool) -> Result<bool> {
+    let raw = match read_secret_file(OIDC_ENV_PATH) {
+        FileReadState::Ok(s) => s,
+        FileReadState::PermissionDenied => {
+            bail!("permission denied reading {OIDC_ENV_PATH} — re-run with sudo");
+        }
+        FileReadState::NotFound => {
+            bail!("{OIDC_ENV_PATH} does not exist — configure SSO first");
+        }
+    };
+    let internal_url = "http://127.0.0.1:9091/authelia";
+    let mut changed = false;
+    if !raw.lines().any(|l| l.trim().starts_with("KLYRO_OIDC_INTERNAL_URL=")) {
+        let updated = format!(
+            "{}\nKLYRO_OIDC_INTERNAL_URL={internal_url}\n",
+            raw.trim_end()
+        );
+        let tmp = format!("{OIDC_ENV_PATH}.tmp");
+        fs::write(&tmp, updated).with_context(|| format!("failed to write {tmp}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
+        }
+        fs::rename(&tmp, OIDC_ENV_PATH)
+            .with_context(|| format!("failed to replace {OIDC_ENV_PATH}"))?;
+        changed = true;
+    }
+
+    let mut restarted = false;
+    if changed && !no_restart {
+        let out = tokio::process::Command::new("systemctl")
+            .args(["restart", "klyrod"])
+            .output()
+            .await
+            .context("failed to restart klyrod.service")?;
+        if !out.status.success() {
+            bail!(
+                "systemctl restart klyrod failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+        }
+        restarted = true;
+    }
+
+    if json {
+        ui::print_json(&serde_json::json!({
+            "changed": changed,
+            "internal_url": internal_url,
+            "restarted_klyrod": restarted,
+        }))?;
+    } else if changed {
+        println!(
+            "{} Enabled loopback OIDC ({}){}",
+            ui::ok("✓"),
+            internal_url,
+            if restarted { " and restarted klyrod" } else { "" }
+        );
+    } else {
+        println!("{} Loopback OIDC is already configured.", ui::ok("✓"));
+    }
+    Ok(true)
 }
 
 async fn systemd_state(unit: &str) -> String {
