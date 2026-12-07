@@ -1,8 +1,8 @@
 mod grpc;
 
 use crate::system::{
-    BackupManager, CloudMountManager, ConsoleManager, FirewallManager, LocalSnapshotManager,
-    PublishedRoutesManager, RouterManager, TaskHub, WireGuardManager,
+    BackupManager, CloudMountManager, ConsoleManager, DnsFilterManager, FirewallManager,
+    LocalSnapshotManager, PublishedRoutesManager, RouterManager, TaskHub, WireGuardManager,
 };
 use crate::workloads::WorkloadSupervisor;
 use klyro_auth::AuthState;
@@ -28,6 +28,7 @@ pub struct ControlService {
     pub s3_state: S3GatewayState,
     pub dns_zone: SplitDnsZone,
     pub dnsmasq: DnsmasqManager,
+    pub dns_filter: DnsFilterManager,
     pub routes: PublishedRoutesManager,
     pub firewall: FirewallManager,
     pub net_router: RouterManager,

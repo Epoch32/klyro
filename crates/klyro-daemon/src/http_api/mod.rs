@@ -4,6 +4,7 @@ mod cloud_mounts;
 mod cluster;
 mod console;
 mod display;
+mod dns_filter;
 mod firewall;
 mod games;
 mod host;
@@ -32,6 +33,7 @@ use self::cloud_mounts::*;
 use self::cluster::*;
 use self::console::*;
 use self::display::*;
+use self::dns_filter::*;
 use self::firewall::*;
 use self::games::*;
 use self::host::*;
@@ -268,6 +270,12 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/networks/dns/records/{fqdn}", delete(http_delete_dns_record))
         .route("/v1/networks/dns/config", put(http_update_dns_config))
         .route("/v1/networks/dns/reload", post(http_reload_dns))
+        .route("/v1/networking/dns-filter", get(http_get_dns_filter))
+        .route("/v1/networking/dns-filter/config", put(http_update_dns_filter))
+        .route("/v1/networking/dns-filter/lists", post(http_upsert_blocklist))
+        .route("/v1/networking/dns-filter/lists/{id}", delete(http_delete_blocklist))
+        .route("/v1/networking/dns-filter/sync", post(http_sync_blocklists))
+        .route("/v1/networking/dns-filter/queries", get(http_dns_query_log))
         .route("/v1/routes", get(http_list_routes).post(http_upsert_route))
         .route("/v1/routes/config", put(http_update_routes_config))
         .route("/v1/routes/tls", put(http_update_routes_tls))

@@ -96,6 +96,18 @@ impl DnsmasqManager {
             out.push_str("dhcp-authoritative\n");
         }
 
+        let blocklist = self.run_dir.join("blocklist.conf");
+        if blocklist.is_file() {
+            out.push_str(&format!("conf-file={}\n", blocklist.display()));
+        }
+        if self.run_dir.join("querylog.enabled").is_file() {
+            out.push_str("log-queries\n");
+            out.push_str(&format!(
+                "log-facility={}\n",
+                self.run_dir.join("queries.log").display()
+            ));
+        }
+
         out
     }
 

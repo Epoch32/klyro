@@ -6,6 +6,7 @@ import { api, type DnsRecordInfo } from "../../api";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { CopyChip } from "../../components/CopyChip";
 import { installHostComponent, isAdmin, networks, refreshNetworking } from "../../store";
+import { DnsAdBlockSection } from "./DnsAdBlockSection";
 
 export function SplitDnsTab() {
   const dnsSearch = signal("");
@@ -328,6 +329,8 @@ export function SplitDnsTab() {
           </tbody>
         </table>
       </section>
+
+      <DnsAdBlockSection />
 
       {/* Add Custom DNS Record Modal */}
       <Modal open={addOpen} onOpenChange={(v) => addOpen.set(v)}>
