@@ -7,14 +7,54 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use klyro_engine_s3::{ObjectBackend, StoredObject};
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, RwLock};
+
+const MAX_LOCAL_SEGMENTS: usize = 512;
+const MAX_LOCAL_BYTES: usize = 256 * 1024 * 1024;
+
+#[derive(Default)]
+struct SegmentCache {
+    entries: BTreeMap<(String, String), Bytes>,
+    order: VecDeque<(String, String)>,
+    total_bytes: usize,
+}
+
+impl SegmentCache {
+    fn insert(&mut self, key: (String, String), bytes: Bytes) {
+        if bytes.len() > MAX_LOCAL_BYTES {
+            return;
+        }
+        if let Some(prev) = self.entries.remove(&key) {
+            self.total_bytes = self.total_bytes.saturating_sub(prev.len());
+        }
+        while self.entries.len() >= MAX_LOCAL_SEGMENTS
+            || self.total_bytes + bytes.len() > MAX_LOCAL_BYTES
+        {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(evicted) = self.entries.remove(&oldest) {
+                self.total_bytes = self.total_bytes.saturating_sub(evicted.len());
+            }
+        }
+        self.total_bytes += bytes.len();
+        self.entries.insert(key.clone(), bytes);
+        self.order.push_back(key);
+    }
+
+    fn remove(&mut self, key: &(String, String)) {
+        if let Some(prev) = self.entries.remove(key) {
+            self.total_bytes = self.total_bytes.saturating_sub(prev.len());
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct MediaOriginState {
     pub dispatcher: Arc<TranscodeDispatcher>,
     pub cloud_segments: Option<(String, Arc<dyn ObjectBackend>)>,
-    segments: Arc<RwLock<BTreeMap<(String, String), Bytes>>>,
+    segments: Arc<RwLock<SegmentCache>>,
 }
 
 impl MediaOriginState {
@@ -25,7 +65,7 @@ impl MediaOriginState {
         Self {
             dispatcher,
             cloud_segments,
-            segments: Arc::new(RwLock::new(BTreeMap::new())),
+            segments: Arc::new(RwLock::new(SegmentCache::default())),
         }
     }
 
@@ -34,6 +74,13 @@ impl MediaOriginState {
             .write()
             .expect("hls lock")
             .remove(&(stream_id.to_string(), segment.to_string()));
+    }
+
+    fn cache_local(&self, stream_id: String, segment: String, bytes: Bytes) {
+        self.segments
+            .write()
+            .expect("hls lock")
+            .insert((stream_id, segment), bytes);
     }
 }
 
@@ -54,11 +101,7 @@ async fn ingest_segment(
     Path((stream_id, segment)): Path<(String, String)>,
     body: Bytes,
 ) -> Response {
-    state
-        .segments
-        .write()
-        .expect("hls lock")
-        .insert((stream_id.clone(), segment.clone()), body.clone());
+    state.cache_local(stream_id.clone(), segment.clone(), body.clone());
 
     if let Some((bucket, backend)) = &state.cloud_segments {
         let key = format!("hls/{stream_id}/{segment}");
@@ -88,6 +131,7 @@ async fn get_segment(
         .segments
         .read()
         .expect("hls lock")
+        .entries
         .get(&(stream_id.clone(), segment.clone()))
         .cloned()
     {
@@ -98,11 +142,7 @@ async fn get_segment(
         let key = format!("hls/{stream_id}/{segment}");
         if let Ok(Some(obj)) = backend.get(bucket, &key).await {
             let bytes = Bytes::from(obj.bytes);
-            state
-                .segments
-                .write()
-                .expect("hls lock")
-                .insert((stream_id, segment), bytes.clone());
+            state.cache_local(stream_id, segment, bytes.clone());
             return build_media_resp(bytes, ct, "cloud");
         }
     }
