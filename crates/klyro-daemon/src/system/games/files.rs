@@ -2,7 +2,6 @@
 
 use super::{EditableFileEntry, SteamProgress, server_dir};
 use std::fs;
-use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 
 const MAX_EDITABLE_BYTES: u64 = 1024 * 1024; // 1 MiB
@@ -145,17 +144,6 @@ fn strip_ansi(input: &str) -> String {
     out
 }
 
-fn read_log_tail_bytes(path: &Path, max_bytes: u64) -> Option<String> {
-    let mut f = fs::File::open(path).ok()?;
-    let len = f.metadata().ok()?.len();
-    if len > max_bytes {
-        let _ = f.seek(SeekFrom::Start(len - max_bytes));
-    }
-    let mut buf = Vec::new();
-    f.read_to_end(&mut buf).ok()?;
-    Some(String::from_utf8_lossy(&buf).into_owned())
-}
-
 fn friendly_steam_phase(raw: &str) -> String {
     let lower = raw.trim().to_ascii_lowercase();
     if lower.contains("downloading") {
@@ -227,13 +215,13 @@ pub fn parse_steam_progress_str(raw: &str) -> Option<SteamProgress> {
 
 pub fn parse_steam_progress_from_log(data_dir: &Path, id: &str) -> Option<SteamProgress> {
     let path = server_dir(data_dir, id).join("server.log");
-    let tail = read_log_tail_bytes(&path, 16 * 1024)?;
+    let tail = klyro_core::util::read_tail_string(&path, 16 * 1024)?;
     parse_steam_progress_str(&tail)
 }
 
 pub fn tail_server_logs(data_dir: &Path, id: &str, max_lines: usize) -> String {
     let path = server_dir(data_dir, id).join("server.log");
-    let Some(raw) = read_log_tail_bytes(&path, 256 * 1024) else {
+    let Some(raw) = klyro_core::util::read_tail_string(&path, 256 * 1024) else {
         return String::new();
     };
     let lines: Vec<&str> = raw.lines().collect();

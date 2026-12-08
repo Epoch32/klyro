@@ -353,7 +353,7 @@ pub async fn delete_oidc_client(data_dir: &Path, client_id: &str) -> Result<(), 
 
 /// Reads the latest filesystem notification (e.g. 2FA registration or password reset link).
 pub fn read_latest_notification() -> Option<String> {
-    let raw = fs::read_to_string(NOTIFICATION_TXT_PATH).ok()?;
+    let raw = klyro_core::util::read_tail_string(Path::new(NOTIFICATION_TXT_PATH), 32 * 1024)?;
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;

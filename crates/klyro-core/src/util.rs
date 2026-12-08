@@ -2,7 +2,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::fmt::Write as _;
 use std::fs;
-use std::io;
+use std::io::{self, Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 
 /// Encodes raw bytes as lowercase hexadecimal without intermediate per-byte allocations.
@@ -81,6 +81,26 @@ pub fn save_json_atomic<T: Serialize>(
 ) -> Result<(), String> {
     let json = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
     write_atomic(path, json.as_bytes(), mode).map_err(|e| e.to_string())
+}
+
+/// Reads at most the trailing `max_bytes` of `path` as lossy UTF-8, dropping any leading
+/// partial line if the file exceeded `max_bytes`.
+pub fn read_tail_string(path: &Path, max_bytes: u64) -> Option<String> {
+    let mut f = fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    let truncated = len > max_bytes;
+    if truncated {
+        f.seek(SeekFrom::Start(len - max_bytes)).ok()?;
+    }
+    let mut buf = Vec::with_capacity(len.min(max_bytes) as usize);
+    f.read_to_end(&mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf);
+    if truncated
+        && let Some(idx) = text.find('\n')
+    {
+        return Some(text[idx + 1..].to_string());
+    }
+    Some(text.into_owned())
 }
 
 #[cfg(test)]

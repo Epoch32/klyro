@@ -278,7 +278,7 @@ impl DnsFilterManager {
 
     pub fn read_query_log(&self, query: &str, blocked_only: bool, limit: usize) -> DnsQueryLogSnapshot {
         let log_path = self.dns_run_dir.join("queries.log");
-        let raw = fs::read_to_string(&log_path).unwrap_or_default();
+        let raw = klyro_core::util::read_tail_string(&log_path, 256 * 1024).unwrap_or_default();
         parse_dnsmasq_query_log(&raw, query, blocked_only, limit.clamp(10, 500))
     }
 }
