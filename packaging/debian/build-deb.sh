@@ -37,11 +37,6 @@ EOF
   if [[ -n "${recommends}" ]]; then
     echo "Recommends: ${recommends}" >> "${pkg_dir}/DEBIAN/control"
   fi
-  local legacy_name="${name/klyro-/nexus-}"
-  if [[ "${legacy_name}" != "${name}" ]]; then
-    echo "Replaces: ${legacy_name}" >> "${pkg_dir}/DEBIAN/control"
-    echo "Breaks: ${legacy_name}" >> "${pkg_dir}/DEBIAN/control"
-  fi
   echo "Description: ${desc}" >> "${pkg_dir}/DEBIAN/control"
 }
 
@@ -77,33 +72,6 @@ EOF
 cat > "${PKG}/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
-# One-time instant migration from legacy nexus-daemon -> klyro-daemon
-if [ -d /var/lib/nexus ] && [ ! -e /var/lib/klyro/raft.redb ] && [ ! -e /var/lib/klyro/state.redb ]; then
-  if [ -d /run/systemd/system ]; then
-    systemctl stop nexusd.service >/dev/null 2>&1 || true
-    systemctl disable nexusd.service >/dev/null 2>&1 || true
-  fi
-  if [ ! -e /var/lib/klyro ]; then
-    mv /var/lib/nexus /var/lib/klyro
-  else
-    mv /var/lib/nexus/* /var/lib/klyro/ 2>/dev/null || true
-    rmdir /var/lib/nexus 2>/dev/null || true
-  fi
-fi
-if [ -d /etc/nexus ] && [ ! -d /etc/klyro ]; then
-  mkdir -p /etc/klyro
-  cp -a /etc/nexus/. /etc/klyro/ 2>/dev/null || true
-  if [ -f /etc/klyro/nexusd.env ] && [ ! -f /etc/klyro/klyrod.env ]; then
-    mv /etc/klyro/nexusd.env /etc/klyro/klyrod.env
-  fi
-  for f in /etc/klyro/oidc.env /etc/klyro/klyrod.env; do
-    if [ -f "$f" ]; then
-      sed -i 's/^NEXUS_/KLYRO_/g' "$f"
-    fi
-  done
-fi
-# Clean up legacy nexus.sources so apt update doesn't 404 on old URL
-rm -f /etc/apt/sources.list.d/nexus.sources
 # Ensure klyro.sources doesn't break apt update if GPG archive keyring isn't published yet
 if [ ! -f /usr/share/keyrings/klyro-archive-keyring.gpg ]; then
   if command -v curl >/dev/null 2>&1; then
