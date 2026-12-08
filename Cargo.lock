@@ -2058,6 +2058,7 @@ dependencies = [
 name = "klyro-updater"
 version = "0.42.0"
 dependencies = [
+ "klyro-core",
  "serde",
  "thiserror 2.0.21",
  "tokio",

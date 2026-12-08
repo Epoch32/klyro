@@ -146,16 +146,7 @@ pub async fn run_restore(
 }
 
 fn write_atomic(path: &Path, content: &str, secret_mode: bool) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("klyro-restore.tmp");
-    fs::write(&tmp, content).with_context(|| format!("failed to write {}", tmp.display()))?;
-    #[cfg(unix)]
-    if secret_mode {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
-    }
-    fs::rename(&tmp, path).with_context(|| format!("failed to replace {}", path.display()))?;
-    Ok(())
+    let mode = secret_mode.then_some(0o600);
+    klyro_core::util::write_atomic(path, content.as_bytes(), mode)
+        .with_context(|| format!("failed to write {}", path.display()))
 }

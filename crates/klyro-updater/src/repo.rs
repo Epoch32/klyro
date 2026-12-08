@@ -128,12 +128,7 @@ impl RepoConfig {
 
     pub fn write_atomic(&self) -> Result<(), UpdaterError> {
         let rendered = self.render_deb822()?;
-        if let Some(parent) = self.sources_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let tmp = self.sources_path.with_extension("sources.tmp");
-        fs::write(&tmp, rendered)?;
-        fs::rename(&tmp, &self.sources_path)?;
+        klyro_core::util::write_atomic(&self.sources_path, rendered.as_bytes(), None)?;
         Ok(())
     }
 }
