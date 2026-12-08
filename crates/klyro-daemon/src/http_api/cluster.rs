@@ -1,7 +1,7 @@
 use super::{ApiErr, api_err};
 use crate::service::ControlService;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use axum::Json;
 use klyro_auth::Role;
 use klyro_core::validate::{ConfigBundle, Severity};
@@ -90,19 +90,17 @@ fn valid_secret_path(path: &str) -> bool {
 
 pub(crate) async fn http_list_secrets(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let paths: Vec<String> = svc.raft.state().secrets.keys().cloned().collect();
     Ok(Json(serde_json::json!({ "paths": paths })))
 }
 
 pub(crate) async fn http_put_secret(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<PutSecretBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let path = body.path.trim().trim_start_matches("vault://");
     if !valid_secret_path(path) {
         return Err(api_err(StatusCode::BAD_REQUEST, format!("invalid secret path '{path}'")));
@@ -129,9 +127,8 @@ pub(crate) async fn http_put_secret(
 pub(crate) async fn http_delete_secret(
     State(svc): State<ControlService>,
     Path(path): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     if !valid_secret_path(&path) {
         return Err(api_err(StatusCode::BAD_REQUEST, format!("invalid secret path '{path}'")));
     }
@@ -144,10 +141,9 @@ pub(crate) async fn http_delete_secret(
 
 pub(crate) async fn http_join_cluster(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<JoinClusterBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     svc.raft
         .add_voter(body.node_id, body.addr.trim().to_string())
         .await
@@ -161,10 +157,9 @@ pub(crate) async fn http_join_cluster(
 
 pub(crate) async fn http_set_channel(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<SetChannelBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let ch: UpdateChannel = body
         .channel
         .parse()
@@ -182,10 +177,9 @@ pub(crate) async fn http_set_channel(
 
 pub(crate) async fn http_apply_manifests(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<ApplyManifestsBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let files: Vec<(PathBuf, String)> = body
         .files
         .into_iter()
@@ -258,10 +252,9 @@ pub(crate) async fn http_apply_manifests(
 
 pub(crate) async fn http_rollback_update(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<RollbackBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let res = svc
         .updater
         .rollback_snapshot(&body.snapshot_id)
@@ -272,9 +265,8 @@ pub(crate) async fn http_rollback_update(
 
 pub(crate) async fn http_status(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    super::AuthUser(user): super::AuthUser,
 ) -> Result<Json<HttpStatus>, ApiErr> {
-    let user = svc.auth.authorize(&headers, Role::Viewer)?;
     let rs = svc.raft.status();
     let st = svc.raft.state();
     Ok(Json(HttpStatus {
@@ -293,9 +285,8 @@ pub(crate) async fn http_status(
 
 pub(crate) async fn http_cluster_nodes(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let (leader, members) = svc.cluster_members();
     let nodes: Vec<_> = members
         .into_iter()
@@ -316,9 +307,8 @@ pub(crate) async fn http_cluster_nodes(
 
 pub(crate) async fn http_check_updates(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let res = svc
         .updater
         .check_updates()
@@ -329,10 +319,9 @@ pub(crate) async fn http_check_updates(
 
 pub(crate) async fn http_apply_updates(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     body: Option<Json<ApplyUpdateBody>>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let opts = body.map(|b| b.0).unwrap_or_default();
     let (leader_id, members) = svc.raft.members();
     let total_voters = members.iter().filter(|m| m.is_voter).count().max(1);
@@ -358,9 +347,8 @@ pub(crate) async fn http_apply_updates(
 
 pub(crate) async fn http_list_snapshots(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let snaps = svc
         .updater
         .list_snapshots()
@@ -371,18 +359,16 @@ pub(crate) async fn http_list_snapshots(
 
 pub(crate) async fn http_list_tokens(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     Ok(Json(serde_json::json!({ "tokens": svc.auth.tokens.list() })))
 }
 
 pub(crate) async fn http_create_token(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CreateTokenBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let role: Role = body
         .role
         .parse()
@@ -397,18 +383,16 @@ pub(crate) async fn http_create_token(
 pub(crate) async fn http_delete_token(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let revoked = svc.auth.tokens.revoke(&id);
     Ok(Json(serde_json::json!({ "revoked": revoked })))
 }
 
 pub(crate) async fn http_join_token(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let (_, members) = svc.cluster_members();
     let next_id = members.iter().map(|m| m.node_id).max().unwrap_or(1) + 1;
     let label = format!("node-join-{next_id}");

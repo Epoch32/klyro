@@ -2,9 +2,8 @@ use super::{ApiErr, api_err};
 use crate::service::ControlService;
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use klyro_auth::Role;
 use klyro_core::manifest::{OffloadRoute, Provider};
 use klyro_engine_s3::{HttpS3Backend, S3Credentials};
 use klyro_raft::StateCommand;
@@ -109,9 +108,8 @@ fn s3_bucket_for_route(svc: &ControlService, route_id: &str) -> Result<(String, 
 pub(crate) async fn http_test_provider(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let st = svc.raft.state();
     let Some(prov) = st.providers.get(&id) else {
         return Err(api_err(
@@ -180,9 +178,8 @@ pub(crate) async fn http_test_provider(
 pub(crate) async fn http_get_offload_credentials(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let (bucket, listen_host) = s3_bucket_for_route(&svc, &id)?;
     let creds = ensure_route_s3_credentials(&svc, &id, false)
         .await
@@ -202,9 +199,8 @@ pub(crate) async fn http_get_offload_credentials(
 pub(crate) async fn http_rotate_offload_credentials(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let (bucket, listen_host) = s3_bucket_for_route(&svc, &id)?;
     let creds = ensure_route_s3_credentials(&svc, &id, true)
         .await
@@ -232,9 +228,8 @@ pub(crate) async fn http_list_offload_objects(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
     Query(q): Query<ListObjectsQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let (bucket, _) = s3_bucket_for_route(&svc, &id)?;
     let objects = svc
         .s3_state
@@ -269,10 +264,9 @@ pub(crate) async fn http_list_offload_objects(
 pub(crate) async fn http_upload_offload_object(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<UploadObjectBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let (bucket, _) = s3_bucket_for_route(&svc, &id)?;
     let key = body.key.trim().trim_start_matches('/');
     if key.is_empty() || key.contains("..") {
@@ -298,9 +292,8 @@ pub(crate) async fn http_upload_offload_object(
 pub(crate) async fn http_download_offload_object(
     State(svc): State<ControlService>,
     Path((id, key)): Path<(String, String)>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Response, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let (bucket, _) = s3_bucket_for_route(&svc, &id)?;
     let obj = svc
         .s3_state
@@ -322,9 +315,8 @@ pub(crate) async fn http_download_offload_object(
 pub(crate) async fn http_delete_offload_object(
     State(svc): State<ControlService>,
     Path((id, key)): Path<(String, String)>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let (bucket, _) = s3_bucket_for_route(&svc, &id)?;
     svc.s3_state
         .delete_bucket_object(&bucket, key.trim_start_matches('/'))
@@ -336,9 +328,8 @@ pub(crate) async fn http_delete_offload_object(
 pub(crate) async fn http_clear_offload_cache(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let (bucket, _) = s3_bucket_for_route(&svc, &id)?;
     let cleared = svc.s3_state.cache.clear_bucket(&bucket);
     svc.tasks.record_instant(
@@ -354,9 +345,8 @@ pub(crate) async fn http_clear_offload_cache(
 pub(crate) async fn http_reset_offload_spend(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     svc.router.ledger().reset_route(&id);
     svc.tasks.record_instant(
         "offload.spend",

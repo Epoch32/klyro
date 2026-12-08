@@ -6,8 +6,7 @@ use crate::system::reincarnate::{
 };
 use axum::Json;
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
-use klyro_auth::Role;
+use axum::http::{StatusCode};
 use klyro_core::manifest::OffloadRoute;
 use klyro_vault::EncryptedBundle;
 use serde::Deserialize;
@@ -31,9 +30,8 @@ pub(crate) struct RestoreRecoveryBody {
 
 pub(crate) async fn http_recovery_status(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let summary = collect_reincarnation_payload(&svc).summarize();
     let s3_routes: Vec<String> = svc
         .raft
@@ -51,10 +49,9 @@ pub(crate) async fn http_recovery_status(
 
 pub(crate) async fn http_export_recovery(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<ExportRecoveryBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let payload = collect_reincarnation_payload(&svc);
     let summary = payload.summarize();
     let bundle = seal_reincarnation_bundle(&payload, body.passphrase.trim())
@@ -113,10 +110,9 @@ pub(crate) async fn http_export_recovery(
 
 pub(crate) async fn http_restore_recovery(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<RestoreRecoveryBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let payload = open_reincarnation_bundle(&body.bundle, body.passphrase.trim())
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     let summary = apply_reincarnation_payload(&svc, &payload, body.dry_run)

@@ -6,10 +6,9 @@ use crate::system::nas::zfs::{
     inspect_zfs_overview, rollback_zfs_snapshot, scrub_zpool, spawn_create_zpool,
 };
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{StatusCode};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use klyro_auth::Role;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -50,20 +49,17 @@ pub(crate) fn zfs_router() -> Router<ControlService> {
 }
 
 async fn http_zfs_overview(
-    State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let overview = inspect_zfs_overview().await;
     Ok(Json(serde_json::to_value(overview).unwrap_or_default()))
 }
 
 async fn http_create_zpool(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CreateZpoolRequest>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let task_id = spawn_create_zpool(svc.tasks.clone(), body)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -71,11 +67,9 @@ async fn http_create_zpool(
 }
 
 async fn http_destroy_zpool(
-    State(svc): State<ControlService>,
     Path(name): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let msg = destroy_zpool(&name)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -83,12 +77,10 @@ async fn http_destroy_zpool(
 }
 
 async fn http_scrub_zpool(
-    State(svc): State<ControlService>,
     Path(name): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<ScrubBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let msg = scrub_zpool(&name, body.stop)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -96,11 +88,9 @@ async fn http_scrub_zpool(
 }
 
 async fn http_create_dataset(
-    State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CreateDatasetRequest>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let msg = create_zfs_dataset(body)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -108,11 +98,9 @@ async fn http_create_dataset(
 }
 
 async fn http_destroy_dataset(
-    State(svc): State<ControlService>,
     Path(name): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let msg = destroy_zfs_dataset(&name)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -120,11 +108,9 @@ async fn http_destroy_dataset(
 }
 
 async fn http_create_snapshot(
-    State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CreateSnapBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let msg = create_zfs_snapshot(&body.dataset, &body.snap_name)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -132,11 +118,9 @@ async fn http_create_snapshot(
 }
 
 async fn http_rollback_snapshot(
-    State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<RollbackSnapBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let msg = rollback_zfs_snapshot(&body.snapshot)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -144,11 +128,9 @@ async fn http_rollback_snapshot(
 }
 
 async fn http_clone_snapshot(
-    State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CloneSnapBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let msg = clone_zfs_snapshot(&body.snapshot, &body.target_dataset)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -156,11 +138,9 @@ async fn http_clone_snapshot(
 }
 
 async fn http_destroy_snapshot(
-    State(svc): State<ControlService>,
     Path(name): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let msg = destroy_zfs_snapshot(&name)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;

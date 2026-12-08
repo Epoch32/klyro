@@ -2,8 +2,7 @@ use super::{ApiErr, api_err};
 use crate::service::ControlService;
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
-use klyro_auth::Role;
+use axum::http::{StatusCode};
 use klyro_core::manifest::{DiskBus, VmDisk, Workload};
 use klyro_core::types::{ByteSize, Identifier};
 use serde::{Deserialize, Serialize};
@@ -153,9 +152,8 @@ pub(crate) fn normalize_oci_image_ref(raw: &str) -> String {
 pub(crate) async fn http_pull_recreate_oci(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let wk = svc
         .raft
         .state()
@@ -377,9 +375,8 @@ async fn read_ctr_image_config_json(image_ref: &str) -> Option<String> {
 pub(crate) async fn http_detect_workload_ports(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let wk = svc
         .raft
         .state()

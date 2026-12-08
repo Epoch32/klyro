@@ -2,8 +2,7 @@ use super::{ApiErr, api_err};
 use crate::service::ControlService;
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
-use klyro_auth::Role;
+use axum::http::{StatusCode};
 use klyro_core::manifest::Workload;
 use klyro_raft::StateCommand;
 use klyro_sdn::ActiveDhcpLease;
@@ -22,10 +21,9 @@ pub(crate) struct UpdateCloudInitBody {
 pub(crate) async fn http_update_cloud_init(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     Json(body): Json<UpdateCloudInitBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let mut st = (*svc.raft.state()).clone();
     let Some(wk) = st.workloads.get_mut(&id) else {
         return Err(api_err(StatusCode::NOT_FOUND, format!("workload '{id}' not found")));
@@ -141,9 +139,8 @@ pub(crate) fn validate_pci_list(raw: &[String]) -> Result<Vec<String>, String> {
 pub(crate) async fn http_workload_metrics(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let wk = svc
         .raft
         .state()
@@ -158,10 +155,9 @@ pub(crate) async fn http_workload_metrics(
 pub(crate) async fn http_migrate_workload(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     Json(body): Json<MigrateWorkloadBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let (_, members) = svc.cluster_members();
     if !members.iter().any(|m| m.node_id == body.target_node) {
         return Err(api_err(

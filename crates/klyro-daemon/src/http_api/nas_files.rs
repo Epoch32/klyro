@@ -91,9 +91,8 @@ pub(crate) fn nas_files_router() -> Router<ControlService> {
 
 async fn http_nas_roots(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let roots = discover_nas_roots(&svc.data_dir);
     Ok(Json(serde_json::json!({ "roots": roots })))
 }
@@ -101,9 +100,8 @@ async fn http_nas_roots(
 async fn http_nas_list(
     State(svc): State<ControlService>,
     Query(q): Query<PathQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let root = find_root_path(&svc.data_dir, &q.root)
         .map_err(|e| api_err(StatusCode::NOT_FOUND, e))?;
     let entries = list_directory(&root, &q.path)
@@ -118,9 +116,8 @@ async fn http_nas_list(
 async fn http_nas_read(
     State(svc): State<ControlService>,
     Query(q): Query<PathQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let root = find_root_path(&svc.data_dir, &q.root)
         .map_err(|e| api_err(StatusCode::NOT_FOUND, e))?;
     let target = resolve_safe_path(&root, &q.path)
@@ -143,10 +140,9 @@ async fn http_nas_read(
 
 async fn http_nas_write(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<WriteFileBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let root = find_root_path(&svc.data_dir, &body.root)
         .map_err(|e| api_err(StatusCode::NOT_FOUND, e))?;
     let target = resolve_safe_path(&root, &body.path)
@@ -159,10 +155,9 @@ async fn http_nas_write(
 
 async fn http_nas_mkdir(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<MkdirBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let root = find_root_path(&svc.data_dir, &body.root)
         .map_err(|e| api_err(StatusCode::NOT_FOUND, e))?;
     let target = resolve_safe_path(&root, &body.path)
@@ -175,10 +170,9 @@ async fn http_nas_mkdir(
 
 async fn http_nas_rename(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<RenameBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let root = find_root_path(&svc.data_dir, &body.root)
         .map_err(|e| api_err(StatusCode::NOT_FOUND, e))?;
     let from = resolve_safe_path(&root, &body.from)
@@ -193,10 +187,9 @@ async fn http_nas_rename(
 
 async fn http_nas_chmod(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<ChmodBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let root = find_root_path(&svc.data_dir, &body.root)
         .map_err(|e| api_err(StatusCode::NOT_FOUND, e))?;
     let target = resolve_safe_path(&root, &body.path)
@@ -214,10 +207,9 @@ async fn http_nas_chmod(
 
 async fn http_nas_extract(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<ExtractBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let root = find_root_path(&svc.data_dir, &body.root)
         .map_err(|e| api_err(StatusCode::NOT_FOUND, e))?;
     let message = extract_archive_safe(&root, &body.path, &body.dest)
@@ -229,9 +221,8 @@ async fn http_nas_extract(
 async fn http_nas_delete(
     State(svc): State<ControlService>,
     Query(q): Query<PathQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     if q.path.trim().is_empty() {
         return Err(api_err(StatusCode::BAD_REQUEST, "cannot delete root directory"));
     }
@@ -254,10 +245,9 @@ async fn http_nas_delete(
 async fn http_nas_upload(
     State(svc): State<ControlService>,
     Query(q): Query<PathQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     body: Bytes,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let root = find_root_path(&svc.data_dir, &q.root)
         .map_err(|e| api_err(StatusCode::NOT_FOUND, e))?;
     let target = resolve_safe_path(&root, &q.path)
@@ -316,10 +306,9 @@ async fn http_nas_download(
 
 async fn http_nas_sign_link(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<SignLinkBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let root = find_root_path(&svc.data_dir, &body.root)
         .map_err(|e| api_err(StatusCode::NOT_FOUND, e))?;
     let target = resolve_safe_path(&root, &body.path)

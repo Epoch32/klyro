@@ -9,10 +9,9 @@ use crate::system::observatory::ups::{
     UpsConfig, detect_local_ups_devices, load_ups_config, probe_ups_status, save_ups_config,
 };
 use axum::extract::{Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{StatusCode};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use klyro_auth::Role;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -54,9 +53,8 @@ pub(crate) fn observatory_router() -> Router<ControlService> {
 
 async fn http_observatory_overview(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let mut sensors = scan_hwmon_sensors();
     let gpu_sensors = scan_nvidia_sensors().await;
     sensors.extend(gpu_sensors);
@@ -102,10 +100,9 @@ async fn http_observatory_overview(
 
 async fn http_update_power_config(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<PowerPricingConfig>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let saved = save_power_pricing(&svc.data_dir, body)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     Ok(Json(serde_json::json!({ "ok": true, "power_config": saved })))
@@ -113,10 +110,9 @@ async fn http_update_power_config(
 
 async fn http_update_ups_config(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<UpsConfig>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let saved = save_ups_config(&svc.data_dir, body)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     let status = probe_ups_status(&saved).await;
@@ -128,10 +124,8 @@ async fn http_update_ups_config(
 }
 
 async fn http_detect_ups(
-    State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let res = detect_local_ups_devices().await;
     Ok(Json(serde_json::to_value(res).unwrap_or_default()))
 }
@@ -139,9 +133,8 @@ async fn http_detect_ups(
 async fn http_metrics_history(
     State(svc): State<ControlService>,
     Query(q): Query<HistoryQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let points = svc.metrics_history.query(&q.range);
     Ok(Json(serde_json::json!({
         "range": q.range,
@@ -152,9 +145,8 @@ async fn http_metrics_history(
 async fn http_query_syslog(
     State(svc): State<ControlService>,
     Query(q): Query<SyslogQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let status = svc.syslog.status();
     let entries = svc.syslog.query(
         q.search.as_deref(),
@@ -170,10 +162,9 @@ async fn http_query_syslog(
 
 async fn http_update_syslog_config(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<SyslogConfig>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let status = svc
         .syslog
         .update_config(body)
@@ -183,9 +174,8 @@ async fn http_update_syslog_config(
 
 async fn http_clear_syslog(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     svc.syslog.clear();
     Ok(Json(serde_json::json!({ "ok": true })))
 }

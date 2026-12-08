@@ -4,9 +4,8 @@ use axum::Json;
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query, State};
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use klyro_auth::Role;
 use klyro_core::manifest::{MountMode, Workload};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -206,9 +205,8 @@ fn find_root(
 pub(crate) async fn http_workload_file_roots(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let st = svc.raft.state();
     let wk = st
         .workloads
@@ -222,9 +220,8 @@ pub(crate) async fn http_list_workload_files(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
     Query(q): Query<FilePathQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let root = find_root(&svc, &id, &q.root, false)?;
     let (target, norm_rel) = resolve_safe_path(StdPath::new(&root.host_path), &q.path, false)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
@@ -294,9 +291,8 @@ pub(crate) async fn http_read_workload_file(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
     Query(q): Query<FilePathQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let root = find_root(&svc, &id, &q.root, false)?;
     let (target, norm_rel) = resolve_safe_path(StdPath::new(&root.host_path), &q.path, false)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
@@ -330,10 +326,9 @@ pub(crate) async fn http_read_workload_file(
 pub(crate) async fn http_write_workload_file(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     Json(body): Json<WriteFileBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let root = find_root(&svc, &id, &body.root, true)?;
     let (target, norm_rel) = resolve_safe_path(StdPath::new(&root.host_path), &body.path, true)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
@@ -352,10 +347,9 @@ pub(crate) async fn http_write_workload_file(
 pub(crate) async fn http_mkdir_workload_file(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     Json(body): Json<MkdirBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let root = find_root(&svc, &id, &body.root, true)?;
     let (target, norm_rel) = resolve_safe_path(StdPath::new(&root.host_path), &body.path, true)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
@@ -371,9 +365,8 @@ pub(crate) async fn http_delete_workload_file(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
     Query(q): Query<FilePathQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let root = find_root(&svc, &id, &q.root, true)?;
     let (target, norm_rel) = resolve_safe_path(StdPath::new(&root.host_path), &q.path, false)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
@@ -394,9 +387,8 @@ pub(crate) async fn http_download_workload_file(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
     Query(q): Query<FilePathQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
 ) -> Result<Response, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let root = find_root(&svc, &id, &q.root, false)?;
     let (target, _) = resolve_safe_path(StdPath::new(&root.host_path), &q.path, false)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
@@ -425,10 +417,9 @@ pub(crate) async fn http_upload_workload_file(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
     Query(q): Query<FilePathQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     body: Bytes,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let root = find_root(&svc, &id, &q.root, true)?;
     let (target, norm_rel) = resolve_safe_path(StdPath::new(&root.host_path), &q.path, true)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;

@@ -7,8 +7,7 @@ use crate::system::snapshots::{
 };
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
-use klyro_auth::Role;
+use axum::http::StatusCode;
 use klyro_core::manifest::{MountMode, MountSpec, RestartPolicy, VmmKind, Workload};
 use klyro_core::types::{ByteSize, Hostname, MountMap, MountPath, NetworkRef};
 use klyro_raft::StateCommand;
@@ -107,10 +106,9 @@ fn parse_restart(raw: &str) -> RestartPolicy {
 pub(crate) async fn http_update_workload(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     Json(body): Json<UpdateWorkloadBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let mut st = (*svc.raft.state()).clone();
     let Some(wk) = st.workloads.get_mut(&id) else {
         return Err(api_err(
@@ -407,10 +405,9 @@ pub(crate) async fn http_update_workload(
 pub(crate) async fn http_quick_share_mount(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     body: Option<Json<QuickShareMountBody>>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let req = body.map(|b| b.0).unwrap_or_default();
 
     let mut st = (*svc.raft.state()).clone();
@@ -518,9 +515,8 @@ pub(crate) async fn http_quick_share_mount(
 pub(crate) async fn http_list_workload_snapshots(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let snapshots = svc.snapshots.list_for_workload(&id);
     Ok(Json(serde_json::json!({ "workload_id": id, "snapshots": snapshots })))
 }
@@ -528,10 +524,9 @@ pub(crate) async fn http_list_workload_snapshots(
 pub(crate) async fn http_create_workload_snapshot(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     body: Option<Json<CreateSnapshotBody>>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let note = body.map(|b| b.note.clone()).unwrap_or_default();
     let rec = create_local_snapshot(&svc, &id, note)
         .await
@@ -550,10 +545,9 @@ pub(crate) async fn http_create_workload_snapshot(
 pub(crate) async fn http_rollback_workload_snapshot(
     State(svc): State<ControlService>,
     Path((id, snap_id)): Path<(String, String)>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     body: Option<Json<RollbackSnapshotBody>>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let restart = body.map(|b| b.restart).unwrap_or(true);
     rollback_local_snapshot(&svc, &id, &snap_id, restart)
         .await
@@ -576,9 +570,8 @@ pub(crate) async fn http_rollback_workload_snapshot(
 pub(crate) async fn http_delete_workload_snapshot(
     State(svc): State<ControlService>,
     Path((id, snap_id)): Path<(String, String)>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     delete_local_snapshot(&svc, &id, &snap_id)
         .map_err(|e| api_err(StatusCode::NOT_FOUND, e))?;
     svc.tasks.notify_state_changed("workloads");

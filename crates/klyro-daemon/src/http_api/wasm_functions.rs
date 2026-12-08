@@ -67,9 +67,8 @@ fn resolve_vault_bindings(svc: &ControlService, spec: &WasmFunctionSpec) -> BTre
 
 pub(crate) async fn http_list_functions(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let functions = svc.wasm_functions.list();
     let templates: Vec<_> = starter_templates()
         .iter()
@@ -90,10 +89,9 @@ pub(crate) async fn http_list_functions(
 
 pub(crate) async fn http_upsert_function(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     Json(body): Json<UpsertFunctionBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let existing = svc.wasm_functions.get(body.id.trim());
     let spec = WasmFunctionSpec {
         id: body.id,
@@ -132,9 +130,8 @@ pub(crate) async fn http_upsert_function(
 pub(crate) async fn http_delete_function(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let deleted = svc
         .wasm_functions
         .delete(&id)
@@ -151,10 +148,9 @@ pub(crate) async fn http_delete_function(
 pub(crate) async fn http_invoke_function(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
     body: Option<Json<InvokeFunctionBody>>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let req_in = body.map(|b| b.0).unwrap_or_default();
     let spec = svc
         .wasm_functions

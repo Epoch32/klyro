@@ -2,12 +2,11 @@ use super::workloads::{HttpWorkload, LogsQuery, StartBody, StopBody, to_http_wor
 use super::{ApiErr, api_err, sse_no_buffer_headers};
 use crate::service::ControlService;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{StatusCode};
 use axum::response::IntoResponse;
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::Json;
 use futures_util::StreamExt;
-use klyro_auth::Role;
 use std::convert::Infallible;
 use std::io::SeekFrom;
 use std::time::Duration;
@@ -17,9 +16,8 @@ pub(crate) async fn http_workload_logs(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
     Query(q): Query<LogsQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     if !svc.raft.state().workloads.contains_key(&id) {
         return Err(api_err(StatusCode::NOT_FOUND, format!("workload '{id}' not found")));
     }
@@ -33,10 +31,9 @@ pub(crate) async fn http_workload_logs(
 pub(crate) async fn http_start_workload(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     body: Option<Json<StartBody>>,
 ) -> Result<Json<HttpWorkload>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let wk = svc
         .raft
         .state()
@@ -81,10 +78,9 @@ pub(crate) async fn http_start_workload(
 pub(crate) async fn http_stop_workload(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     body: Option<Json<StopBody>>,
 ) -> Result<Json<HttpWorkload>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let wk = svc
         .raft
         .state()
@@ -112,9 +108,8 @@ pub(crate) async fn http_stop_workload(
 pub(crate) async fn http_restart_workload(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
 ) -> Result<Json<HttpWorkload>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let wk = svc
         .raft
         .state()
@@ -163,9 +158,8 @@ async fn read_log_delta(path: &std::path::Path, offset: &mut u64) -> Option<Stri
 pub(crate) async fn http_workload_logs_stream(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<impl IntoResponse, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     if !svc.raft.state().workloads.contains_key(&id) {
         return Err(api_err(StatusCode::NOT_FOUND, format!("workload '{id}' not found")));
     }

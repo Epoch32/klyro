@@ -5,10 +5,9 @@ use crate::system::nas::iscsi::{
     upsert_iscsi_target,
 };
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{StatusCode};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use klyro_auth::Role;
 
 pub(crate) fn iscsi_router() -> Router<ControlService> {
     Router::new()
@@ -20,19 +19,17 @@ pub(crate) fn iscsi_router() -> Router<ControlService> {
 
 async fn http_list_iscsi(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let overview = inspect_iscsi_overview(&svc.data_dir);
     Ok(Json(serde_json::to_value(overview).unwrap_or_default()))
 }
 
 async fn http_upsert_iscsi(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<UpsertIscsiTargetRequest>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let (target, message) = upsert_iscsi_target(&svc.data_dir, &svc.vault, body)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -46,9 +43,8 @@ async fn http_upsert_iscsi(
 async fn http_delete_iscsi(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let message = delete_iscsi_target(&svc.data_dir, &id)
         .await
         .map_err(|e| api_err(StatusCode::NOT_FOUND, e))?;
@@ -57,9 +53,8 @@ async fn http_delete_iscsi(
 
 async fn http_apply_iscsi(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let message = apply_all_iscsi_targets(&svc.data_dir, &svc.vault)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;

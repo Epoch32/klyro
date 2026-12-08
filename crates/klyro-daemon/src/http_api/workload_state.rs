@@ -2,8 +2,7 @@ use super::{ApiErr, api_err};
 use crate::service::ControlService;
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
-use klyro_auth::Role;
+use axum::http::StatusCode;
 use klyro_core::manifest::Workload;
 use klyro_core::types::{Hostname, Identifier, NetworkRef};
 use klyro_raft::StateCommand;
@@ -38,9 +37,8 @@ pub(crate) struct BranchCheckpointBody {
 pub(crate) async fn http_pause_workload(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let wk = svc
         .raft
         .state()
@@ -62,9 +60,8 @@ pub(crate) async fn http_pause_workload(
 pub(crate) async fn http_resume_workload(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let wk = svc
         .raft
         .state()
@@ -86,9 +83,8 @@ pub(crate) async fn http_resume_workload(
 pub(crate) async fn http_list_checkpoints(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let checkpoints = svc.workloads.list_checkpoints(&id);
     let paused = svc.workloads.is_vm_paused(&id);
     Ok(Json(serde_json::json!({
@@ -101,10 +97,9 @@ pub(crate) async fn http_list_checkpoints(
 pub(crate) async fn http_create_checkpoint(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     body: Option<Json<CreateCheckpointBody>>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let req = body.map(|b| b.0).unwrap_or_default();
     let wk = svc
         .raft
@@ -136,10 +131,9 @@ pub(crate) async fn http_create_checkpoint(
 pub(crate) async fn http_restore_checkpoint(
     State(svc): State<ControlService>,
     Path((id, ckpt_id)): Path<(String, String)>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     body: Option<Json<RestoreCheckpointBody>>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let restart = body.map(|b| b.restart).unwrap_or(true);
     let wk = svc
         .raft
@@ -167,10 +161,9 @@ pub(crate) async fn http_restore_checkpoint(
 pub(crate) async fn http_branch_checkpoint(
     State(svc): State<ControlService>,
     Path((id, ckpt_id)): Path<(String, String)>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     Json(body): Json<BranchCheckpointBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let new_id = Identifier::parse(body.new_id.trim())
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, format!("invalid branch ID: {e}")))?;
 
@@ -259,9 +252,8 @@ pub(crate) async fn http_branch_checkpoint(
 pub(crate) async fn http_delete_checkpoint(
     State(svc): State<ControlService>,
     Path((id, ckpt_id)): Path<(String, String)>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     svc.workloads
         .delete_checkpoint(&id, &ckpt_id)
         .map_err(|e| api_err(StatusCode::NOT_FOUND, e))?;

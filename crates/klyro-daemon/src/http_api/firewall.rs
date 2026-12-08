@@ -3,8 +3,7 @@ use crate::service::ControlService;
 use crate::system::{FirewallRule, PortForwardRule};
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
-use klyro_auth::Role;
+use axum::http::{StatusCode};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -58,19 +57,17 @@ fn default_protocol() -> String {
 
 pub(crate) async fn http_get_firewall(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let snap = svc.firewall.snapshot();
     Ok(Json(serde_json::to_value(snap).unwrap_or_default()))
 }
 
 pub(crate) async fn http_update_firewall_config(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<UpdateFirewallConfigBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let snap = svc
         .firewall
         .update_settings(&svc.tasks, body.enabled, &body.default_input_policy)
@@ -81,10 +78,9 @@ pub(crate) async fn http_update_firewall_config(
 
 pub(crate) async fn http_add_firewall_rule(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<AddFirewallRuleBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let rule = FirewallRule {
         id: String::new(),
         direction: body.direction,
@@ -107,9 +103,8 @@ pub(crate) async fn http_add_firewall_rule(
 pub(crate) async fn http_delete_firewall_rule(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let snap = svc
         .firewall
         .delete_rule(&svc.tasks, &id)
@@ -120,10 +115,9 @@ pub(crate) async fn http_delete_firewall_rule(
 
 pub(crate) async fn http_add_port_forward(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<AddPortForwardBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let pf = PortForwardRule {
         id: String::new(),
         protocol: body.protocol,
@@ -146,9 +140,8 @@ pub(crate) async fn http_add_port_forward(
 pub(crate) async fn http_delete_port_forward(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let snap = svc
         .firewall
         .delete_port_forward(&svc.tasks, &id)
@@ -159,9 +152,8 @@ pub(crate) async fn http_delete_port_forward(
 
 pub(crate) async fn http_apply_firewall(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let snap = svc
         .firewall
         .apply_now()

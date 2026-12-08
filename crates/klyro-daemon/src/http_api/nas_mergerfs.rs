@@ -6,10 +6,9 @@ use crate::system::nas::mergerfs::{
     upsert_mergerfs_pool,
 };
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{StatusCode};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
-use klyro_auth::Role;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -34,19 +33,17 @@ pub(crate) fn pooling_router() -> Router<ControlService> {
 
 async fn http_pooling_overview(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let overview = inspect_pooling_overview(&svc.data_dir).await;
     Ok(Json(serde_json::to_value(overview).unwrap_or_default()))
 }
 
 async fn http_upsert_mergerfs(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<UpsertMergerfsBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let spec = upsert_mergerfs_pool(&svc.data_dir, body.spec, body.mount_now)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -56,9 +53,8 @@ async fn http_upsert_mergerfs(
 async fn http_mount_mergerfs(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let msg = mount_mergerfs_pool(&svc.data_dir, &id)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -68,9 +64,8 @@ async fn http_mount_mergerfs(
 async fn http_unmount_mergerfs(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let msg = unmount_mergerfs_pool(&svc.data_dir, &id)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -80,9 +75,8 @@ async fn http_unmount_mergerfs(
 async fn http_delete_mergerfs(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let msg = delete_mergerfs_pool(&svc.data_dir, &id)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -91,10 +85,9 @@ async fn http_delete_mergerfs(
 
 async fn http_save_snapraid(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(cfg): Json<SnapraidConfig>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let conf = save_snapraid_config(&svc.data_dir, cfg)
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
     Ok(Json(serde_json::json!({ "ok": true, "conf": conf })))
@@ -103,9 +96,8 @@ async fn http_save_snapraid(
 async fn http_run_snapraid(
     State(svc): State<ControlService>,
     Path(action): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let task_id = spawn_snapraid_action(svc.tasks.clone(), &action)
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
     Ok(Json(serde_json::json!({ "ok": true, "task_id": task_id })))

@@ -6,12 +6,11 @@ use crate::system::{
     spawn_image_pull,
 };
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::Json;
 use futures_util::stream::{self, StreamExt};
-use klyro_auth::Role;
 use serde::Deserialize;
 use std::convert::Infallible;
 use std::time::Duration;
@@ -44,10 +43,8 @@ fn default_admin_user() -> String {
 }
 
 pub(crate) async fn http_host(
-    State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<HostSnapshot>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let snap = tokio::task::spawn_blocking(HostSnapshot::collect)
         .await
         .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -56,10 +53,9 @@ pub(crate) async fn http_host(
 
 pub(crate) async fn http_install_component(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<InstallComponentBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let task_id = spawn_component_install(svc.tasks.clone(), body.component)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     Ok(Json(serde_json::json!({ "task_id": task_id })))
@@ -68,9 +64,8 @@ pub(crate) async fn http_install_component(
 pub(crate) async fn http_control_service(
     State(svc): State<ControlService>,
     Path((name, action)): Path<(String, String)>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let msg = control_host_service(&svc.tasks, &name, &action)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -79,10 +74,9 @@ pub(crate) async fn http_control_service(
 
 pub(crate) async fn http_bootstrap_sso(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<BootstrapSsoBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     if body.domain.trim().is_empty() || body.admin_password.len() < 8 {
         return Err(api_err(
             StatusCode::BAD_REQUEST,
@@ -114,17 +108,15 @@ pub(crate) async fn http_bootstrap_sso(
 
 pub(crate) async fn http_list_tasks(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     Ok(Json(serde_json::json!({ "tasks": svc.tasks.list() })))
 }
 
 pub(crate) async fn http_events_sse(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<impl IntoResponse, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let rx = svc.tasks.subscribe();
     let initial = stream::once(async {
         let payload = serde_json::to_string(&SystemEvent::Heartbeat {
@@ -150,9 +142,8 @@ pub(crate) async fn http_events_sse(
 
 pub(crate) async fn http_storage(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let data_dir = svc.data_dir.clone();
     let (pools, local_images) = tokio::task::spawn_blocking(move || {
         (probe_storage_pools(), scan_local_images(&data_dir))
@@ -202,9 +193,8 @@ pub(crate) struct OciTagsQuery {
 pub(crate) async fn http_search_registry(
     State(svc): State<ControlService>,
     axum::extract::Query(query): axum::extract::Query<RegistryQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let kind = query.kind.trim().to_ascii_lowercase();
     let q = query.q.trim().to_string();
 
@@ -244,11 +234,9 @@ pub(crate) async fn http_search_registry(
 }
 
 pub(crate) async fn http_oci_tags(
-    State(svc): State<ControlService>,
     axum::extract::Query(query): axum::extract::Query<OciTagsQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let tags = crate::system::registry::fetch_oci_tags(&query.repo)
         .await
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
@@ -257,10 +245,9 @@ pub(crate) async fn http_oci_tags(
 
 pub(crate) async fn http_pull_image(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     Json(body): Json<PullImageBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let id = body.catalog_id.trim().to_string();
     if id.is_empty() {
         return Err(api_err(StatusCode::BAD_REQUEST, "catalog_id or image name is required"));
@@ -277,9 +264,8 @@ pub(crate) async fn http_pull_image(
 pub(crate) async fn http_delete_image(
     State(svc): State<ControlService>,
     Path(name): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     if name.contains('\\') || name.contains("..") {
         return Err(api_err(StatusCode::BAD_REQUEST, "invalid image name"));
     }

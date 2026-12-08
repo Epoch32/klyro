@@ -7,8 +7,7 @@ use crate::system::router::{
 };
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
-use klyro_auth::Role;
+use axum::http::{StatusCode};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -130,18 +129,16 @@ fn sanitize_zone_id(raw: &str) -> Result<String, String> {
 
 pub(crate) async fn http_get_router(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let snap = svc.net_router.snapshot().await;
     Ok(Json(serde_json::to_value(snap).unwrap_or_default()))
 }
 
 pub(crate) async fn http_validate_router(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let (ok, errors, rendered_nft) = svc.net_router.validate_current();
     Ok(Json(serde_json::json!({
         "ok": ok,
@@ -152,9 +149,8 @@ pub(crate) async fn http_validate_router(
 
 pub(crate) async fn http_apply_router(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let snap = svc
         .net_router
         .mutate_and_apply(&svc.tasks, "Re-apply native router state", |_| Ok(()))
@@ -165,10 +161,9 @@ pub(crate) async fn http_apply_router(
 
 pub(crate) async fn http_create_router_vlan(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<UpsertVlanBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let bridge_name = validate_iface_name(&body.bridge_name)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     let cidr =
@@ -251,10 +246,9 @@ pub(crate) async fn http_create_router_vlan(
 pub(crate) async fn http_update_router_vlan(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<UpdateVlanBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let cidr =
         validate_ipv4_cidr(&body.cidr).map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     let summary = format!("Update VLAN/bridge {id}");
@@ -307,9 +301,8 @@ pub(crate) async fn http_update_router_vlan(
 pub(crate) async fn http_delete_router_vlan(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let removed = svc
         .net_router
         .config()
@@ -339,10 +332,9 @@ pub(crate) async fn http_delete_router_vlan(
 
 pub(crate) async fn http_create_router_zone(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CreateZoneBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let id = sanitize_zone_id(&body.id).map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     let mut ifaces = Vec::new();
     for raw in &body.interfaces {
@@ -381,10 +373,9 @@ pub(crate) async fn http_create_router_zone(
 pub(crate) async fn http_update_router_zone(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<UpdateZoneBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let mut ifaces = Vec::new();
     for raw in &body.interfaces {
         if !raw.trim().is_empty() {
@@ -415,9 +406,8 @@ pub(crate) async fn http_update_router_zone(
 pub(crate) async fn http_delete_router_zone(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let snap = svc
         .net_router
         .mutate_and_apply(&svc.tasks, "Delete security zone", |cfg| {
@@ -439,10 +429,9 @@ pub(crate) async fn http_delete_router_zone(
 
 pub(crate) async fn http_create_zone_policy(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CreateZonePolicyBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let action = body.action.trim().to_ascii_lowercase();
     if !matches!(action.as_str(), "allow" | "drop" | "established_only") {
         return Err(api_err(
@@ -496,9 +485,8 @@ pub(crate) async fn http_create_zone_policy(
 pub(crate) async fn http_delete_zone_policy(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let snap = svc
         .net_router
         .mutate_and_apply(&svc.tasks, "Delete zone policy rule", |cfg| {

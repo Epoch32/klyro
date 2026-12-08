@@ -5,8 +5,7 @@ use crate::system::backups::engine::{
 };
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
-use klyro_auth::Role;
+use axum::http::{StatusCode};
 use serde::Deserialize;
 
 #[derive(Deserialize, Default)]
@@ -51,9 +50,8 @@ fn default_keep() -> usize {
 pub(crate) async fn http_list_backups(
     State(svc): State<ControlService>,
     Query(q): Query<ListBackupsQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let filter = q.workload_id.as_deref().map(str::trim).filter(|s| !s.is_empty());
     let snap = svc.backups.list(filter);
     Ok(Json(serde_json::to_value(snap).unwrap_or_default()))
@@ -61,10 +59,9 @@ pub(crate) async fn http_list_backups(
 
 pub(crate) async fn http_create_backup(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CreateBackupBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let task_id = spawn_workload_backup(
         svc,
         body.workload_id.trim().to_string(),
@@ -79,10 +76,9 @@ pub(crate) async fn http_create_backup(
 pub(crate) async fn http_restore_backup(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     body: Option<Json<RestoreBackupBody>>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let target = body.and_then(|b| b.0.target_workload_id);
     let task_id = spawn_workload_restore(svc, id, target)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
@@ -92,9 +88,8 @@ pub(crate) async fn http_restore_backup(
 pub(crate) async fn http_delete_backup(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     delete_backup_and_objects(&svc, &id)
         .await
         .map_err(|e| api_err(StatusCode::NOT_FOUND, e))?;
@@ -110,10 +105,9 @@ pub(crate) async fn http_delete_backup(
 
 pub(crate) async fn http_create_backup_schedule(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CreateScheduleBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let sched = svc
         .backups
         .upsert_schedule(
@@ -140,9 +134,8 @@ pub(crate) async fn http_create_backup_schedule(
 pub(crate) async fn http_delete_backup_schedule(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     if !svc.backups.delete_schedule(&id) {
         return Err(api_err(
             StatusCode::NOT_FOUND,

@@ -24,8 +24,7 @@ use crate::system::host::binary_exists;
 use crate::system::now_unix_ms;
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
-use klyro_auth::Role;
+use axum::http::{StatusCode};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -149,10 +148,8 @@ async fn build_view(data_dir: &std::path::Path, rec: GameServerRecord, probe_a2s
 }
 
 pub(crate) async fn http_games_catalog(
-    State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     Ok(Json(serde_json::json!({
         "containerd_installed": binary_exists("ctr"),
         "presets": builtin_presets(),
@@ -160,11 +157,9 @@ pub(crate) async fn http_games_catalog(
 }
 
 pub(crate) async fn http_games_steam_lookup(
-    State(svc): State<ControlService>,
     Query(q): Query<SteamLookupQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let info = lookup_steam_app(q.appid)
         .await
         .map_err(|e| api_err(StatusCode::BAD_GATEWAY, e))?;
@@ -173,9 +168,8 @@ pub(crate) async fn http_games_steam_lookup(
 
 pub(crate) async fn http_list_game_servers(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let list = load_registry(&svc.data_dir);
     let mut views = Vec::with_capacity(list.len());
     for rec in list {
@@ -189,10 +183,9 @@ pub(crate) async fn http_list_game_servers(
 
 pub(crate) async fn http_create_game_server(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     Json(body): Json<CreateGameServerBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let id = validate_server_id(&body.id).map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     let mut list = load_registry(&svc.data_dir);
     if list.iter().any(|s| s.id == id) {
@@ -322,9 +315,8 @@ pub(crate) async fn http_create_game_server(
 pub(crate) async fn http_get_game_server(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let rec = load_registry(&svc.data_dir)
         .into_iter()
         .find(|s| s.id == id)
@@ -360,10 +352,9 @@ pub(crate) async fn http_get_game_server(
 pub(crate) async fn http_update_game_server(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     Json(body): Json<UpdateGameServerBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let mut list = load_registry(&svc.data_dir);
     let Some(rec) = list.iter_mut().find(|s| s.id == id) else {
         return Err(api_err(StatusCode::NOT_FOUND, format!("game server '{id}' not found")));
@@ -410,9 +401,8 @@ pub(crate) async fn http_delete_game_server(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
     Query(q): Query<DeleteGameQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let mut list = load_registry(&svc.data_dir);
     let before = list.len();
     list.retain(|s| s.id != id);
@@ -428,10 +418,9 @@ pub(crate) async fn http_delete_game_server(
 pub(crate) async fn http_game_server_action(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     Json(body): Json<GameActionBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let rec = load_registry(&svc.data_dir)
         .into_iter()
         .find(|s| s.id == id)
@@ -491,9 +480,8 @@ pub(crate) async fn http_game_server_logs(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
     Query(q): Query<GameLogsQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let state = probe_server_state(&id);
     let steam_progress = if state == "running" || state == "starting" {
         parse_steam_progress_from_log(&svc.data_dir, &id)
@@ -511,9 +499,8 @@ pub(crate) async fn http_read_game_file(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
     Query(q): Query<GameFileQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let content = read_editable_file(&svc.data_dir, &id, &q.path)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     Ok(Json(serde_json::json!({ "path": q.path, "content": content })))
@@ -522,10 +509,9 @@ pub(crate) async fn http_read_game_file(
 pub(crate) async fn http_write_game_file(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     Json(body): Json<WriteGameFileBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     write_editable_file(&svc.data_dir, &id, &body.path, &body.content)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     Ok(Json(serde_json::json!({ "ok": true, "path": body.path })))
@@ -534,10 +520,9 @@ pub(crate) async fn http_write_game_file(
 pub(crate) async fn http_satisfactory_claim(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     Json(body): Json<SatisfactoryClaimBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let rec = load_registry(&svc.data_dir)
         .into_iter()
         .find(|s| s.id == id)

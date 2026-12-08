@@ -1,9 +1,8 @@
 use super::{ApiErr, api_err};
 use crate::service::ControlService;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{StatusCode};
 use axum::Json;
-use klyro_auth::Role;
 use klyro_core::manifest::{
     BudgetExceededAction, CachePolicy, EvictionPolicy, MediaOffload, OffloadRoute, Provider,
     RoutingMode, RoutingPolicy, S3Offload, S3Provider, WriteMode,
@@ -65,10 +64,9 @@ fn normalize_identifier(raw: &str) -> String {
 
 pub(crate) async fn http_create_provider(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CreateProviderBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let id = Identifier::parse(normalize_identifier(&body.id))
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, format!("invalid provider ID: {e}")))?;
     let endpoint = body.endpoint.trim().trim_end_matches('/');
@@ -143,9 +141,8 @@ pub(crate) async fn http_create_provider(
 pub(crate) async fn http_delete_provider(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let mut st = (*svc.raft.state()).clone();
     if st.providers.remove(&id).is_none() {
         return Err(api_err(StatusCode::NOT_FOUND, format!("provider '{id}' not found")));
@@ -164,10 +161,9 @@ pub(crate) async fn http_delete_provider(
 
 pub(crate) async fn http_create_offload(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CreateOffloadBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let id = Identifier::parse(normalize_identifier(&body.id))
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, format!("invalid route ID: {e}")))?;
     let provider_id = normalize_identifier(&body.provider_id);
@@ -296,9 +292,8 @@ pub(crate) async fn http_create_offload(
 pub(crate) async fn http_delete_offload(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let mut st = (*svc.raft.state()).clone();
     if st.offloads.remove(&id).is_none() {
         return Err(api_err(StatusCode::NOT_FOUND, format!("offload route '{id}' not found")));
@@ -317,9 +312,8 @@ pub(crate) async fn http_delete_offload(
 
 pub(crate) async fn http_telemetry(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let snap = svc.router.telemetry_snapshot();
     Ok(Json(serde_json::json!({
         "cpu_util": snap.local_cpu_util,
@@ -332,9 +326,8 @@ pub(crate) async fn http_telemetry(
 
 pub(crate) async fn http_offloads(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let st = svc.raft.state();
     let providers: Vec<_> = st
         .providers

@@ -28,9 +28,8 @@ pub(crate) struct ConsoleInputBody {
 
 pub(crate) async fn http_list_console_sessions(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     Ok(Json(serde_json::json!({ "sessions": svc.console.list() })))
 }
 
@@ -91,9 +90,8 @@ pub(crate) async fn http_console_stream(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
     Query(q): Query<ConsoleStreamQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
 ) -> Result<impl IntoResponse, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let (scrollback, rx) = svc
         .console
         .subscribe(&id)
@@ -136,9 +134,8 @@ pub(crate) async fn http_console_ws(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
     Query(q): Query<ConsoleStreamQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
 ) -> Result<Response, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let (scrollback, rx) = svc
         .console
         .subscribe(&id)
@@ -228,10 +225,9 @@ async fn handle_console_ws(
 pub(crate) async fn http_console_input(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     Json(body): Json<ConsoleInputBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     if let (Some(cols), Some(rows)) = (body.cols, body.rows) {
         svc.console
             .resize(&id, cols, rows)
@@ -248,9 +244,8 @@ pub(crate) async fn http_console_input(
 pub(crate) async fn http_close_console_session(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let closed = svc.console.close(&id);
     Ok(Json(serde_json::json!({ "closed": closed })))
 }

@@ -2,9 +2,8 @@ use super::{ApiErr, api_err};
 use crate::service::ControlService;
 use crate::system::{CLOUDFLARE_VAULT_PATH, CaddyRoutesStatus, Dns01TlsConfig, PublishedRoute};
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{StatusCode};
 use axum::Json;
-use klyro_auth::Role;
 use klyro_raft::StateCommand;
 use serde::Deserialize;
 
@@ -60,9 +59,8 @@ fn default_scheme() -> String {
 
 pub(crate) async fn http_list_routes(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let routes = svc.routes.list();
     let status = routes_status_for(&svc);
     Ok(Json(serde_json::json!({
@@ -73,10 +71,9 @@ pub(crate) async fn http_list_routes(
 
 pub(crate) async fn http_upsert_route(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<UpsertRouteBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
 
     // If a workload_id is provided and upstream_host is blank, resolve its SDN IP automatically.
     let mut upstream_host = body.upstream_host.trim().to_string();
@@ -129,10 +126,9 @@ pub(crate) async fn http_upsert_route(
 pub(crate) async fn http_update_route(
     State(svc): State<ControlService>,
     Path(hostname): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<PatchRouteBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let mut route = svc
         .routes
         .get(&hostname)
@@ -191,9 +187,8 @@ pub(crate) async fn http_update_route(
 pub(crate) async fn http_delete_route(
     State(svc): State<ControlService>,
     Path(hostname): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let removed = svc
         .routes
         .remove(&hostname)
@@ -227,10 +222,9 @@ pub(crate) struct UpdateRoutesConfigBody {
 
 pub(crate) async fn http_update_routes_config(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<UpdateRoutesConfigBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let saved = svc
         .routes
         .set_default_base_domain(body.default_base_domain)
@@ -264,10 +258,9 @@ pub(crate) struct UpdateRoutesTlsBody {
 
 pub(crate) async fn http_update_routes_tls(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<UpdateRoutesTlsBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let trimmed_token = body
         .api_token
         .as_deref()
@@ -343,9 +336,8 @@ pub(crate) async fn http_update_routes_tls(
 
 pub(crate) async fn http_reload_routes(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     svc.routes
         .apply_to_caddy()
         .await

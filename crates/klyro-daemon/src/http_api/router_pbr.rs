@@ -7,8 +7,7 @@ use crate::system::router::{
 };
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
-use klyro_auth::Role;
+use axum::http::{StatusCode};
 use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::net::Ipv4Addr;
@@ -53,10 +52,9 @@ fn default_prio() -> u32 {
 
 pub(crate) async fn http_create_static_route(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CreateStaticRouteBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let destination = validate_ipv4_cidr(&body.destination)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     let gw: Ipv4Addr = body
@@ -92,9 +90,8 @@ pub(crate) async fn http_create_static_route(
 pub(crate) async fn http_toggle_static_route(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let snap = svc
         .net_router
         .mutate_and_apply(&svc.tasks, "Toggle static route", |cfg| {
@@ -112,9 +109,8 @@ pub(crate) async fn http_toggle_static_route(
 pub(crate) async fn http_delete_static_route(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let snap = svc
         .net_router
         .mutate_and_apply(&svc.tasks, "Delete static route", |cfg| {
@@ -132,10 +128,9 @@ pub(crate) async fn http_delete_static_route(
 
 pub(crate) async fn http_create_vpn_gateway(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CreateVpnGatewayBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let snap = svc
         .net_router
         .mutate_and_apply(&svc.tasks, "Add outbound WireGuard VPN exit gateway", |cfg| {
@@ -161,9 +156,8 @@ pub(crate) async fn http_create_vpn_gateway(
 pub(crate) async fn http_toggle_vpn_gateway(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let snap = svc
         .net_router
         .mutate_and_apply(&svc.tasks, "Toggle WireGuard exit gateway", |cfg| {
@@ -181,9 +175,8 @@ pub(crate) async fn http_toggle_vpn_gateway(
 pub(crate) async fn http_delete_vpn_gateway(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let snap = svc
         .net_router
         .mutate_and_apply(&svc.tasks, "Delete WireGuard exit gateway", |cfg| {
@@ -202,10 +195,9 @@ pub(crate) async fn http_delete_vpn_gateway(
 
 pub(crate) async fn http_create_policy_route(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CreatePolicyRouteBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let source_cidr = validate_ipv4_cidr(&body.source_cidr)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     if !(100..=29999).contains(&body.priority) {
@@ -244,9 +236,8 @@ pub(crate) async fn http_create_policy_route(
 pub(crate) async fn http_toggle_policy_route(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let snap = svc
         .net_router
         .mutate_and_apply(&svc.tasks, "Toggle policy route", |cfg| {
@@ -264,9 +255,8 @@ pub(crate) async fn http_toggle_policy_route(
 pub(crate) async fn http_delete_policy_route(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let snap = svc
         .net_router
         .mutate_and_apply(&svc.tasks, "Delete policy route", |cfg| {

@@ -4,10 +4,9 @@ use crate::workloads::WorkloadState;
 use axum::Json;
 use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{StatusCode};
 use axum::response::Response;
 use futures_util::{SinkExt, StreamExt};
-use klyro_auth::Role;
 use klyro_core::manifest::{VmmKind, Workload};
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, SocketAddr};
@@ -163,9 +162,8 @@ pub(crate) async fn http_workload_display_info(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
     Query(q): Query<DisplayQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let port = if q.port == 0 { 5900 } else { q.port };
     let (info, _) = resolve_display_target(&svc, &id, q.mode.trim(), port).await?;
     Ok(Json(serde_json::to_value(info).unwrap_or_default()))
@@ -175,10 +173,9 @@ pub(crate) async fn http_workload_display_ws(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
     Query(q): Query<DisplayQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     ws: WebSocketUpgrade,
 ) -> Result<Response, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let port = if q.port == 0 { 5900 } else { q.port };
     let (info, target) = resolve_display_target(&svc, &id, q.mode.trim(), port).await?;
     let Some(target) = target else {

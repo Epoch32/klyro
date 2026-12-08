@@ -5,10 +5,9 @@ use crate::system::nas::shares::{
     load_shares, upsert_nas_share, upsert_smb_user,
 };
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{StatusCode};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use klyro_auth::Role;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -28,19 +27,17 @@ pub(crate) fn shares_router() -> Router<ControlService> {
 
 async fn http_list_shares(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let overview = inspect_shares_overview(&svc.data_dir).await;
     Ok(Json(serde_json::to_value(overview).unwrap_or_default()))
 }
 
 async fn http_upsert_share(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<NasShare>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let (share, message) = upsert_nas_share(&svc.data_dir, body)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -54,9 +51,8 @@ async fn http_upsert_share(
 async fn http_delete_share(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let message = delete_nas_share(&svc.data_dir, &id)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -65,9 +61,8 @@ async fn http_delete_share(
 
 async fn http_apply_shares(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let shares = load_shares(&svc.data_dir);
     let message = apply_nas_share_configs(&shares)
         .await
@@ -76,11 +71,9 @@ async fn http_apply_shares(
 }
 
 async fn http_upsert_smb_user(
-    State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<SmbUserBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let message = upsert_smb_user(&body.username, &body.password)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -88,11 +81,9 @@ async fn http_upsert_smb_user(
 }
 
 async fn http_delete_smb_user(
-    State(svc): State<ControlService>,
     Path(username): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let message = delete_smb_user(&username)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;

@@ -4,8 +4,7 @@ use crate::system::dns_filter::{BlocklistSource, clean_domain};
 use crate::system::now_unix_ms;
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
-use klyro_auth::Role;
+use axum::http::{StatusCode};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -42,9 +41,8 @@ fn default_limit() -> usize {
 
 pub(crate) async fn http_get_dns_filter(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let cfg = svc.dns_filter.config();
     let queries = svc.dns_filter.read_query_log("", false, 60);
     Ok(Json(serde_json::json!({
@@ -55,10 +53,9 @@ pub(crate) async fn http_get_dns_filter(
 
 pub(crate) async fn http_update_dns_filter(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<UpdateDnsFilterBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let cfg = svc
         .dns_filter
         .mutate_config(|c| {
@@ -95,10 +92,9 @@ pub(crate) async fn http_update_dns_filter(
 
 pub(crate) async fn http_upsert_blocklist(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<UpsertBlocklistBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let url = body.url.trim().to_string();
     if !url.starts_with("https://") && !url.starts_with("http://") {
         return Err(api_err(
@@ -144,9 +140,8 @@ pub(crate) async fn http_upsert_blocklist(
 pub(crate) async fn http_delete_blocklist(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let cfg = svc
         .dns_filter
         .mutate_config(|c| {
@@ -161,9 +156,8 @@ pub(crate) async fn http_delete_blocklist(
 
 pub(crate) async fn http_sync_blocklists(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let cfg = svc
         .dns_filter
         .sync_lists()
@@ -184,9 +178,8 @@ pub(crate) async fn http_sync_blocklists(
 pub(crate) async fn http_dns_query_log(
     State(svc): State<ControlService>,
     Query(q): Query<QueryLogParams>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let snap = svc.dns_filter.read_query_log(&q.q, q.blocked_only, q.limit);
     Ok(Json(serde_json::to_value(snap).unwrap_or_default()))
 }

@@ -12,10 +12,9 @@ use crate::system::remote::wol::{
     WolDevice, delete_wol_device, load_wol_devices, upsert_wol_device, wake_wol_device,
 };
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{StatusCode};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
-use klyro_auth::Role;
 
 pub(crate) fn remote_access_router() -> Router<ControlService> {
     Router::new()
@@ -33,9 +32,8 @@ pub(crate) fn remote_access_router() -> Router<ControlService> {
 
 async fn http_remote_overview(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let (public_ip, cloudflared, tailscale) = tokio::join!(
         detect_public_ipv4(),
         inspect_cloudflared_status(&svc.data_dir),
@@ -54,10 +52,9 @@ async fn http_remote_overview(
 
 async fn http_upsert_ddns(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<UpsertDdnsRequest>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let entry = upsert_ddns_record(&svc.data_dir, &svc.vault, body)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     Ok(Json(serde_json::json!({ "ok": true, "entry": entry })))
@@ -66,9 +63,8 @@ async fn http_upsert_ddns(
 async fn http_delete_ddns(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let message = delete_ddns_record(&svc.data_dir, &id)
         .map_err(|e| api_err(StatusCode::NOT_FOUND, e))?;
     Ok(Json(serde_json::json!({ "ok": true, "message": message })))
@@ -77,9 +73,8 @@ async fn http_delete_ddns(
 async fn http_sync_ddns(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let entry = sync_ddns_entry(&svc.data_dir, &svc.vault, &id, true)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -88,10 +83,9 @@ async fn http_sync_ddns(
 
 async fn http_update_tunnel(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CloudflaredUpdateRequest>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let status = update_cloudflared(&svc.data_dir, &svc.vault, body)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -99,11 +93,9 @@ async fn http_update_tunnel(
 }
 
 async fn http_tailscale_up(
-    State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<TailscaleUpRequest>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let status = run_tailscale_up(body)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -111,10 +103,8 @@ async fn http_tailscale_up(
 }
 
 async fn http_tailscale_down(
-    State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let status = run_tailscale_down()
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -123,10 +113,9 @@ async fn http_tailscale_down(
 
 async fn http_upsert_wol(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<WolDevice>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let device = upsert_wol_device(&svc.data_dir, body)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     Ok(Json(serde_json::json!({ "ok": true, "device": device })))
@@ -135,9 +124,8 @@ async fn http_upsert_wol(
 async fn http_delete_wol(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let message = delete_wol_device(&svc.data_dir, &id)
         .map_err(|e| api_err(StatusCode::NOT_FOUND, e))?;
     Ok(Json(serde_json::json!({ "ok": true, "message": message })))
@@ -146,9 +134,8 @@ async fn http_delete_wol(
 async fn http_wake_wol(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let message = wake_wol_device(&svc.data_dir, &id)
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
     Ok(Json(serde_json::json!({ "ok": true, "message": message })))

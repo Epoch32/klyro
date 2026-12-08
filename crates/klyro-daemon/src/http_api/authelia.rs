@@ -12,8 +12,7 @@ use crate::system::authelia::lldap::{
 use crate::system::host::systemd_active;
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
-use klyro_auth::Role;
+use axum::http::{StatusCode};
 use serde::Deserialize;
 use std::fs;
 
@@ -81,9 +80,8 @@ fn default_one_factor() -> String {
 
 pub(crate) async fn http_get_authelia(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let authelia_configured = std::path::Path::new(CONFIG_YML_PATH).is_file();
     let authelia_active = systemd_active("authelia").as_deref() == Some("active");
     let lldap_installed = is_lldap_installed();
@@ -178,10 +176,9 @@ pub(crate) async fn http_get_authelia(
 
 pub(crate) async fn http_enable_lldap(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<EnableLldapBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let mut cfg = load_managed_config(&svc.data_dir);
     let domain = if !body.domain.trim().is_empty() {
         body.domain.trim().to_string()
@@ -221,10 +218,9 @@ pub(crate) async fn http_enable_lldap(
 
 pub(crate) async fn http_create_lldap_user(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CreateUserBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     create_user(
         &svc.data_dir,
         &body.username,
@@ -248,10 +244,9 @@ pub(crate) async fn http_create_lldap_user(
 pub(crate) async fn http_update_lldap_user(
     State(svc): State<ControlService>,
     Path(username): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<UpdateUserBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     update_user(
         &svc.data_dir,
         &username,
@@ -275,9 +270,8 @@ pub(crate) async fn http_update_lldap_user(
 pub(crate) async fn http_delete_lldap_user(
     State(svc): State<ControlService>,
     Path(username): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     delete_user(&svc.data_dir, &username)
         .await
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
@@ -293,10 +287,9 @@ pub(crate) async fn http_delete_lldap_user(
 
 pub(crate) async fn http_create_lldap_group(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CreateGroupBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let grp = create_group(&svc.data_dir, &body.name)
         .await
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
@@ -306,9 +299,8 @@ pub(crate) async fn http_create_lldap_group(
 pub(crate) async fn http_delete_lldap_group(
     State(svc): State<ControlService>,
     Path(id): Path<i64>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     delete_group(&svc.data_dir, id)
         .await
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
@@ -317,10 +309,9 @@ pub(crate) async fn http_delete_lldap_group(
 
 pub(crate) async fn http_update_authelia_config(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<UpdateAutheliaConfigBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let prev = load_managed_config(&svc.data_dir);
     let mut notifier = body.notifier;
     if notifier.password.is_empty() && notifier.mode == "smtp" {
@@ -368,10 +359,9 @@ pub(crate) async fn http_update_authelia_config(
 
 pub(crate) async fn http_create_oidc_client(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CreateOidcClientBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let (client, plain_secret) = create_oidc_client(
         &svc.data_dir,
         &body.client_id,
@@ -402,9 +392,8 @@ pub(crate) async fn http_create_oidc_client(
 pub(crate) async fn http_delete_oidc_client(
     State(svc): State<ControlService>,
     Path(client_id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     delete_oidc_client(&svc.data_dir, &client_id)
         .await
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
@@ -419,10 +408,8 @@ pub(crate) async fn http_delete_oidc_client(
 }
 
 pub(crate) async fn http_clear_authelia_notification(
-    State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let _ = fs::write(NOTIFICATION_TXT_PATH, "");
     Ok(Json(serde_json::json!({ "cleared": true })))
 }

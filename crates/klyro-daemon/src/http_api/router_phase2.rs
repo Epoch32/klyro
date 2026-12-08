@@ -12,9 +12,8 @@ use axum::Json;
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use klyro_auth::Role;
 use serde::Deserialize;
 use std::net::Ipv4Addr;
 
@@ -89,19 +88,17 @@ fn default_cap_pkts() -> u32 {
 
 pub(crate) async fn http_list_dhcp_leases(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let leases = svc.dnsmasq.read_active_leases();
     Ok(Json(serde_json::json!({ "leases": leases })))
 }
 
 pub(crate) async fn http_create_dhcp_reservation(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CreateDhcpReservationBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let mac = validate_mac_addr(&body.mac).map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     let ip: Ipv4Addr = body
         .ip
@@ -131,9 +128,8 @@ pub(crate) async fn http_create_dhcp_reservation(
 pub(crate) async fn http_delete_dhcp_reservation(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let snap = svc
         .net_router
         .mutate_and_apply(&svc.tasks, "Delete static DHCP reservation", |cfg| {
@@ -152,10 +148,9 @@ pub(crate) async fn http_delete_dhcp_reservation(
 
 pub(crate) async fn http_create_qos_rule(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CreateQosRuleBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let iface =
         validate_iface_name(&body.interface).map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     if !(1..=100_000).contains(&body.bandwidth_mbps) {
@@ -197,9 +192,8 @@ pub(crate) async fn http_create_qos_rule(
 pub(crate) async fn http_toggle_qos_rule(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let snap = svc
         .net_router
         .mutate_and_apply(&svc.tasks, "Toggle CAKE QoS shaper", |cfg| {
@@ -217,9 +211,8 @@ pub(crate) async fn http_toggle_qos_rule(
 pub(crate) async fn http_delete_qos_rule(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let removed_iface = svc
         .net_router
         .config()
@@ -246,21 +239,17 @@ pub(crate) async fn http_delete_qos_rule(
 }
 
 pub(crate) async fn http_list_conntrack(
-    State(svc): State<ControlService>,
     Query(q): Query<ConntrackQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let snap = list_conntrack_flows(&q.q, q.limit).await;
     Ok(Json(serde_json::to_value(snap).unwrap_or_default()))
 }
 
 pub(crate) async fn http_drop_conntrack(
-    State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<DropConntrackBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     drop_conntrack_flow(
         &body.protocol,
         &body.src_ip,
@@ -274,11 +263,9 @@ pub(crate) async fn http_drop_conntrack(
 }
 
 pub(crate) async fn http_capture_pcap(
-    State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CapturePcapBody>,
 ) -> Result<Response, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let bytes = capture_pcap(
         &body.interface,
         &body.filter,

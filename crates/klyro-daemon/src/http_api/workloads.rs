@@ -4,9 +4,8 @@ use super::workload_storage::{HttpWorkloadDisk, http_vm_disks_for};
 use super::{ApiErr, api_err};
 use crate::service::ControlService;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{StatusCode};
 use axum::Json;
-use klyro_auth::Role;
 use klyro_core::manifest::{
     LxcWorkload, OciWorkload, OffloadHooks, Resources, VmWorkload, VmmKind, Workload,
 };
@@ -149,10 +148,9 @@ pub(crate) struct ImportComposeBody {
 
 pub(crate) async fn http_create_workload(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     Json(body): Json<CreateWorkloadBody>,
 ) -> Result<Json<HttpWorkload>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let id = Identifier::parse(body.id.trim())
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, format!("invalid workload ID: {e}")))?;
     let memory = ByteSize::parse(body.memory.trim())
@@ -300,9 +298,8 @@ pub(crate) async fn http_create_workload(
 pub(crate) async fn http_delete_workload(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let mut st = (*svc.raft.state()).clone();
     let Some(wk) = st.workloads.remove(&id) else {
         return Err(api_err(StatusCode::NOT_FOUND, format!("workload '{id}' not found")));
@@ -326,10 +323,9 @@ pub(crate) async fn http_delete_workload(
 
 pub(crate) async fn http_import_compose(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     Json(body): Json<ImportComposeBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let manifest = klyro_container::import_docker_compose_yaml(&body.yaml, &body.network)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e.to_string()))?;
     let toml_preview = toml::to_string_pretty(&manifest)
@@ -365,9 +361,8 @@ pub(crate) async fn http_import_compose(
 
 pub(crate) async fn http_list_workloads(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<Vec<HttpWorkload>>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let st = svc.raft.state();
     let leases = svc.dnsmasq.read_active_leases();
     let list = svc
@@ -399,9 +394,8 @@ pub(crate) async fn http_list_workloads(
 pub(crate) async fn http_inspect_workload(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<HttpInspectWorkload>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let wk = svc
         .raft
         .state()

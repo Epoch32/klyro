@@ -2,8 +2,7 @@ use super::{ApiErr, api_err};
 use crate::service::ControlService;
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
-use klyro_auth::Role;
+use axum::http::{StatusCode};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -45,9 +44,8 @@ fn collect_sdn_cidrs(svc: &ControlService) -> Vec<String> {
 
 pub(crate) async fn http_get_wireguard(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let default_dom = svc.routes.default_base_domain();
     let cidrs = collect_sdn_cidrs(&svc);
     let snap = svc.wireguard.snapshot(default_dom.as_deref(), &cidrs).await;
@@ -56,10 +54,9 @@ pub(crate) async fn http_get_wireguard(
 
 pub(crate) async fn http_update_wireguard_config(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<UpdateWireGuardConfigBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     svc.wireguard
         .update_config(body.enabled, body.endpoint, body.listen_port, body.dns_server)
         .await
@@ -84,10 +81,9 @@ pub(crate) async fn http_update_wireguard_config(
 
 pub(crate) async fn http_create_wireguard_peer(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CreateWireGuardPeerBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let default_dom = svc.routes.default_base_domain();
     let cidrs = collect_sdn_cidrs(&svc);
     let bundle = svc
@@ -110,9 +106,8 @@ pub(crate) async fn http_create_wireguard_peer(
 pub(crate) async fn http_toggle_wireguard_peer(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let enabled = svc
         .wireguard
         .toggle_peer(&id)
@@ -125,9 +120,8 @@ pub(crate) async fn http_toggle_wireguard_peer(
 pub(crate) async fn http_delete_wireguard_peer(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     svc.wireguard
         .delete_peer(&id)
         .await

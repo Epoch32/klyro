@@ -2,9 +2,8 @@ use super::{ApiErr, api_err};
 use crate::service::ControlService;
 use crate::system::probe_host_interfaces;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{StatusCode};
 use axum::Json;
-use klyro_auth::Role;
 use klyro_core::types::NetworkRef;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -33,9 +32,8 @@ pub(crate) struct UpdateDnsConfigBody {
 
 pub(crate) async fn http_list_networks(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let pools = svc.workloads.ipam().snapshot();
     let networks: Vec<serde_json::Value> = pools
         .into_iter()
@@ -95,10 +93,9 @@ pub(crate) async fn http_list_networks(
 
 pub(crate) async fn http_create_network(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CreateNetworkBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let raw_name = body.name.trim();
     let name = if raw_name.starts_with("sdn.") {
         raw_name.to_string()
@@ -130,9 +127,8 @@ pub(crate) async fn http_create_network(
 pub(crate) async fn http_delete_network(
     State(svc): State<ControlService>,
     Path(name): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     if name == "sdn.default" {
         return Err(api_err(
             StatusCode::BAD_REQUEST,
@@ -159,10 +155,9 @@ pub(crate) async fn http_delete_network(
 
 pub(crate) async fn http_upsert_dns_record(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<UpsertDnsRecordBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let (fqdn, ip) = svc
         .dnsmasq
         .upsert_custom_record(&body.fqdn, &body.ip)
@@ -191,9 +186,8 @@ pub(crate) async fn http_upsert_dns_record(
 pub(crate) async fn http_delete_dns_record(
     State(svc): State<ControlService>,
     Path(fqdn): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let removed = svc
         .dnsmasq
         .remove_custom_record(&fqdn)
@@ -222,10 +216,9 @@ pub(crate) async fn http_delete_dns_record(
 
 pub(crate) async fn http_update_dns_config(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<UpdateDnsConfigBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let settings = svc
         .dnsmasq
         .update_config(body.domain, body.upstream_servers, body.enable_dhcp)
@@ -255,9 +248,8 @@ pub(crate) async fn http_update_dns_config(
 
 pub(crate) async fn http_reload_dns(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let dnsmasq = svc.sync_dnsmasq().await;
     svc.tasks.notify_state_changed("networking");
     Ok(Json(serde_json::json!({ "dnsmasq": dnsmasq })))

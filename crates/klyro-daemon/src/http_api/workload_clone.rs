@@ -2,8 +2,7 @@ use super::{ApiErr, api_err};
 use crate::service::ControlService;
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
-use klyro_auth::Role;
+use axum::http::{StatusCode};
 use klyro_core::manifest::Workload;
 use klyro_core::types::{Hostname, Identifier, NetworkRef};
 use klyro_raft::StateCommand;
@@ -53,10 +52,9 @@ fn sanitize_template_slug(raw: &str) -> Result<String, String> {
 pub(crate) async fn http_clone_workload(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireOperator,
     Json(body): Json<CloneWorkloadBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Operator)?;
     let new_id = body.new_id.trim().to_string();
     Identifier::parse(&new_id)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, format!("invalid new_id: {e}")))?;
@@ -218,10 +216,9 @@ pub(crate) async fn http_clone_workload(
 pub(crate) async fn http_save_workload_template(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<SaveTemplateBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let slug = sanitize_template_slug(&body.template_name)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
 

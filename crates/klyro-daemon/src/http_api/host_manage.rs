@@ -9,10 +9,9 @@ use crate::system::host_manage::{
 };
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
-use klyro_auth::Role;
 use serde::Deserialize;
 use std::convert::Infallible;
 use std::process::Stdio;
@@ -73,10 +72,8 @@ pub(crate) struct UnmountDiskBody {
 }
 
 pub(crate) async fn http_list_systemd(
-    State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let services = list_systemd_services()
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -86,9 +83,8 @@ pub(crate) async fn http_list_systemd(
 pub(crate) async fn http_control_systemd(
     State(svc): State<ControlService>,
     Path((unit, action)): Path<(String, String)>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let message = control_systemd_unit(&svc.tasks, &unit, &action)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -96,12 +92,10 @@ pub(crate) async fn http_control_systemd(
 }
 
 pub(crate) async fn http_systemd_logs(
-    State(svc): State<ControlService>,
     Path(unit): Path<String>,
     Query(q): Query<JournalQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let logs = unit_journal_logs(&unit, q.lines)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -109,10 +103,8 @@ pub(crate) async fn http_systemd_logs(
 }
 
 pub(crate) async fn http_list_packages(
-    State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let snap = list_host_packages()
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -121,19 +113,17 @@ pub(crate) async fn http_list_packages(
 
 pub(crate) async fn http_refresh_packages(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let task_id = spawn_apt_refresh(svc.tasks.clone());
     Ok(Json(serde_json::json!({ "task_id": task_id })))
 }
 
 pub(crate) async fn http_upgrade_packages(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     body: Option<Json<AptUpgradeBody>>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let req = body.map(|b| b.0).unwrap_or_default();
     let task_id = spawn_apt_upgrade(svc.tasks.clone(), req.packages, req.full_upgrade)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
@@ -142,20 +132,17 @@ pub(crate) async fn http_upgrade_packages(
 
 pub(crate) async fn http_manage_packages(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<AptManageBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let task_id = spawn_apt_manage(svc.tasks.clone(), &body.action, body.packages)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     Ok(Json(serde_json::json!({ "task_id": task_id })))
 }
 
 pub(crate) async fn http_list_processes(
-    State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let processes = list_host_processes()
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -165,10 +152,9 @@ pub(crate) async fn http_list_processes(
 pub(crate) async fn http_signal_process(
     State(svc): State<ControlService>,
     Path(pid): Path<i32>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<ProcessSignalBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let message = signal_host_process(&svc.tasks, pid, &body.signal)
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
     Ok(Json(serde_json::json!({ "ok": true, "message": message })))
@@ -176,20 +162,17 @@ pub(crate) async fn http_signal_process(
 
 pub(crate) async fn http_host_power(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<HostPowerBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let message = trigger_host_power(&svc.tasks, &body.action)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     Ok(Json(serde_json::json!({ "ok": true, "message": message })))
 }
 
 pub(crate) async fn http_list_disks(
-    State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let snap = list_host_disks()
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -198,10 +181,9 @@ pub(crate) async fn http_list_disks(
 
 pub(crate) async fn http_mount_disk(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<MountDiskBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let message = mount_host_device(&svc.tasks, &body.device, &body.mountpoint)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -210,10 +192,9 @@ pub(crate) async fn http_mount_disk(
 
 pub(crate) async fn http_unmount_disk(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<UnmountDiskBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let message = unmount_host_path(&svc.tasks, &body.mountpoint)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -221,11 +202,9 @@ pub(crate) async fn http_unmount_disk(
 }
 
 pub(crate) async fn http_host_logs(
-    State(svc): State<ControlService>,
     Query(q): Query<HostJournalQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let entries = query_host_journal(&q)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -233,11 +212,9 @@ pub(crate) async fn http_host_logs(
 }
 
 pub(crate) async fn http_host_logs_stream(
-    State(svc): State<ControlService>,
     Query(q): Query<HostJournalQuery>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<impl IntoResponse, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let args = build_journalctl_args(&q, true)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     let search_lc = q

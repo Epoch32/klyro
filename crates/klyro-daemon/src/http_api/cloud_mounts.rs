@@ -5,8 +5,7 @@ use crate::system::cloud_mounts::{
 };
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
-use klyro_auth::Role;
+use axum::http::{StatusCode};
 use klyro_core::manifest::OffloadRoute;
 use serde::Deserialize;
 
@@ -31,9 +30,8 @@ fn default_cache_size() -> String {
 
 pub(crate) async fn http_list_cloud_mounts(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Viewer)?;
     let (rclone_installed, fuse_installed) = detect_mount_tools();
     let mounts = svc.cloud_mounts.list_status();
     Ok(Json(serde_json::json!({
@@ -45,10 +43,9 @@ pub(crate) async fn http_list_cloud_mounts(
 
 pub(crate) async fn http_create_cloud_mount(
     State(svc): State<ControlService>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
     Json(body): Json<CreateCloudMountBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let route_id = body.route_id.trim().to_string();
     let bucket = {
         let st = svc.raft.state();
@@ -118,9 +115,8 @@ pub(crate) async fn http_create_cloud_mount(
 pub(crate) async fn http_mount_cloud_route(
     State(svc): State<ControlService>,
     Path(route_id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let status = mount_cloud_route(&svc, &route_id)
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
@@ -131,9 +127,8 @@ pub(crate) async fn http_mount_cloud_route(
 pub(crate) async fn http_unmount_cloud_route(
     State(svc): State<ControlService>,
     Path(route_id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     unmount_cloud_route(&svc, &route_id)
         .await
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
@@ -144,9 +139,8 @@ pub(crate) async fn http_unmount_cloud_route(
 pub(crate) async fn http_delete_cloud_mount(
     State(svc): State<ControlService>,
     Path(route_id): Path<String>,
-    headers: HeaderMap,
+    _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    svc.auth.authorize(&headers, Role::Admin)?;
     let _ = unmount_cloud_route(&svc, &route_id).await;
     svc.cloud_mounts.remove(&route_id);
     svc.tasks.notify_state_changed("offloads");

@@ -86,6 +86,43 @@ pub(crate) fn api_err(status: StatusCode, msg: impl Into<String>) -> ApiErr {
     (status, Json(AuthErrorBody { error: msg.into() }))
 }
 
+macro_rules! role_extractor {
+    ($name:ident, $role:expr) => {
+        pub(crate) struct $name;
+
+        impl axum::extract::FromRequestParts<ControlService> for $name {
+            type Rejection = ApiErr;
+
+            async fn from_request_parts(
+                parts: &mut axum::http::request::Parts,
+                state: &ControlService,
+            ) -> Result<Self, Self::Rejection> {
+                state.auth.authorize(&parts.headers, $role).map(|_| Self)
+            }
+        }
+    };
+}
+
+role_extractor!(RequireViewer, klyro_auth::Role::Viewer);
+role_extractor!(RequireOperator, klyro_auth::Role::Operator);
+role_extractor!(RequireAdmin, klyro_auth::Role::Admin);
+
+pub(crate) struct AuthUser(pub klyro_auth::AuthenticatedUser);
+
+impl axum::extract::FromRequestParts<ControlService> for AuthUser {
+    type Rejection = ApiErr;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &ControlService,
+    ) -> Result<Self, Self::Rejection> {
+        state
+            .auth
+            .authorize(&parts.headers, klyro_auth::Role::Viewer)
+            .map(Self)
+    }
+}
+
 async fn http_health() -> &'static str {
     "ok\n"
 }
