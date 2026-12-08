@@ -83,7 +83,7 @@ export function QosDiagnosticsTab() {
   }
 
   const poll = setInterval(() => {
-    if (autoRefresh()) void refreshConntrack();
+    if (autoRefresh() && !document.hidden) void refreshConntrack();
   }, 3000);
   onCleanup(() => clearInterval(poll));
 

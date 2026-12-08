@@ -41,7 +41,9 @@ export function WorkloadMetricsStrip(props: {
     }
     if (isRunning) {
       void poll();
-      timer = window.setInterval(() => void poll(), 2500);
+      timer = window.setInterval(() => {
+        if (!document.hidden) void poll();
+      }, 2500);
     }
   });
   onCleanup(() => {

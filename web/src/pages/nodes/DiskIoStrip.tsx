@@ -73,7 +73,9 @@ export function DiskIoStrip(props: { onChanged?: () => void }) {
 
   void pollIo();
   void refreshLuks();
-  const timer = window.setInterval(() => void pollIo(), 2000);
+  const timer = window.setInterval(() => {
+    if (!document.hidden) void pollIo();
+  }, 2000);
   onCleanup(() => clearInterval(timer));
 
   return (

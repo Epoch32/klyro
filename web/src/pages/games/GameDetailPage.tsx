@@ -131,7 +131,10 @@ export function GameDetailPage() {
   });
 
   const poll = setInterval(() => {
-    if (activeTab() === "logs" || steamProgress() !== null || server()?.state === "running") {
+    if (
+      !document.hidden &&
+      (activeTab() === "logs" || steamProgress() !== null || server()?.state === "running")
+    ) {
       void refreshLogs();
     }
   }, 3000);

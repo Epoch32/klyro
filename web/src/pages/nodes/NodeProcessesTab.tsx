@@ -58,7 +58,7 @@ export function NodeProcessesTab() {
 
   void refresh();
   const timer = setInterval(() => {
-    if (autoRefresh()) void refresh();
+    if (autoRefresh() && !document.hidden) void refresh();
   }, 5000);
   onCleanup(() => clearInterval(timer));
 

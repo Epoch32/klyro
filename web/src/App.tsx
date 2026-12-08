@@ -489,12 +489,16 @@ export function App() {
   void bootstrapApp();
 
   const pollTimer = setInterval(() => {
-    if (auth()?.authenticated) {
+    if (
+      auth()?.authenticated &&
+      !document.hidden &&
+      (window.location.pathname === "/" || window.location.pathname === "/overview")
+    ) {
       void sampleTelemetry();
     }
   }, 2500);
   const hostTimer = setInterval(() => {
-    if (auth()?.authenticated) {
+    if (auth()?.authenticated && !document.hidden) {
       void refreshHost();
     }
   }, 15000);

@@ -85,7 +85,7 @@ export function GamesPage() {
   });
 
   const poll = setInterval(() => {
-    if (servers().some((s) => s.steam_progress !== null)) {
+    if (!document.hidden && servers().some((s) => s.steam_progress !== null)) {
       void gamesApi
         .list()
         .then((list) => servers.set(list.servers))
