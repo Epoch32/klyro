@@ -318,7 +318,8 @@ pub async fn list_host_disks() -> Result<HostDisksSnapshot, String> {
         .and_then(Value::as_array)
         .unwrap_or(&empty);
 
-    let mut disks = Vec::new();
+    let mut join_set = tokio::task::JoinSet::new();
+    let mut disk_idx = 0usize;
     for dev in devs {
         let dtype = dev.get("type").and_then(Value::as_str).unwrap_or("");
         if dtype != "disk" {
@@ -347,88 +348,103 @@ pub async fn list_host_disks() -> Result<HostDisksSnapshot, String> {
         let mut partitions = Vec::new();
         collect_partitions(dev, &mut partitions);
 
-        let mut nvme_info = if is_nvme {
-            let ctrl = nvme_controller_for(&name).unwrap_or_else(|| name.clone());
-            let ctrl_dev = format!("/dev/{ctrl}");
-            let mut info = probe_nvme_sysfs(&ctrl);
-            if firmware.is_empty() {
-                if let Some(fw) = &info.firmware {
+        let idx = disk_idx;
+        disk_idx += 1;
+        let nvme_bin = nvme_bin.clone();
+        let smartctl_bin = smartctl_bin.clone();
+        join_set.spawn(async move {
+            let mut nvme_info = if is_nvme {
+                let ctrl = nvme_controller_for(&name).unwrap_or_else(|| name.clone());
+                let ctrl_dev = format!("/dev/{ctrl}");
+                let mut info = probe_nvme_sysfs(&ctrl);
+                if firmware.is_empty()
+                    && let Some(fw) = &info.firmware
+                {
                     firmware = fw.clone();
                 }
-            }
-            // 1. Direct Linux kernel NVMe Admin Get Log Page (0x02) ioctl — works with zero external tools!
-            let got_ioctl = probe_nvme_smart_ioctl(&ctrl_dev, &mut info)
-                || probe_nvme_smart_ioctl(&path, &mut info);
-            // 2. Fallback to `nvme-cli` if ioctl failed (e.g. non-root / container namespace)
-            if !got_ioctl {
-                if let Some(ref bin) = nvme_bin {
+                // 1. Direct Linux kernel NVMe Admin Get Log Page (0x02) ioctl — works with zero external tools!
+                let got_ioctl = probe_nvme_smart_ioctl(&ctrl_dev, &mut info)
+                    || probe_nvme_smart_ioctl(&path, &mut info);
+                // 2. Fallback to `nvme-cli` if ioctl failed (e.g. non-root / container namespace)
+                if !got_ioctl
+                    && let Some(ref bin) = nvme_bin
+                {
                     for dev_arg in [&ctrl_dev, &path] {
                         if let Ok(nout) = Command::new(bin)
                             .args(["smart-log", dev_arg, "-o", "json"])
                             .output()
                             .await
+                            && nout.status.success()
                         {
-                            if nout.status.success() {
-                                merge_nvme_cli_json(&mut info, &String::from_utf8_lossy(&nout.stdout));
-                                if info.smart_healthy.is_some() {
-                                    break;
-                                }
+                            merge_nvme_cli_json(&mut info, &String::from_utf8_lossy(&nout.stdout));
+                            if info.smart_healthy.is_some() {
+                                break;
                             }
                         }
                     }
                 }
-            }
-            Some(info)
-        } else {
-            None
-        };
+                Some(info)
+            } else {
+                None
+            };
 
-        let mut smart_healthy = nvme_info.as_ref().and_then(|n| n.smart_healthy);
-        let mut temperature_c = nvme_info.as_ref().and_then(|n| n.temperature_c);
-        let mut wear_pct = nvme_info.as_ref().and_then(|n| n.percentage_used);
-        let mut power_on_hours = nvme_info.as_ref().and_then(|n| n.power_on_hours);
+            let mut smart_healthy = nvme_info.as_ref().and_then(|n| n.smart_healthy);
+            let mut temperature_c = nvme_info.as_ref().and_then(|n| n.temperature_c);
+            let mut wear_pct = nvme_info.as_ref().and_then(|n| n.percentage_used);
+            let mut power_on_hours = nvme_info.as_ref().and_then(|n| n.power_on_hours);
 
-        if let Some(ref bin) = smartctl_bin {
-            if !is_nvme || smart_healthy.is_none() || wear_pct.is_none() {
-                if let Ok(sout) = Command::new(bin)
+            if let Some(ref bin) = smartctl_bin
+                && (!is_nvme || smart_healthy.is_none() || wear_pct.is_none())
+                && let Ok(sout) = Command::new(bin)
                     .args(["-j", "-H", "-A", &path])
                     .output()
                     .await
-                {
-                    let (h, t, w, p) = parse_smartctl_json(
-                        &String::from_utf8_lossy(&sout.stdout),
-                        nvme_info.as_mut(),
-                    );
-                    smart_healthy = smart_healthy.or(h);
-                    temperature_c = temperature_c.or(t);
-                    wear_pct = wear_pct.or(w);
-                    power_on_hours = power_on_hours.or(p);
-                }
+            {
+                let (h, t, w, p) = parse_smartctl_json(
+                    &String::from_utf8_lossy(&sout.stdout),
+                    nvme_info.as_mut(),
+                );
+                smart_healthy = smart_healthy.or(h);
+                temperature_c = temperature_c.or(t);
+                wear_pct = wear_pct.or(w);
+                power_on_hours = power_on_hours.or(p);
             }
-        }
 
-        disks.push(HostDiskInfo {
-            name,
-            path,
-            model,
-            serial,
-            firmware,
-            transport: if transport.is_empty() && is_nvme {
-                "nvme".into()
-            } else {
-                transport
-            },
-            rotational,
-            is_nvme,
-            size_bytes,
-            smart_healthy,
-            temperature_c,
-            wear_pct,
-            power_on_hours,
-            nvme: nvme_info,
-            partitions,
+            (
+                idx,
+                HostDiskInfo {
+                    name,
+                    path,
+                    model,
+                    serial,
+                    firmware,
+                    transport: if transport.is_empty() && is_nvme {
+                        "nvme".into()
+                    } else {
+                        transport
+                    },
+                    rotational,
+                    is_nvme,
+                    size_bytes,
+                    smart_healthy,
+                    temperature_c,
+                    wear_pct,
+                    power_on_hours,
+                    nvme: nvme_info,
+                    partitions,
+                },
+            )
         });
     }
+
+    let mut ordered = Vec::with_capacity(disk_idx);
+    while let Some(res) = join_set.join_next().await {
+        if let Ok(item) = res {
+            ordered.push(item);
+        }
+    }
+    ordered.sort_by_key(|(idx, _)| *idx);
+    let disks: Vec<HostDiskInfo> = ordered.into_iter().map(|(_, d)| d).collect();
 
     Ok(HostDisksSnapshot {
         disks,
