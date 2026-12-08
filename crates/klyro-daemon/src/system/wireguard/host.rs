@@ -238,43 +238,23 @@ pub(super) async fn read_wg_dump(interface: &str) -> BTreeMap<String, LivePeerSt
 }
 
 pub(super) async fn apply_wg_nft_tables(cfg: &WireGuardConfig) -> Result<(), String> {
-    let Some(nft) = resolve_binary("nft") else {
+    if resolve_binary("nft").is_none() {
         return Ok(());
-    };
+    }
     let script = format!(
         "add table inet klyro_wg\nflush table inet klyro_wg\ntable inet klyro_wg {{\n  chain input {{\n    type filter hook input priority -5; policy accept;\n    udp dport {} accept\n    iifname \"{}\" accept\n  }}\n  chain forward {{\n    type filter hook forward priority -5; policy accept;\n    iifname \"{}\" accept\n    oifname \"{}\" accept\n  }}\n}}\nadd table ip klyro_wg_nat\nflush table ip klyro_wg_nat\ntable ip klyro_wg_nat {{\n  chain postrouting {{\n    type nat hook postrouting priority srcnat; policy accept;\n    ip saddr {} oifname != \"{}\" masquerade\n  }}\n}}\n",
         cfg.listen_port, cfg.interface, cfg.interface, cfg.interface, cfg.subnet_cidr, cfg.interface
     );
-    let mut child = Command::new(nft)
-        .args(["-f", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(script.as_bytes()).await;
-    }
-    let _ = child.wait().await;
+    let _ = crate::system::firewall::apply_nft_script(&script).await;
     Ok(())
 }
 
 pub(super) async fn remove_wg_nft_tables() -> Result<(), String> {
-    let Some(nft) = resolve_binary("nft") else {
+    if resolve_binary("nft").is_none() {
         return Ok(());
-    };
-    let script = "add table inet klyro_wg\ndelete table inet klyro_wg\nadd table ip klyro_wg_nat\ndelete table ip klyro_wg_nat\n";
-    let mut child = Command::new(nft)
-        .args(["-f", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(script.as_bytes()).await;
     }
-    let _ = child.wait().await;
+    let script = "add table inet klyro_wg\ndelete table inet klyro_wg\nadd table ip klyro_wg_nat\ndelete table ip klyro_wg_nat\n";
+    let _ = crate::system::firewall::apply_nft_script(script).await;
     Ok(())
 }
 

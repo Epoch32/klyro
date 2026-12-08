@@ -4,8 +4,6 @@ use crate::system::host::{binary_exists, resolve_binary};
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;
-use std::process::Stdio;
-use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 const WG_DIR: &str = "/etc/wireguard";
@@ -302,33 +300,9 @@ async fn reconcile_policy_routes(cfg: &RouterConfig) -> Result<(), String> {
 }
 
 async fn apply_nft_script(script: &str) -> Result<(), String> {
-    let nft_bin = resolve_binary("nft").ok_or_else(|| "nft binary not found".to_string())?;
-    let mut child = Command::new(nft_bin)
-        .args(["-f", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("failed to spawn nft: {e}"))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(script.as_bytes())
-            .await
-            .map_err(|e| format!("failed writing router nft ruleset: {e}"))?;
-    }
-    let out = child
-        .wait_with_output()
+    crate::system::firewall::apply_nft_script(script)
         .await
-        .map_err(|e| format!("nft wait failed: {e}"))?;
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(if err.is_empty() {
-            "nft exited with non-zero status".into()
-        } else {
-            format!("nft apply failed: {err}")
-        });
-    }
-    Ok(())
+        .map_err(|e| format!("nft apply failed: {e}"))
 }
 
 async fn run_cmd(bin: &Path, args: &[&str]) -> Result<(), String> {

@@ -505,7 +505,7 @@ fn render_rule_lines(r: &FirewallRule) -> Vec<String> {
     lines
 }
 
-async fn apply_nft_script(script: &str) -> Result<(), String> {
+pub(crate) async fn apply_nft_script(script: &str) -> Result<(), String> {
     let nft_bin = resolve_binary("nft").ok_or_else(|| "nft binary not found".to_string())?;
     let mut child = Command::new(nft_bin)
         .args(["-f", "-"])
