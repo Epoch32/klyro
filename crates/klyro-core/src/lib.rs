@@ -84,7 +84,7 @@ mod tests {
         );
         assert_eq!(report.providers_count, 4);
         assert_eq!(report.offloads_count, 5);
-        assert_eq!(report.workloads_count, 4);
+        assert_eq!(report.workloads_count, 3);
     }
 
     #[test]

@@ -48,15 +48,6 @@ pub enum RestartPolicy {
     No,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
-pub enum K8sStorageCsi {
-    #[default]
-    #[serde(rename = "klyro-csi")]
-    KlyroCsi,
-    #[serde(rename = "none")]
-    None,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Resources {
@@ -112,20 +103,11 @@ pub struct VmDisk {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct K8sNodeSpec {
-    pub vcpus: u32,
-    pub memory: ByteSize,
-    pub disk: ByteSize,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Workload {
     Vm(VmWorkload),
     Lxc(LxcWorkload),
     Oci(OciWorkload),
-    Kubernetes(KubernetesWorkload),
 }
 
 impl Workload {
@@ -134,7 +116,6 @@ impl Workload {
             Self::Vm(v) => v.dns_name.as_ref(),
             Self::Lxc(v) => v.dns_name.as_ref(),
             Self::Oci(v) => v.dns_name.as_ref(),
-            Self::Kubernetes(_) => None,
         }
     }
 
@@ -143,7 +124,6 @@ impl Workload {
             Self::Vm(v) => &v.network,
             Self::Lxc(v) => &v.network,
             Self::Oci(v) => &v.network,
-            Self::Kubernetes(v) => &v.network,
         }
     }
 
@@ -152,7 +132,6 @@ impl Workload {
             Self::Vm(v) => v.start_on_boot,
             Self::Lxc(v) => v.start_on_boot,
             Self::Oci(v) => v.start_on_boot,
-            Self::Kubernetes(_) => false,
         }
     }
 
@@ -160,7 +139,7 @@ impl Workload {
         match self {
             Self::Vm(v) => &v.extra_networks,
             Self::Lxc(v) => &v.extra_networks,
-            Self::Oci(_) | Self::Kubernetes(_) => &[],
+            Self::Oci(_) => &[],
         }
     }
 
@@ -169,7 +148,6 @@ impl Workload {
             Self::Vm(v) => v.target_node,
             Self::Lxc(v) => v.target_node,
             Self::Oci(v) => v.target_node,
-            Self::Kubernetes(_) => None,
         }
     }
 
@@ -178,7 +156,6 @@ impl Workload {
             Self::Vm(v) => v.target_node = node,
             Self::Lxc(v) => v.target_node = node,
             Self::Oci(v) => v.target_node = node,
-            Self::Kubernetes(_) => {}
         }
     }
 
@@ -187,14 +164,8 @@ impl Workload {
             Self::Vm(v) => &v.resources.pci_passthrough,
             Self::Lxc(v) => &v.resources.pci_passthrough,
             Self::Oci(v) => &v.resources.pci_passthrough,
-            Self::Kubernetes(_) => &[],
         }
     }
-}
-
-
-fn default_one() -> u32 {
-    1
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -269,23 +240,4 @@ pub struct OciWorkload {
     pub start_on_boot: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_node: Option<u64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct KubernetesWorkload {
-    pub k8s_version: String,
-    #[serde(default)]
-    pub vmm: VmmKind,
-    #[serde(default = "default_one")]
-    pub control_plane_nodes: u32,
-    pub worker_nodes: u32,
-    pub node_spec: K8sNodeSpec,
-    pub network: NetworkRef,
-    #[serde(default)]
-    pub storage_csi: K8sStorageCsi,
-    #[serde(default = "crate::default_true")]
-    pub inject_offload_dns: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub edge_offload: Option<OffloadRef>,
 }

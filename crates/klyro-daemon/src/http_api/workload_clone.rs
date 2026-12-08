@@ -158,12 +158,6 @@ pub(crate) async fn http_clone_workload(
             }
             oci.dns_name = parsed_dns;
         }
-        Workload::Kubernetes(_) => {
-            return Err(api_err(
-                StatusCode::BAD_REQUEST,
-                "cloning Kubernetes workloads is not supported",
-            ));
-        }
     }
 
     st.workloads.insert(new_id.clone(), cloned.clone());

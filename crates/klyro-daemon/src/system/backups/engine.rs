@@ -17,7 +17,6 @@ fn workload_kind_label(w: &Workload) -> &'static str {
         Workload::Vm(_) => "vm",
         Workload::Lxc(_) => "lxc",
         Workload::Oci(_) => "oci",
-        Workload::Kubernetes(_) => "k8s",
     }
 }
 
@@ -172,7 +171,7 @@ async fn run_backup_task(
                 ]);
             }
         }
-        Workload::Oci(_) | Workload::Kubernetes(_) => {}
+        Workload::Oci(_) => {}
     }
 
     svc.tasks.append_log(
@@ -538,7 +537,7 @@ async fn run_restore_task(
                 fs::rename(&src_lxc, &dst_lxc).map_err(|e| format!("move restored lxc: {e}"))?;
             }
         }
-        Workload::Oci(_) | Workload::Kubernetes(_) => {}
+        Workload::Oci(_) => {}
     }
 
     // 5. Commit restored manifest into Raft

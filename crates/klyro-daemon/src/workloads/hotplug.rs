@@ -89,7 +89,7 @@ impl WorkloadSupervisor {
                 let cfg_path = self.lxc_paths.lxc_root.join(id).join("config");
                 let _ = fs::write(cfg_path, &new_plan.config_preview);
             }
-            Workload::Oci(_) | Workload::Kubernetes(_) => return Ok(None),
+            Workload::Oci(_) => return Ok(None),
         }
 
         info!(workload = id, added, removed, "live-reconciled workload extra NICs");

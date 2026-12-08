@@ -321,7 +321,6 @@ impl WorkloadSupervisor {
                 );
                 info!(workload = id, binary = %plan.binary, "started container workload");
             }
-            Workload::Kubernetes(_) => unreachable!(),
         }
 
         let mut summary = self.summary(id, workload)?;
@@ -414,9 +413,6 @@ impl WorkloadSupervisor {
                     ])
                     .status()
                     .await;
-            }
-            Workload::Kubernetes(_) => {
-                return Err("kubernetes workload runtime is currently deferred".into());
             }
         }
 

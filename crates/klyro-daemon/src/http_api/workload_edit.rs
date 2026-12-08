@@ -298,29 +298,20 @@ pub(crate) async fn http_update_workload(
                 oci.target_node = tn;
             }
         }
-        Workload::Kubernetes(_) => {
-            return Err(api_err(
-                StatusCode::BAD_REQUEST,
-                "editing Kubernetes workloads in-place is not supported",
-            ));
-        }
     }
 
     let updated = wk.clone();
     // Auto-create any host:// mount directories immediately so the Files tab can browse them right away.
     let active_mounts = match &updated {
-        Workload::Vm(vm) => Some(&vm.mounts),
-        Workload::Lxc(lxc) => Some(&lxc.mounts),
-        Workload::Oci(oci) => Some(&oci.mounts),
-        Workload::Kubernetes(_) => None,
+        Workload::Vm(vm) => &vm.mounts,
+        Workload::Lxc(lxc) => &lxc.mounts,
+        Workload::Oci(oci) => &oci.mounts,
     };
-    if let Some(mounts) = active_mounts {
-        for spec in mounts.values() {
-            if !spec.source.starts_with("offload.") {
-                let hp = klyro_vmm::resolve_host_mount_path(&spec.source);
-                if hp.starts_with('/') {
-                    let _ = std::fs::create_dir_all(&hp);
-                }
+    for spec in active_mounts.values() {
+        if !spec.source.starts_with("offload.") {
+            let hp = klyro_vmm::resolve_host_mount_path(&spec.source);
+            if hp.starts_with('/') {
+                let _ = std::fs::create_dir_all(&hp);
             }
         }
     }
@@ -422,12 +413,6 @@ pub(crate) async fn http_quick_share_mount(
         Workload::Vm(vm) => &mut vm.mounts,
         Workload::Lxc(lxc) => &mut lxc.mounts,
         Workload::Oci(oci) => &mut oci.mounts,
-        Workload::Kubernetes(_) => {
-            return Err(api_err(
-                StatusCode::BAD_REQUEST,
-                "shared folders are not supported on Kubernetes workloads",
-            ));
-        }
     };
 
     let guest_path_str = if !req.guest_path.trim().is_empty() {

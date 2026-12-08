@@ -75,7 +75,6 @@ async fn resolve_display_target(
         },
         Workload::Lxc(_) => "lxc",
         Workload::Oci(_) => "oci",
-        Workload::Kubernetes(_) => "kubernetes",
     };
 
     let vnc_sock = svc.data_dir.join("run").join("vmm").join(format!("{id}.vnc.sock"));

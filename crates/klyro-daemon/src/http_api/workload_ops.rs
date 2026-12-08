@@ -173,12 +173,6 @@ pub(crate) async fn http_migrate_workload(
             format!("workload '{id}' not found"),
         ));
     };
-    if matches!(wk, Workload::Kubernetes(_)) {
-        return Err(api_err(
-            StatusCode::BAD_REQUEST,
-            "migrating Kubernetes cluster workloads is not supported",
-        ));
-    }
 
     let local_node = svc.raft.status().node_id;
     let from_node = wk.target_node().unwrap_or(local_node);

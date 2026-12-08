@@ -77,7 +77,6 @@ fn collect_workload_roots(svc: &ControlService, id: &str, wk: &Workload) -> Vec<
         Workload::Oci(oci) => {
             append_mount_roots(&mut roots, &oci.mounts);
         }
-        Workload::Kubernetes(_) => {}
     }
 
     let logs_dir = svc.data_dir.join("logs");

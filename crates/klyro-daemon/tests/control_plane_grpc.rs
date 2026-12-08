@@ -118,7 +118,7 @@ async fn mtls_grpc_end_to_end_apply_and_vault() {
         .unwrap()
         .into_inner();
     assert!(listed.providers.contains(&"cloudflare_r2".to_string()));
-    assert!(listed.workloads.contains(&"prod_k8s".to_string()));
+    assert!(listed.workloads.contains(&"jellyfin".to_string()));
 
     let del = client
         .delete_secret(DeleteSecretRequest {

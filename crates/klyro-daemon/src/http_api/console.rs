@@ -56,7 +56,6 @@ pub(crate) async fn http_create_console_session(
             Workload::Vm(_) => "vm",
             Workload::Lxc(_) => "lxc",
             Workload::Oci(_) => "oci",
-            Workload::Kubernetes(_) => "k8s",
         })
     } else {
         svc.auth.authorize(&headers, Role::Admin)?;

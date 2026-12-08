@@ -391,7 +391,6 @@ pub(crate) async fn http_detect_workload_ports(
         }
         Workload::Vm(vm) => detect_ports_from_metadata(&vm.image, &BTreeMap::new(), None),
         Workload::Lxc(lxc) => detect_ports_from_metadata(&lxc.template, &BTreeMap::new(), None),
-        Workload::Kubernetes(_) => Vec::new(),
     };
     let suggested_port = ports.first().map(|p| p.port);
     let suggested_scheme = ports

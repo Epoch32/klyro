@@ -439,14 +439,6 @@ impl ConfigBundle {
                 Workload::Oci(oci) => {
                     self.validate_mounts_and_hooks(file, &subject, oci.resources.vcpus, &oci.mounts, &oci.offload_hooks, report);
                 }
-                Workload::Kubernetes(k8s) => {
-                    if !matches!(k8s.control_plane_nodes, 1 | 3 | 5) {
-                        report.error(file, &subject, format!("control_plane_nodes must be 1, 3, or 5 (got {})", k8s.control_plane_nodes));
-                    }
-                    if let Some(edge) = &k8s.edge_offload {
-                        self.lookup_offload(file, &subject, "edge_offload", edge.as_str(), "http_edge", report);
-                    }
-                }
             }
         }
     }

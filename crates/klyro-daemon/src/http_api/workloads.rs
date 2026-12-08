@@ -420,25 +420,21 @@ pub(crate) async fn http_inspect_workload(
     };
     let start_on_boot = wk.start_on_boot();
     let raw_mounts = match &wk {
-        Workload::Vm(v) => Some(&v.mounts),
-        Workload::Lxc(v) => Some(&v.mounts),
-        Workload::Oci(v) => Some(&v.mounts),
-        Workload::Kubernetes(_) => None,
+        Workload::Vm(v) => &v.mounts,
+        Workload::Lxc(v) => &v.mounts,
+        Workload::Oci(v) => &v.mounts,
     };
     let mounts: Vec<HttpWorkloadMount> = raw_mounts
-        .map(|m| {
-            m.iter()
-                .map(|(p, spec)| HttpWorkloadMount {
-                    guest_path: p.as_str().to_string(),
-                    source: spec.source.clone(),
-                    mode: match spec.mode {
-                        klyro_core::manifest::MountMode::Ro => "ro".into(),
-                        klyro_core::manifest::MountMode::Rw => "rw".into(),
-                    },
-                })
-                .collect()
+        .iter()
+        .map(|(p, spec)| HttpWorkloadMount {
+            guest_path: p.as_str().to_string(),
+            source: spec.source.clone(),
+            mode: match spec.mode {
+                klyro_core::manifest::MountMode::Ro => "ro".into(),
+                klyro_core::manifest::MountMode::Rw => "rw".into(),
+            },
         })
-        .unwrap_or_default();
+        .collect();
     let (env, restart) = match &wk {
         Workload::Oci(o) => (
             o.env.clone(),
@@ -461,7 +457,6 @@ pub(crate) async fn http_inspect_workload(
         Workload::Vm(v) => (Some(v.image.clone()), Some(v.network.as_str().to_string())),
         Workload::Lxc(v) => (Some(v.template.clone()), Some(v.network.as_str().to_string())),
         Workload::Oci(v) => (Some(v.image.clone()), Some(v.network.as_str().to_string())),
-        Workload::Kubernetes(v) => (None, Some(v.network.as_str().to_string())),
     };
     let extra_networks: Vec<String> = wk
         .extra_networks()

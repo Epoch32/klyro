@@ -102,7 +102,6 @@ fn kind_label(w: &Workload) -> &'static str {
         Workload::Vm(_) => "vm",
         Workload::Lxc(_) => "lxc",
         Workload::Oci(_) => "oci",
-        Workload::Kubernetes(_) => "kubernetes",
     }
 }
 
@@ -186,7 +185,7 @@ pub async fn create_local_snapshot(
                 has_disk = true;
             }
         }
-        Workload::Oci(_) | Workload::Kubernetes(_) => {}
+        Workload::Oci(_) => {}
     }
 
     let size_bytes = dir_size(&snap_dir);
@@ -257,7 +256,7 @@ pub async fn rollback_local_snapshot(
                 reflink_copy(&snap_lxc, &dst).await?;
             }
         }
-        Workload::Oci(_) | Workload::Kubernetes(_) => {}
+        Workload::Oci(_) => {}
     }
 
     let mut st = (*svc.raft.state()).clone();

@@ -49,16 +49,3 @@ dns_name = "build.lxc.klyro"
 [workload.build_box.resources]
 vcpus = 4
 memory = "4GiB"
-
-# 4. One-click isolated Kubernetes cluster inside Cloud Hypervisor VMs
-[workload.prod_k8s]
-kind = "kubernetes"
-k8s_version = "1.32"
-vmm = "cloud_hypervisor"
-control_plane_nodes = 1
-worker_nodes = 2
-node_spec = { vcpus = 4, memory = "8GiB", disk = "60GiB" }
-network = "sdn.k8s_prod"
-storage_csi = "klyro-csi"
-inject_offload_dns = true
-edge_offload = "offload.public_web"

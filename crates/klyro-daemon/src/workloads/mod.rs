@@ -403,9 +403,6 @@ impl WorkloadSupervisor {
                     log_path,
                 })
             }
-            Workload::Kubernetes(_) => {
-                Err("kubernetes workload runtime is currently deferred".into())
-            }
         }
     }
 
