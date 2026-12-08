@@ -327,7 +327,7 @@ async fn install_authelia(
         resolved
     } else {
         format!(
-            "https://github.com/authelia/authelia/releases/download/v4.38.18/authelia-v4.38.18-linux-{deb_arch}.tar.gz"
+            "https://github.com/authelia/authelia/releases/download/v4.39.15/authelia-v4.39.15-linux-{deb_arch}.tar.gz"
         )
     };
     tasks.append_log(task_id, format!("Downloading {url}"), None);

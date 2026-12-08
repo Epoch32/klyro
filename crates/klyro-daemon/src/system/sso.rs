@@ -393,11 +393,7 @@ pub async fn control_host_service(
                 .map(|o| !o.status.success())
                 .unwrap_or(true)
         };
-        let unit_has_legacy_flag = fs::read_to_string("/etc/systemd/system/authelia.service")
-            .map(|u| u.contains("--config.experimental.filters"))
-            .unwrap_or(false);
-
-        if cfg_missing || cfg_invalid || unit_has_legacy_flag {
+        if cfg_missing || cfg_invalid {
             let host_name = read_hostname();
             let initial_pw = format!("Klyro-{}!", now_unix_ms() % 1_000_000);
             let url = configure_sso_files_and_start(&host_name, "admin", "", &initial_pw).await?;
