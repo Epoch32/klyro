@@ -178,60 +178,73 @@ pub(crate) async fn http_list_workload_files(
     let root = find_root(&svc, &id, &q.root, false)?;
     let (target, norm_rel) = resolve_safe_path(StdPath::new(&root.host_path), &q.path, false)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
-    if !target.is_dir() {
-        return Err(api_err(StatusCode::BAD_REQUEST, "path is not a directory"));
-    }
+    let target_bg = target.clone();
+    let norm_rel_bg = norm_rel.clone();
+    let entries = tokio::task::spawn_blocking(move || -> Result<Vec<FileEntryInfo>, String> {
+        if !target_bg.is_dir() {
+            return Err("path is not a directory".into());
+        }
+        let mut entries = Vec::new();
+        let rd = fs::read_dir(&target_bg).map_err(|e| format!("read dir: {e}"))?;
+        for item in rd.flatten() {
+            let name = item.file_name().to_string_lossy().to_string();
+            let sym_meta = item.metadata();
+            let lmeta = fs::symlink_metadata(item.path()).ok();
+            let is_symlink = lmeta
+                .as_ref()
+                .map(|m| m.file_type().is_symlink())
+                .unwrap_or(false);
+            let meta = sym_meta.ok().or(lmeta);
+            let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
+            let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+            let modified_epoch = meta
+                .as_ref()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            #[cfg(unix)]
+            let mode = {
+                use std::os::unix::fs::PermissionsExt;
+                meta.as_ref()
+                    .map(|m| format!("{:04o}", m.permissions().mode() & 0o7777))
+                    .unwrap_or_else(|| "----".into())
+            };
+            #[cfg(not(unix))]
+            let mode = "----".to_string();
 
-    let mut entries = Vec::new();
-    let rd = fs::read_dir(&target)
-        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, format!("read dir: {e}")))?;
-    for item in rd.flatten() {
-        let name = item.file_name().to_string_lossy().to_string();
-        let sym_meta = item.metadata();
-        let lmeta = fs::symlink_metadata(item.path()).ok();
-        let is_symlink = lmeta
-            .as_ref()
-            .map(|m| m.file_type().is_symlink())
-            .unwrap_or(false);
-        let meta = sym_meta.ok().or(lmeta);
-        let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
-        let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
-        let modified_epoch = meta
-            .as_ref()
-            .and_then(|m| m.modified().ok())
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        #[cfg(unix)]
-        let mode = {
-            use std::os::unix::fs::PermissionsExt;
-            meta.as_ref()
-                .map(|m| format!("{:04o}", m.permissions().mode() & 0o7777))
-                .unwrap_or_else(|| "----".into())
-        };
-        #[cfg(not(unix))]
-        let mode = "----".to_string();
-
-        let entry_path = if norm_rel.is_empty() {
-            name.clone()
-        } else {
-            format!("{norm_rel}/{name}")
-        };
-        entries.push(FileEntryInfo {
-            name,
-            path: entry_path,
-            is_dir,
-            is_symlink,
-            size,
-            modified_epoch,
-            mode,
+            let entry_path = if norm_rel_bg.is_empty() {
+                name.clone()
+            } else {
+                format!("{norm_rel_bg}/{name}")
+            };
+            entries.push(FileEntryInfo {
+                name,
+                path: entry_path,
+                is_dir,
+                is_symlink,
+                size,
+                modified_epoch,
+                mode,
+            });
+        }
+        entries.sort_by(|a, b| {
+            b.is_dir
+                .cmp(&a.is_dir)
+                .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
         });
-    }
-    entries.sort_by(|a, b| {
-        b.is_dir
-            .cmp(&a.is_dir)
-            .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
-    });
+        Ok(entries)
+    })
+    .await
+    .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| {
+        let code = if e == "path is not a directory" {
+            StatusCode::BAD_REQUEST
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR
+        };
+        api_err(code, e)
+    })?;
 
     Ok(Json(serde_json::json!({
         "root": root,
@@ -249,18 +262,20 @@ pub(crate) async fn http_read_workload_file(
     let root = find_root(&svc, &id, &q.root, false)?;
     let (target, norm_rel) = resolve_safe_path(StdPath::new(&root.host_path), &q.path, false)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
-    if target.is_dir() {
+    let meta = tokio::fs::metadata(&target)
+        .await
+        .map_err(|e| api_err(StatusCode::NOT_FOUND, format!("stat failed: {e}")))?;
+    if meta.is_dir() {
         return Err(api_err(StatusCode::BAD_REQUEST, "cannot open directory as file"));
     }
-    let meta = fs::metadata(&target)
-        .map_err(|e| api_err(StatusCode::NOT_FOUND, format!("stat failed: {e}")))?;
     if meta.len() > MAX_READ_BYTES {
         return Err(api_err(
             StatusCode::PAYLOAD_TOO_LARGE,
             "file exceeds 1 MiB editor limit — use Download instead",
         ));
     }
-    let bytes = fs::read(&target)
+    let bytes = tokio::fs::read(&target)
+        .await
         .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, format!("read failed: {e}")))?;
     let content = String::from_utf8(bytes).map_err(|_| {
         api_err(
@@ -288,7 +303,8 @@ pub(crate) async fn http_write_workload_file(
     if norm_rel.is_empty() {
         return Err(api_err(StatusCode::BAD_REQUEST, "file path is required"));
     }
-    fs::write(&target, body.content.as_bytes())
+    tokio::fs::write(&target, body.content.as_bytes())
+        .await
         .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, format!("write failed: {e}")))?;
     Ok(Json(serde_json::json!({
         "ok": true,
@@ -309,7 +325,8 @@ pub(crate) async fn http_mkdir_workload_file(
     if norm_rel.is_empty() {
         return Err(api_err(StatusCode::BAD_REQUEST, "folder name is required"));
     }
-    fs::create_dir(&target)
+    tokio::fs::create_dir(&target)
+        .await
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, format!("mkdir failed: {e}")))?;
     Ok(Json(serde_json::json!({ "ok": true, "path": norm_rel })))
 }
@@ -326,11 +343,16 @@ pub(crate) async fn http_delete_workload_file(
     if norm_rel.is_empty() {
         return Err(api_err(StatusCode::FORBIDDEN, "cannot delete root directory"));
     }
-    if target.is_dir() {
-        fs::remove_dir_all(&target)
+    let meta = tokio::fs::symlink_metadata(&target)
+        .await
+        .map_err(|e| api_err(StatusCode::NOT_FOUND, format!("stat failed: {e}")))?;
+    if meta.is_dir() {
+        tokio::fs::remove_dir_all(&target)
+            .await
             .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, format!("delete dir: {e}")))?;
     } else {
-        fs::remove_file(&target)
+        tokio::fs::remove_file(&target)
+            .await
             .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, format!("delete file: {e}")))?;
     }
     Ok(Json(serde_json::json!({ "ok": true, "deleted": norm_rel })))
