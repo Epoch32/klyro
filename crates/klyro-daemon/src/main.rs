@@ -74,6 +74,9 @@ async fn main() -> Result<()> {
     klyro_daemon::system::spawn_replication_scheduler(svc.data_dir.clone(), svc.tasks.clone());
     klyro_daemon::system::spawn_storage_meter(svc.clone());
     klyro_daemon::system::spawn_boot_orchestrator(svc.clone());
+    svc.metrics_history.spawn_sampler();
+    svc.syslog.start_if_enabled();
+    klyro_daemon::system::spawn_ups_guardian(svc.clone());
 
     // 1. REST status/health API
     let http_router = build_http_router(svc.clone());

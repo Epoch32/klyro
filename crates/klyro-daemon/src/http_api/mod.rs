@@ -19,6 +19,7 @@ mod nas_shares;
 mod nas_webdav;
 mod nas_zfs;
 mod networking;
+mod observatory;
 mod offload;
 pub(crate) mod offload_ops;
 mod reincarnate;
@@ -436,6 +437,7 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .merge(nas_files::nas_files_router())
         .merge(nas_replication::replication_router())
         .merge(nas_iscsi::iscsi_router())
+        .merge(observatory::observatory_router())
         .with_state(svc);
 
     api_routes.merge(auth_routes).fallback(serve_web_ui)

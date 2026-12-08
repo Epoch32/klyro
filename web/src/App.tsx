@@ -41,6 +41,9 @@ const NodesPage = lazy(() => import("./pages/Nodes").then((m) => ({ default: m.N
 const NodeDetailPage = lazy(() =>
   import("./pages/nodes/NodeDetailPage").then((m) => ({ default: m.NodeDetailPage }))
 );
+const ObservatoryPage = lazy(() =>
+  import("./pages/Observatory").then((m) => ({ default: m.ObservatoryPage }))
+);
 const OffloadPage = lazy(() =>
   import("./pages/Offload").then((m) => ({ default: m.OffloadPage }))
 );
@@ -262,6 +265,12 @@ function Shell() {
               <span>Edge Functions</span>
             </span>
           </Link>
+          <Link href="/observatory" class="nav-link" onClick={closeNav}>
+            <span class="nav-link-inner">
+              <Activity size={15} strokeWidth={1.85} />
+              <span>Observatory</span>
+            </span>
+          </Link>
           <Link href="/settings" class="nav-link" onClick={closeNav}>
             <span class="nav-link-inner">
               <Settings size={15} strokeWidth={1.85} />
@@ -456,6 +465,7 @@ function Shell() {
                     <Route path="/storage" component={StoragePage} />
                     <Route path="/offload" component={OffloadPage} />
                     <Route path="/functions" component={FunctionsPage} />
+                    <Route path="/observatory" component={ObservatoryPage} />
                     <Route path="/console" component={ConsolePage} />
                     <Route path="/settings" component={SettingsPage} />
                   </>
