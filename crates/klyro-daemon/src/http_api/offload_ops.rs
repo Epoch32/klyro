@@ -67,7 +67,7 @@ pub(crate) async fn ensure_route_s3_credentials(
         .take(10)
         .collect();
     let creds = S3Credentials {
-        access_key_id: format!("nx_{safe_prefix}_{}", random_hex(6)),
+        access_key_id: format!("kl_{safe_prefix}_{}", random_hex(6)),
         secret_access_key: random_hex(24),
     };
     let payload = serde_json::json!({

@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn verifies_valid_and_rejects_tampered_sigv4() {
         let creds = S3Credentials {
-            access_key_id: "nx_media_01234567".into(),
+            access_key_id: "kl_media_01234567".into(),
             secret_access_key: "super-secret-local-route-key-9999".into(),
         };
         let payload = b"hello klyro s3";

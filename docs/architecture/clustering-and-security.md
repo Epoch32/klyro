@@ -74,6 +74,6 @@ For Web UI and REST API authentication, the turnkey appliance ISO bundles **Auth
 
 - **Authorization Code + PKCE (S256):** `GET /auth/login` redirects to Authelia (or any external OIDC IdP configured via `KLYRO_OIDC_ISSUER`), and `GET /auth/callback` verifies CSRF `state`, exchanges the authorization code with the PKCE `code_verifier`, and fetches `/userinfo`.
 - **Cluster-Shared Stateless Sessions:** `klyrod` signs `HttpOnly`, `SameSite=Lax` (`Secure` on HTTPS) `klyro_session` cookies with an HMAC-SHA256 subkey derived from the cluster `MasterKey`—so sessions stay valid seamlessly across Raft leader failovers.
-- **Scoped API Tokens:** Admins can mint `nx_<id>_<secret>` bearer tokens (`POST /v1/tokens`) bound to `viewer`, `operator`, or `admin` roles (only SHA-256 digests are stored and compared in constant time).
+- **Scoped API Tokens:** Admins can mint `kl_<id>_<secret>` bearer tokens (`POST /v1/tokens`) bound to `viewer`, `operator`, or `admin` roles (only SHA-256 digests are stored and compared in constant time).
 - **Group-to-Role RBAC Mapping:** Authelia `groups` claims map to `klyro-admins` → `Admin`, `klyro-operators` → `Operator`, and `klyro-viewers` → `Viewer` across all `/v1/*` endpoints.
 - **Bring-Your-Own-IdP Escape Hatch:** Point `KLYRO_OIDC_ISSUER` at an existing Authentik, Keycloak, Pocket ID, or external Authelia instance and disable local `authelia.service` with zero code changes.

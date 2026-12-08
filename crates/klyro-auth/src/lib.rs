@@ -82,7 +82,7 @@ impl AuthState {
         }
     }
 
-    /// Resolves the caller from `Authorization: Bearer nx_...` or the signed `klyro_session` cookie.
+    /// Resolves the caller from `Authorization: Bearer kl_...` or the signed `klyro_session` cookie.
     pub fn authenticate_headers(&self, headers: &HeaderMap) -> Result<AuthenticatedUser, AuthError> {
         if let Some(auth_hdr) = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok())
             && let Some(bearer) = auth_hdr.strip_prefix("Bearer ")

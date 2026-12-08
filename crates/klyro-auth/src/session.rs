@@ -83,7 +83,7 @@ pub struct ApiTokenRecord {
     pub secret_sha256: [u8; 32],
 }
 
-/// Thread-safe scoped API token store (`nx_<id>_<secret>`), storing only SHA-256 digests.
+/// Thread-safe scoped API token store (`kl_<id>_<secret>`), storing only SHA-256 digests.
 #[derive(Clone, Default)]
 pub struct ApiTokenStore {
     tokens: Arc<RwLock<BTreeMap<String, ApiTokenRecord>>>,
@@ -98,7 +98,7 @@ impl ApiTokenStore {
 
         let id = hex_encode(&id_bytes);
         let secret = hex_encode(&secret_bytes);
-        let plaintext = format!("nx_{id}_{secret}");
+        let plaintext = format!("kl_{id}_{secret}");
         let digest = sha256_bytes(plaintext.as_bytes());
 
         let record = ApiTokenRecord {
@@ -115,7 +115,7 @@ impl ApiTokenStore {
     }
 
     pub fn verify_bearer(&self, raw_token: &str) -> Option<AuthenticatedUser> {
-        let stripped = raw_token.strip_prefix("nx_")?;
+        let stripped = raw_token.strip_prefix("kl_")?;
         let (id, _) = stripped.split_once('_')?;
         let candidate = sha256_bytes(raw_token.as_bytes());
 
