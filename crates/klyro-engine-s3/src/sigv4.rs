@@ -14,7 +14,8 @@ use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, RootCertStore};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::sync::{Arc, OnceLock};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
@@ -149,21 +150,20 @@ fn shared_tls_connector() -> Result<TlsConnector, S3Error> {
         .map_err(S3Error::Upstream)
 }
 
-async fn dispatch_http1<S>(io: S, req: Request<Full<Bytes>>) -> Result<Response<Incoming>, S3Error>
+async fn handshake_http1<S>(io: S) -> Result<http1::SendRequest<Full<Bytes>>, S3Error>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let (mut sender, conn) = http1::handshake(TokioIo::new(io))
+    let (sender, conn) = http1::handshake(TokioIo::new(io))
         .await
         .map_err(|e| S3Error::Upstream(e.to_string()))?;
     tokio::spawn(async move {
         let _ = conn.await;
     });
-    sender
-        .send_request(req)
-        .await
-        .map_err(|e| S3Error::Upstream(e.to_string()))
+    Ok(sender)
 }
+
+const MAX_IDLE_CONNS_PER_HOST: usize = 8;
 
 #[derive(Clone)]
 struct ParsedEndpoint {
@@ -181,6 +181,7 @@ pub struct HttpS3Backend {
     creds: S3Credentials,
     force_path_style: bool,
     tls_connector: TlsConnector,
+    pool: Arc<Mutex<HashMap<String, Vec<http1::SendRequest<Full<Bytes>>>>>>,
 }
 
 impl HttpS3Backend {
@@ -214,23 +215,73 @@ impl HttpS3Backend {
             creds,
             force_path_style,
             tls_connector: shared_tls_connector()?,
+            pool: Arc::new(Mutex::new(HashMap::new())),
         })
     }
 
-    async fn execute_http(
+    fn take_pooled(&self, host: &str) -> Option<http1::SendRequest<Full<Bytes>>> {
+        let mut guard = self.pool.lock().ok()?;
+        let list = guard.get_mut(host)?;
+        while let Some(sender) = list.pop() {
+            if !sender.is_closed() {
+                return Some(sender);
+            }
+        }
+        None
+    }
+
+    fn return_pooled(&self, host: &str, sender: http1::SendRequest<Full<Bytes>>) {
+        if sender.is_closed() {
+            return;
+        }
+        if let Ok(mut guard) = self.pool.lock() {
+            let list = guard.entry(host.to_string()).or_default();
+            if list.len() < MAX_IDLE_CONNS_PER_HOST {
+                list.push(sender);
+            }
+        }
+    }
+
+    async fn dial_http1(
         &self,
         connect_host: &str,
-        req: Request<Full<Bytes>>,
-    ) -> Result<Response<Incoming>, S3Error> {
+    ) -> Result<http1::SendRequest<Full<Bytes>>, S3Error> {
         let tcp = TcpStream::connect((connect_host, self.endpoint.port)).await?;
         if self.endpoint.is_https {
             let server_name = ServerName::try_from(connect_host.to_string())
                 .map_err(|e| S3Error::Upstream(format!("invalid TLS SNI: {e}")))?;
             let tls_stream = self.tls_connector.connect(server_name, tcp).await?;
-            dispatch_http1(tls_stream, req).await
+            handshake_http1(tls_stream).await
         } else {
-            dispatch_http1(tcp, req).await
+            handshake_http1(tcp).await
         }
+    }
+
+    async fn execute_http<F>(
+        &self,
+        connect_host: &str,
+        build_req: F,
+    ) -> Result<(Response<Incoming>, http1::SendRequest<Full<Bytes>>), S3Error>
+    where
+        F: Fn() -> Result<Request<Full<Bytes>>, S3Error>,
+    {
+        if let Some(mut sender) = self.take_pooled(connect_host)
+            && sender.ready().await.is_ok()
+            && let Ok(resp) = sender.send_request(build_req()?).await
+        {
+            return Ok((resp, sender));
+        }
+
+        let mut sender = self.dial_http1(connect_host).await?;
+        sender
+            .ready()
+            .await
+            .map_err(|e| S3Error::Upstream(e.to_string()))?;
+        let resp = sender
+            .send_request(build_req()?)
+            .await
+            .map_err(|e| S3Error::Upstream(e.to_string()))?;
+        Ok((resp, sender))
     }
 
     async fn send(
@@ -290,21 +341,24 @@ impl HttpS3Backend {
             format!("{canonical_uri}?{query}")
         };
 
-        let mut builder = Request::builder()
-            .method(method)
-            .uri(&req_uri)
-            .header(HOST, &host_hdr)
-            .header("x-amz-date", &sig.amz_date)
-            .header("x-amz-content-sha256", &sig.content_sha256)
-            .header("authorization", &sig.authorization);
-        if let Some(ct) = content_type {
-            builder = builder.header(CONTENT_TYPE, ct);
-        }
-        let req = builder
-            .body(Full::new(Bytes::from(body)))
-            .map_err(|e| S3Error::Upstream(e.to_string()))?;
-
-        let resp = self.execute_http(&connect_host, req).await?;
+        let body_bytes = Bytes::from(body);
+        let (resp, sender) = self
+            .execute_http(&connect_host, || {
+                let mut builder = Request::builder()
+                    .method(method.clone())
+                    .uri(&req_uri)
+                    .header(HOST, &host_hdr)
+                    .header("x-amz-date", &sig.amz_date)
+                    .header("x-amz-content-sha256", &sig.content_sha256)
+                    .header("authorization", &sig.authorization);
+                if let Some(ct) = content_type {
+                    builder = builder.header(CONTENT_TYPE, ct);
+                }
+                builder
+                    .body(Full::new(body_bytes.clone()))
+                    .map_err(|e| S3Error::Upstream(e.to_string()))
+            })
+            .await?;
         let status = resp.status();
         let ct = resp
             .headers()
@@ -325,6 +379,7 @@ impl HttpS3Backend {
             .map_err(|e| S3Error::Upstream(e.to_string()))?
             .to_bytes()
             .to_vec();
+        self.return_pooled(&connect_host, sender);
 
         Ok((status, ct, collected, etag))
     }
@@ -354,19 +409,21 @@ impl HttpS3Backend {
             &self.creds,
         );
 
-        let req = Request::builder()
-            .method(Method::GET)
-            .uri("/")
-            .header(HOST, &host_hdr)
-            .header("x-amz-date", &sig.amz_date)
-            .header("x-amz-content-sha256", &sig.content_sha256)
-            .header("authorization", &sig.authorization)
-            .body(Full::new(Bytes::new()))
-            .map_err(|e| S3Error::Upstream(e.to_string()))?;
-
         let timeout = std::time::Duration::from_secs(10);
         let fut = async {
-            let resp = self.execute_http(base_host, req).await?;
+            let (resp, sender) = self
+                .execute_http(base_host, || {
+                    Request::builder()
+                        .method(Method::GET)
+                        .uri("/")
+                        .header(HOST, &host_hdr)
+                        .header("x-amz-date", &sig.amz_date)
+                        .header("x-amz-content-sha256", &sig.content_sha256)
+                        .header("authorization", &sig.authorization)
+                        .body(Full::new(Bytes::new()))
+                        .map_err(|e| S3Error::Upstream(e.to_string()))
+                })
+                .await?;
             let status = resp.status();
             let body = resp
                 .into_body()
@@ -374,6 +431,7 @@ impl HttpS3Backend {
                 .await
                 .map_err(|e| S3Error::Upstream(e.to_string()))?
                 .to_bytes();
+            self.return_pooled(base_host, sender);
             Ok::<_, S3Error>((status, body))
         };
 
