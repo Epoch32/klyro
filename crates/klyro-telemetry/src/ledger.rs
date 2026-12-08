@@ -206,7 +206,7 @@ impl SpendLedger {
         }
     }
 
-    fn flush(&self) {
+    fn flush_sync(&self) {
         let Some(ref persist) = self.persist else {
             return;
         };
@@ -217,6 +217,18 @@ impl SpendLedger {
         };
         if let Some(bytes) = bytes {
             let _ = write_atomic(&persist.0, &bytes, None);
+        }
+    }
+
+    fn flush(&self) {
+        if self.persist.is_none() {
+            return;
+        }
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            let ledger = self.clone();
+            handle.spawn_blocking(move || ledger.flush_sync());
+        } else {
+            self.flush_sync();
         }
     }
 
