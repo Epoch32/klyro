@@ -171,10 +171,10 @@ pub(crate) async fn http_list_game_servers(
     _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
     let list = load_registry(&svc.data_dir);
-    let mut views = Vec::with_capacity(list.len());
-    for rec in list {
-        views.push(build_view(&svc.data_dir, rec, true).await);
-    }
+    let views = futures_util::future::join_all(
+        list.into_iter().map(|rec| build_view(&svc.data_dir, rec, true)),
+    )
+    .await;
     Ok(Json(serde_json::json!({
         "containerd_installed": binary_exists("ctr"),
         "servers": views,
@@ -427,18 +427,19 @@ pub(crate) async fn http_game_server_action(
         .ok_or_else(|| api_err(StatusCode::NOT_FOUND, format!("game server '{id}' not found")))?;
 
     if body.action == "open_ports" {
-        let mut added = 0usize;
         let snap = svc.firewall.snapshot();
-        for p in &rec.ports {
-            let port_str = p.port.to_string();
-            let exists = snap.config.rules.iter().any(|r| {
-                r.direction == "input"
-                    && r.action == "accept"
-                    && r.port == port_str
-                    && (r.protocol == p.protocol || r.protocol == "both")
-            });
-            if !exists {
-                let rule = FirewallRule {
+        let new_rules: Vec<FirewallRule> = rec
+            .ports
+            .iter()
+            .filter_map(|p| {
+                let port_str = p.port.to_string();
+                let exists = snap.config.rules.iter().any(|r| {
+                    r.direction == "input"
+                        && r.action == "accept"
+                        && r.port == port_str
+                        && (r.protocol == p.protocol || r.protocol == "both")
+                });
+                (!exists).then(|| FirewallRule {
                     id: String::new(),
                     direction: "input".into(),
                     action: "accept".into(),
@@ -448,13 +449,15 @@ pub(crate) async fn http_game_server_action(
                     comment: format!("Game: {} ({})", rec.name, p.label),
                     enabled: true,
                     created_at_ms: 0,
-                };
-                svc.firewall
-                    .add_rule(&svc.tasks, rule)
-                    .await
-                    .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-                added += 1;
-            }
+                })
+            })
+            .collect();
+        let added = new_rules.len();
+        if added > 0 {
+            svc.firewall
+                .add_rules(&svc.tasks, new_rules)
+                .await
+                .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
         }
         return Ok(Json(serde_json::json!({
             "ok": true,

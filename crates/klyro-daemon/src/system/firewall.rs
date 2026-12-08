@@ -138,29 +138,37 @@ impl FirewallManager {
         Ok(self.snapshot())
     }
 
-    pub async fn add_rule(&self, tasks: &TaskHub, mut rule: FirewallRule) -> Result<FirewallSnapshot, String> {
-        validate_firewall_rule(&mut rule)?;
-        if rule.id.is_empty() {
-            rule.id = format!("fw-{}", now_unix_ms());
-        }
-        rule.created_at_ms = now_unix_ms();
+    pub async fn add_rule(&self, tasks: &TaskHub, rule: FirewallRule) -> Result<FirewallSnapshot, String> {
+        self.add_rules(tasks, vec![rule]).await
+    }
 
-        let prev = self.config.read().expect("fw read").clone();
-        {
-            let mut g = self.config.write().expect("fw write");
-            g.rules.push(rule.clone());
+    pub async fn add_rules(&self, tasks: &TaskHub, mut rules: Vec<FirewallRule>) -> Result<FirewallSnapshot, String> {
+        if rules.is_empty() {
+            return Ok(self.snapshot());
         }
+        let now = now_unix_ms();
+        for (i, rule) in rules.iter_mut().enumerate() {
+            validate_firewall_rule(rule)?;
+            if rule.id.is_empty() {
+                rule.id = format!("fw-{}-{}", now, i);
+            }
+            rule.created_at_ms = now;
+        }
+        let prev = self.config.read().expect("fw read").clone();
+        self.config.write().expect("fw write").rules.extend(rules.iter().cloned());
         if let Err(e) = self.persist_and_apply().await {
             *self.config.write().expect("fw rollback") = prev;
             return Err(e);
         }
-        tasks.record_instant(
-            "firewall.rule",
-            format!("Added firewall rule {} {}", rule.action, rule.protocol),
-            &rule.id,
-            true,
-            format!("{} {} port {} on {}", rule.action, rule.protocol, rule.port, rule.direction),
-        );
+        for rule in &rules {
+            tasks.record_instant(
+                "firewall.rule",
+                format!("Added firewall rule {} {}", rule.action, rule.protocol),
+                &rule.id,
+                true,
+                format!("{} {} port {} on {}", rule.action, rule.protocol, rule.port, rule.direction),
+            );
+        }
         tasks.notify_state_changed("networking");
         Ok(self.snapshot())
     }
