@@ -2,7 +2,8 @@ import { computed, For, Show, signal } from "@epoch32/visage";
 import { Link, useNavigate } from "@epoch32/visage/router";
 import { toast } from "@epoch32/visage/ui";
 import { Modal } from "../components/Modal";
-import { Check, Copy, KeyRound, Plus, Server } from "lucide-react";
+import { CopyChip } from "../components/CopyChip";
+import { KeyRound, Plus, Server } from "lucide-react";
 import { api, type ClusterNode, type JoinTokenResponse } from "../api";
 import {
   fmtMem,
@@ -27,7 +28,6 @@ export function NodesPage() {
   const joinOpen = signal(false);
   const joinMode = signal<"guided" | "manual">("guided");
   const joinToken = signal<JoinTokenResponse | null>(null);
-  const copied = signal(false);
   const joinId = signal("2");
   const joinAddr = signal("10.0.0.12:50051");
   const joinBusy = signal(false);
@@ -35,7 +35,6 @@ export function NodesPage() {
   async function openAddMachine() {
     joinOpen.set(true);
     joinMode.set("guided");
-    copied.set(false);
     if (!joinToken()) {
       await generateJoinCmd();
     }
@@ -51,19 +50,6 @@ export function NodesPage() {
       toast.error(err?.message || "Failed to generate join token");
     } finally {
       joinBusy.set(false);
-    }
-  }
-
-  async function copyJoinCommand() {
-    const cmd = joinToken()?.command;
-    if (!cmd) return;
-    try {
-      await navigator.clipboard.writeText(cmd);
-      copied.set(true);
-      toast.success("Join command copied to clipboard");
-      setTimeout(() => copied.set(false), 2000);
-    } catch {
-      toast.info("Select and copy the command manually");
     }
   }
 
@@ -378,14 +364,10 @@ export function NodesPage() {
                             : "Generating scoped join token…"
                         }
                       </span>
-                      <button
-                        type="button"
-                        class="btn btn-sm"
-                        onClick={() => void copyJoinCommand()}
-                      >
-                        {() => (copied() ? <Check size={13} /> : <Copy size={13} />)}
-                        <span>{() => (copied() ? "Copied" : "Copy")}</span>
-                      </button>
+                      <CopyChip
+                        value={() => joinToken()?.command ?? ""}
+                        label="Copy"
+                      />
                     </div>
                     <pre class="code-box mono">
                       {() => joinToken()?.command ?? "Generating join command…"}
