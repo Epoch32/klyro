@@ -23,7 +23,7 @@ pub(crate) struct CreateStaticRouteBody {
     pub metric: Option<u32>,
     #[serde(default)]
     pub comment: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
 }
 
@@ -39,17 +39,14 @@ pub(crate) struct CreatePolicyRouteBody {
     pub name: String,
     pub source_cidr: String,
     pub gateway_id: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub kill_switch: bool,
     #[serde(default = "default_prio")]
     pub priority: u32,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
 }
 
-fn default_true() -> bool {
-    true
-}
 fn default_prio() -> u32 {
     1000
 }

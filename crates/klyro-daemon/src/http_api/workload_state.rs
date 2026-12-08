@@ -13,13 +13,13 @@ use serde::Deserialize;
 pub(crate) struct CreateCheckpointBody {
     #[serde(default)]
     pub label: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub include_ram: bool,
 }
 
 #[derive(Deserialize, Default)]
 pub(crate) struct RestoreCheckpointBody {
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub restart: bool,
 }
 
@@ -34,9 +34,6 @@ pub(crate) struct BranchCheckpointBody {
     pub start_now: bool,
 }
 
-fn default_true() -> bool {
-    true
-}
 
 pub(crate) async fn http_pause_workload(
     State(svc): State<ControlService>,

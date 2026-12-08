@@ -60,7 +60,7 @@ pub struct CloudInitConfig {
     pub username: String,
     #[serde(default)]
     pub password: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub ssh_pwauth: bool,
     #[serde(default)]
     pub ssh_authorized_keys: Vec<String>,
@@ -80,9 +80,6 @@ pub struct CloudInitConfig {
     pub guest_mounts: Vec<CloudInitMount>,
 }
 
-fn default_true() -> bool {
-    true
-}
 
 impl CloudInitConfig {
     pub fn from_manifest_map(map: &BTreeMap<String, serde_json::Value>) -> Self {

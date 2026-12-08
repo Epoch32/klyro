@@ -17,7 +17,7 @@ pub struct DdnsRecord {
     pub proxied: bool,
     #[serde(default = "default_interval")]
     pub interval_mins: u64,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
     #[serde(default)]
     pub webhook_url: String,
@@ -38,9 +38,6 @@ pub struct DdnsRecord {
 fn default_interval() -> u64 {
     5
 }
-fn default_true() -> bool {
-    true
-}
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct UpsertDdnsRequest {
@@ -53,7 +50,7 @@ pub struct UpsertDdnsRequest {
     pub proxied: bool,
     #[serde(default = "default_interval")]
     pub interval_mins: u64,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
     #[serde(default)]
     pub webhook_url: String,

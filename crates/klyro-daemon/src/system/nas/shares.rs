@@ -10,9 +10,9 @@ pub struct NasShare {
     pub path: String,
     #[serde(default)]
     pub comment: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub smb_enabled: bool,
     #[serde(default)]
     pub smb_guest_ok: bool,
@@ -28,7 +28,7 @@ pub struct NasShare {
     pub nfs_allowed_cidrs: Vec<String>,
     #[serde(default)]
     pub nfs_read_only: bool,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub nfs_root_squash: bool,
     #[serde(default)]
     pub webdav_enabled: bool,
@@ -36,9 +36,6 @@ pub struct NasShare {
     pub webdav_read_only: bool,
 }
 
-fn default_true() -> bool {
-    true
-}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SmbSessionInfo {

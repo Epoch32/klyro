@@ -37,7 +37,7 @@ pub(crate) struct CreateScheduleBody {
     interval_hours: u32,
     #[serde(default = "default_keep")]
     keep_last: usize,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     enabled: bool,
 }
 
@@ -46,9 +46,6 @@ fn default_interval() -> u32 {
 }
 fn default_keep() -> usize {
     7
-}
-fn default_true() -> bool {
-    true
 }
 
 pub(crate) async fn http_list_backups(

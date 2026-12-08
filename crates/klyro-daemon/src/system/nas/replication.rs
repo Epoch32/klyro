@@ -14,11 +14,11 @@ pub struct ReplicationJob {
     pub destination: String,
     #[serde(default)]
     pub schedule_interval_mins: u64,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
     #[serde(default)]
     pub delete_extraneous: bool,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub compress: bool,
     #[serde(default)]
     pub bwlimit_kbps: u64,
@@ -34,9 +34,6 @@ pub struct ReplicationJob {
     pub last_summary: String,
 }
 
-fn default_true() -> bool {
-    true
-}
 
 fn default_ssh_port() -> u16 {
     22

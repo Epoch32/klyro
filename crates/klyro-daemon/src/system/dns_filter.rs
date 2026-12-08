@@ -11,7 +11,7 @@ pub struct BlocklistSource {
     pub id: String,
     pub name: String,
     pub url: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
     #[serde(default)]
     pub domain_count: usize,
@@ -25,7 +25,7 @@ pub struct BlocklistSource {
 pub struct DnsFilterConfig {
     #[serde(default)]
     pub enabled: bool,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub log_queries: bool,
     #[serde(default = "default_blocklists")]
     pub lists: Vec<BlocklistSource>,
@@ -53,9 +53,6 @@ impl Default for DnsFilterConfig {
     }
 }
 
-fn default_true() -> bool {
-    true
-}
 
 pub fn default_blocklists() -> Vec<BlocklistSource> {
     vec![

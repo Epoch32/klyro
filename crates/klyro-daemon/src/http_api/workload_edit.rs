@@ -65,13 +65,10 @@ pub(crate) struct CreateSnapshotBody {
 
 #[derive(Deserialize, Default)]
 pub(crate) struct RollbackSnapshotBody {
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     restart: bool,
 }
 
-fn default_true() -> bool {
-    true
-}
 
 fn parse_mounts(items: Vec<HttpWorkloadMount>) -> Result<MountMap<MountSpec>, String> {
     let mut map = MountMap::default();

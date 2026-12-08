@@ -93,7 +93,7 @@ pub struct CreateDatasetRequest {
     pub quota: String,
     #[serde(default)]
     pub volsize: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub sparse: bool,
     #[serde(default)]
     pub mountpoint: String,
@@ -103,9 +103,6 @@ fn default_fs() -> String {
     "filesystem".to_string()
 }
 
-fn default_true() -> bool {
-    true
-}
 
 pub fn validate_zfs_name(raw: &str, allow_slash: bool, allow_at: bool) -> Result<String, String> {
     let s = raw.trim();

@@ -16,13 +16,10 @@ use serde::Deserialize;
 struct UpsertMergerfsBody {
     #[serde(flatten)]
     spec: MergerfsPoolSpec,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     mount_now: bool,
 }
 
-fn default_true() -> bool {
-    true
-}
 
 pub(crate) fn pooling_router() -> Router<ControlService> {
     Router::new()

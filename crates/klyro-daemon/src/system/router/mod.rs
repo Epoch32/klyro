@@ -31,7 +31,7 @@ pub struct VlanBridgeConfig {
     pub vlan_id: Option<u16>,
     pub cidr: String, // e.g. "10.42.20.1/24"
     pub zone: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub nat_masquerade: bool,
     #[serde(default)]
     pub dhcp_enabled: bool,
@@ -41,7 +41,7 @@ pub struct VlanBridgeConfig {
     pub dhcp_range_end: String,
     #[serde(default = "default_lease_time")]
     pub dhcp_lease_time: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
 }
 
@@ -63,7 +63,7 @@ pub struct QosRule {
     pub bandwidth_mbps: u32,
     #[serde(default = "default_diffserv")]
     pub diffserv: String, // "diffserv4" | "diffserv3" | "diffserv8" | "besteffort"
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub nat_aware: bool,
     #[serde(default)]
     pub wash: bool,
@@ -71,7 +71,7 @@ pub struct QosRule {
     pub ack_filter: bool,
     #[serde(default)]
     pub comment: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
 }
 
@@ -117,7 +117,7 @@ pub struct ZonePolicyRule {
     pub port: String,
     #[serde(default)]
     pub comment: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
 }
 
@@ -132,7 +132,7 @@ pub struct StaticRouteEntry {
     pub metric: Option<u32>,
     #[serde(default)]
     pub comment: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
 }
 
@@ -152,7 +152,7 @@ pub struct VpnExitGateway {
     pub dns: String,
     #[serde(default)]
     pub mtu: Option<u16>,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
 }
 
@@ -162,11 +162,11 @@ pub struct PolicyRouteRule {
     pub name: String,
     pub source_cidr: String, // e.g. "10.42.40.0/24" or "10.88.0.15/32"
     pub gateway_id: String,  // references VpnExitGateway.id
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub kill_switch: bool,
     #[serde(default = "default_prio")]
     pub priority: u32,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
 }
 
@@ -205,9 +205,6 @@ impl Default for RouterConfig {
     }
 }
 
-fn default_true() -> bool {
-    true
-}
 fn default_any() -> String {
     "any".into()
 }

@@ -29,7 +29,7 @@ pub(crate) struct UpsertRouteBody {
     protect_sso: bool,
     #[serde(default)]
     tls_internal: bool,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     enabled: bool,
 }
 
@@ -57,9 +57,6 @@ fn default_scheme() -> String {
     "http".into()
 }
 
-fn default_true() -> bool {
-    true
-}
 
 pub(crate) async fn http_list_routes(
     State(svc): State<ControlService>,

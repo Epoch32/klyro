@@ -33,7 +33,7 @@ pub struct PublishedRoute {
     pub protect_sso: bool,
     #[serde(default)]
     pub tls_internal: bool,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
     #[serde(default)]
     pub created_at_ms: u64,
@@ -43,9 +43,6 @@ fn default_scheme() -> String {
     "http".into()
 }
 
-fn default_true() -> bool {
-    true
-}
 
 /// Live Caddy & Authelia publishing status surfaced by `GET /v1/routes`.
 #[derive(Debug, Clone, Serialize)]

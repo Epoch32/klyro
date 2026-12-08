@@ -106,7 +106,7 @@ pub(crate) struct CreateWorkloadBody {
     image: String,
     #[serde(default)]
     template: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     unprivileged: bool,
     #[serde(default = "default_vcpus")]
     vcpus: u32,
@@ -128,9 +128,6 @@ pub(crate) struct CreateWorkloadBody {
     target_node: Option<u64>,
 }
 
-fn default_true() -> bool {
-    true
-}
 fn default_vcpus() -> u32 {
     2
 }

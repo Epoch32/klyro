@@ -162,9 +162,6 @@ impl OffloadRoute {
     }
 }
 
-fn default_true() -> bool {
-    true
-}
 
 fn default_chunk_size() -> ByteSize {
     ByteSize::parse("4MiB").expect("valid default chunk size")
@@ -177,7 +174,7 @@ pub struct S3Offload {
     pub bucket: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_prefix: Option<String>,
-    #[serde(default = "default_true")]
+    #[serde(default = "crate::default_true")]
     pub client_encryption: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache: Option<CachePolicy>,
@@ -192,7 +189,7 @@ pub struct StorageBlockOffload {
     pub chunk_size: ByteSize,
     #[serde(default)]
     pub compression: Compression,
-    #[serde(default = "default_true")]
+    #[serde(default = "crate::default_true")]
     pub client_encryption: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snapshot_interval: Option<DurationSpec>,
@@ -207,7 +204,7 @@ pub struct StorageFileOffload {
     pub chunk_size: ByteSize,
     #[serde(default)]
     pub compression: Compression,
-    #[serde(default = "default_true")]
+    #[serde(default = "crate::default_true")]
     pub client_encryption: bool,
     pub cache: CachePolicy,
     pub policy: RoutingPolicy,
@@ -224,7 +221,7 @@ pub struct MediaOffload {
     pub listen_whip: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listen_http: Option<String>,
-    #[serde(default = "default_true")]
+    #[serde(default = "crate::default_true")]
     pub enable_ffmpeg_shim: bool,
     #[serde(default)]
     pub hw_accel: HwAccel,
@@ -240,7 +237,7 @@ pub struct EdgeUpstream {
     #[serde(default = "default_root_path")]
     pub path_prefix: String,
     pub target: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "crate::default_true")]
     pub preserve_host: bool,
 }
 

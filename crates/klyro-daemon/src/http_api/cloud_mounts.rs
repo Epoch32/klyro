@@ -19,17 +19,14 @@ pub(crate) struct CreateCloudMountBody {
     cache_max_size: String,
     #[serde(default)]
     read_only: bool,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     auto_mount: bool,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     mount_now: bool,
 }
 
 fn default_cache_size() -> String {
     "10G".into()
-}
-fn default_true() -> bool {
-    true
 }
 
 pub(crate) async fn http_list_cloud_mounts(

@@ -5,6 +5,11 @@ pub mod schema;
 pub mod types;
 pub mod validate;
 
+/// Serde default helper returning `true`.
+pub fn default_true() -> bool {
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use crate::policy_expr::{TelemetrySnapshot, parse_policy_expr};

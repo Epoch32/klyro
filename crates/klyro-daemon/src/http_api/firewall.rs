@@ -27,7 +27,7 @@ pub(crate) struct AddFirewallRuleBody {
     source_cidr: String,
     #[serde(default)]
     comment: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     enabled: bool,
 }
 
@@ -42,7 +42,7 @@ pub(crate) struct AddPortForwardBody {
     workload_id: Option<String>,
     #[serde(default)]
     comment: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     enabled: bool,
 }
 
@@ -54,9 +54,6 @@ fn default_action() -> String {
 }
 fn default_protocol() -> String {
     "tcp".into()
-}
-fn default_true() -> bool {
-    true
 }
 
 pub(crate) async fn http_get_firewall(

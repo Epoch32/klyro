@@ -68,7 +68,7 @@ pub struct AutheliaOidcClient {
     pub public: bool,
     #[serde(default = "default_one_factor")]
     pub authorization_policy: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub require_pkce: bool,
     pub redirect_uris: Vec<String>,
     #[serde(default = "default_scopes")]
@@ -77,9 +77,6 @@ pub struct AutheliaOidcClient {
 
 fn default_one_factor() -> String {
     "one_factor".into()
-}
-fn default_true() -> bool {
-    true
 }
 pub(crate) fn default_scopes() -> Vec<String> {
     vec![

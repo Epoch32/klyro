@@ -16,7 +16,7 @@ pub struct MergerfsPoolSpec {
     pub create_policy: String,
     #[serde(default = "default_min_free")]
     pub min_free_space: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub persist_fstab: bool,
 }
 
@@ -28,9 +28,6 @@ fn default_min_free() -> String {
     "10G".to_string()
 }
 
-fn default_true() -> bool {
-    true
-}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct MergerfsPoolStatus {

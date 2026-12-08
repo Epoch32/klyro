@@ -21,7 +21,7 @@ pub(crate) struct UpsertVlanBody {
     pub vlan_id: Option<u16>,
     pub cidr: String,
     pub zone: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub nat_masquerade: bool,
     #[serde(default)]
     pub dhcp_enabled: bool,
@@ -31,7 +31,7 @@ pub(crate) struct UpsertVlanBody {
     pub dhcp_range_end: String,
     #[serde(default = "default_lease")]
     pub dhcp_lease_time: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
 }
 
@@ -82,15 +82,12 @@ pub(crate) struct CreateZonePolicyBody {
     pub port: String,
     #[serde(default)]
     pub comment: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub replace_wildcard: bool,
 }
 
-fn default_true() -> bool {
-    true
-}
 fn default_any() -> String {
     "any".into()
 }

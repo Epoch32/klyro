@@ -34,7 +34,7 @@ pub(crate) struct CreateQosRuleBody {
     pub bandwidth_mbps: u32,
     #[serde(default = "default_diffserv")]
     pub diffserv: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub nat_aware: bool,
     #[serde(default)]
     pub wash: bool,
@@ -74,9 +74,6 @@ pub(crate) struct CapturePcapBody {
     pub max_packets: u32,
 }
 
-fn default_true() -> bool {
-    true
-}
 fn default_diffserv() -> String {
     "diffserv4".into()
 }

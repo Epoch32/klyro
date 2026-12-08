@@ -19,9 +19,9 @@ pub struct UpsConfig {
     pub shutdown_battery_pct: u8,
     #[serde(default = "default_runtime_secs")]
     pub shutdown_runtime_secs: u64,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub stop_workloads_first: bool,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub sync_filesystems: bool,
 }
 
@@ -33,9 +33,6 @@ fn default_batt_pct() -> u8 {
 }
 fn default_runtime_secs() -> u64 {
     300
-}
-fn default_true() -> bool {
-    true
 }
 
 impl Default for UpsConfig {

@@ -22,7 +22,7 @@ pub(crate) struct UpsertFunctionBody {
     pub source_wat: String,
     #[serde(default)]
     pub public_edge: bool,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
@@ -40,9 +40,6 @@ pub(crate) struct InvokeFunctionBody {
     pub body: String,
 }
 
-fn default_true() -> bool {
-    true
-}
 fn default_get() -> String {
     "GET".into()
 }

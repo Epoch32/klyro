@@ -26,7 +26,7 @@ pub struct IscsiTarget {
     pub chap_password_sealed: Option<SealedSecret>,
     #[serde(default)]
     pub read_only: bool,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
 }
 
@@ -46,9 +46,6 @@ fn default_portal_port() -> u16 {
     3260
 }
 
-fn default_true() -> bool {
-    true
-}
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct UpsertIscsiTargetRequest {
@@ -75,7 +72,7 @@ pub struct UpsertIscsiTargetRequest {
     pub chap_password: String,
     #[serde(default)]
     pub read_only: bool,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
 }
 

@@ -12,7 +12,7 @@ pub struct DiskFormatRequest {
     pub filesystem: String,
     #[serde(default)]
     pub label: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub wipe_partition_table: bool,
     #[serde(default)]
     pub mountpoint: String,
@@ -20,9 +20,6 @@ pub struct DiskFormatRequest {
     pub persist_fstab: bool,
 }
 
-fn default_true() -> bool {
-    true
-}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DiskIoEntry {

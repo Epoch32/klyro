@@ -15,7 +15,7 @@ pub struct WasmFunctionSpec {
     pub source_wat: String,
     #[serde(default)]
     pub public_edge: bool,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
@@ -37,9 +37,6 @@ pub struct WasmFunctionSpec {
     pub updated_at_ms: u64,
 }
 
-fn default_true() -> bool {
-    true
-}
 
 #[derive(Clone)]
 pub struct WasmFunctionsManager {

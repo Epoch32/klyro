@@ -71,15 +71,12 @@ pub(crate) struct CreateOidcClientBody {
     public: bool,
     #[serde(default = "default_one_factor")]
     authorization_policy: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     require_pkce: bool,
 }
 
 fn default_one_factor() -> String {
     "one_factor".into()
-}
-fn default_true() -> bool {
-    true
 }
 
 pub(crate) async fn http_get_authelia(

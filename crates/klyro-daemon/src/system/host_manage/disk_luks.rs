@@ -22,7 +22,7 @@ pub struct LuksFormatRequest {
     pub label: String,
     #[serde(default)]
     pub passphrase: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub seal_in_vault: bool,
     #[serde(default)]
     pub mountpoint: String,
@@ -34,9 +34,6 @@ fn default_ext4() -> String {
     "ext4".to_string()
 }
 
-fn default_true() -> bool {
-    true
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LuksUnlockRequest {

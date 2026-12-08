@@ -168,9 +168,6 @@ impl Workload {
     }
 }
 
-fn default_true() -> bool {
-    true
-}
 
 fn default_one() -> u32 {
     1
@@ -206,7 +203,7 @@ pub struct VmWorkload {
 #[serde(deny_unknown_fields)]
 pub struct LxcWorkload {
     pub template: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "crate::default_true")]
     pub unprivileged: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rootfs_size: Option<ByteSize>,
@@ -263,7 +260,7 @@ pub struct KubernetesWorkload {
     pub network: NetworkRef,
     #[serde(default)]
     pub storage_csi: K8sStorageCsi,
-    #[serde(default = "default_true")]
+    #[serde(default = "crate::default_true")]
     pub inject_offload_dns: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edge_offload: Option<OffloadRef>,

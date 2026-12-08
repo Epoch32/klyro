@@ -59,9 +59,9 @@ pub(crate) struct CreateGameServerBody {
     startup_cmd: String,
     #[serde(default)]
     steam_branch: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     autostart: bool,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     auto_start_now: bool,
 }
 
@@ -114,9 +114,6 @@ pub(crate) struct SatisfactoryClaimBody {
     client_password: Option<String>,
 }
 
-fn default_true() -> bool {
-    true
-}
 fn default_log_lines() -> usize {
     160
 }

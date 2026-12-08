@@ -81,14 +81,11 @@ pub struct GameServerRecord {
     pub startup_cmd: String,
     #[serde(default)]
     pub steam_branch: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub autostart: bool,
     pub created_at_ms: u64,
 }
 
-fn default_true() -> bool {
-    true
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct A2sStatus {

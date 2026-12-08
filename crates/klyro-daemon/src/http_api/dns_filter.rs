@@ -22,7 +22,7 @@ pub(crate) struct UpsertBlocklistBody {
     pub id: String,
     pub name: String,
     pub url: String,
-    #[serde(default = "default_true")]
+    #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
 }
 
@@ -36,9 +36,6 @@ pub(crate) struct QueryLogParams {
     pub limit: usize,
 }
 
-fn default_true() -> bool {
-    true
-}
 fn default_limit() -> usize {
     120
 }
