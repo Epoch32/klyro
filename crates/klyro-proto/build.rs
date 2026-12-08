@@ -9,8 +9,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .compile_protos(
             &[
                 "../../proto/klyro_api.proto",
-                "../../proto/klyro_driver.proto",
-                "../../proto/klyro_worker.proto",
                 "../../proto/klyro_raft.proto",
             ],
             &["../../proto"],
