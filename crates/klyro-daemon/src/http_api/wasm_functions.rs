@@ -6,7 +6,7 @@ use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use klyro_auth::Role;
 use klyro_wasm_host::{EdgeRequest, starter_templates};
 use serde::Deserialize;
@@ -184,13 +184,15 @@ pub(crate) async fn http_edge_gateway(
     uri: Uri,
     headers: HeaderMap,
     body: String,
-) -> Response {
-    let Some(spec) = svc.wasm_functions.get(&id) else {
-        return api_err(StatusCode::NOT_FOUND, format!("edge function '{id}' not found"))
-            .into_response();
-    };
-    if !spec.public_edge && svc.auth.authorize(&headers, Role::Viewer).is_err() {
-        return api_err(StatusCode::UNAUTHORIZED, "authentication required").into_response();
+) -> Result<Response, ApiErr> {
+    let spec = svc
+        .wasm_functions
+        .get(&id)
+        .ok_or_else(|| api_err(StatusCode::NOT_FOUND, format!("edge function '{id}' not found")))?;
+    if !spec.public_edge {
+        svc.auth
+            .authorize(&headers, Role::Viewer)
+            .map_err(|_| api_err(StatusCode::UNAUTHORIZED, "authentication required"))?;
     }
     let vault_env = resolve_vault_bindings(&svc, &spec);
     let edge_req = EdgeRequest {
@@ -200,22 +202,21 @@ pub(crate) async fn http_edge_gateway(
         headers: BTreeMap::new(),
         body: body.into_bytes(),
     };
-    match svc.wasm_functions.invoke(&id, edge_req, vault_env) {
-        Ok(res) => {
-            let status = StatusCode::from_u16(res.status).unwrap_or(StatusCode::OK);
-            let mut resp = Response::new(Body::from(res.body));
-            *resp.status_mut() = status;
-            if let Ok(ct) = HeaderValue::from_str(&res.content_type) {
-                resp.headers_mut().insert(CONTENT_TYPE, ct);
-            }
-            if let Ok(dur) = HeaderValue::from_str(&format!("{}us", res.duration_us)) {
-                resp.headers_mut().insert(
-                    axum::http::header::HeaderName::from_static("x-klyro-wasm-duration"),
-                    dur,
-                );
-            }
-            resp
-        }
-        Err(err) => api_err(StatusCode::INTERNAL_SERVER_ERROR, err).into_response(),
+    let res = svc
+        .wasm_functions
+        .invoke(&id, edge_req, vault_env)
+        .map_err(|err| api_err(StatusCode::INTERNAL_SERVER_ERROR, err))?;
+    let status = StatusCode::from_u16(res.status).unwrap_or(StatusCode::OK);
+    let mut resp = Response::new(Body::from(res.body));
+    *resp.status_mut() = status;
+    if let Ok(ct) = HeaderValue::from_str(&res.content_type) {
+        resp.headers_mut().insert(CONTENT_TYPE, ct);
     }
+    if let Ok(dur) = HeaderValue::from_str(&format!("{}us", res.duration_us)) {
+        resp.headers_mut().insert(
+            axum::http::header::HeaderName::from_static("x-klyro-wasm-duration"),
+            dur,
+        );
+    }
+    Ok(resp)
 }

@@ -7,11 +7,10 @@ use crate::system::nas::files::{
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE};
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use klyro_auth::Role;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -294,19 +293,14 @@ async fn serve_file_response(target: &std::path::Path, inline: bool) -> Response
 
 async fn http_nas_download(
     State(svc): State<ControlService>,
+    _auth: super::RequireViewer,
     Query(q): Query<PathQuery>,
-    headers: HeaderMap,
-) -> Response {
-    if svc.auth.authorize(&headers, Role::Viewer).is_err() {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    let Ok(root) = find_root_path(&svc.data_dir, &q.root) else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    let Ok(target) = resolve_safe_path(&root, &q.path) else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    serve_file_response(&target, q.inline).await
+) -> Result<Response, ApiErr> {
+    let root = find_root_path(&svc.data_dir, &q.root)
+        .map_err(|e| api_err(StatusCode::NOT_FOUND, e))?;
+    let target = resolve_safe_path(&root, &q.path)
+        .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
+    Ok(serve_file_response(&target, q.inline).await)
 }
 
 async fn http_nas_sign_link(
@@ -335,15 +329,12 @@ async fn http_nas_sign_link(
 async fn http_nas_signed_download(
     State(svc): State<ControlService>,
     Path(token): Path<String>,
-) -> Response {
-    let Ok(claims) = verify_signed_download_token(&svc.vault, &token) else {
-        return (StatusCode::FORBIDDEN, "Invalid or expired download link").into_response();
-    };
-    let Ok(root) = find_root_path(&svc.data_dir, &claims.root_id) else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    let Ok(target) = resolve_safe_path(&root, &claims.rel_path) else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    serve_file_response(&target, false).await
+) -> Result<Response, ApiErr> {
+    let claims = verify_signed_download_token(&svc.vault, &token)
+        .map_err(|_| api_err(StatusCode::FORBIDDEN, "Invalid or expired download link"))?;
+    let root = find_root_path(&svc.data_dir, &claims.root_id)
+        .map_err(|e| api_err(StatusCode::NOT_FOUND, e))?;
+    let target = resolve_safe_path(&root, &claims.rel_path)
+        .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
+    Ok(serve_file_response(&target, false).await)
 }
