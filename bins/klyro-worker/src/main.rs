@@ -138,16 +138,16 @@ async fn main() -> Result<()> {
         } => {
             let cert_pem = read_pem(&cli.pki_dir, "client.crt")?;
             let key_pem = read_pem(&cli.pki_dir, "client.key")?;
+            let cfg = build_client_config(&ca_pem, &cert_pem, &key_pem)?;
             let telemetry = TelemetryHandle::spawn(Duration::from_secs(2), "/");
             let deadman = Duration::from_secs(deadman_timeout_secs as u64);
             let mut last_healthy = Instant::now();
 
             loop {
-                let cfg = build_client_config(&ca_pem, &cert_pem, &key_pem)?;
                 match TunnelClient::connect(
                     connect,
                     &server_name,
-                    cfg,
+                    cfg.clone(),
                     &tunnel_id,
                     &region,
                     capabilities.clone(),
