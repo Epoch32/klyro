@@ -11,6 +11,7 @@ mod games;
 mod host;
 mod host_manage;
 mod host_pci;
+mod nas_mergerfs;
 mod nas_zfs;
 mod networking;
 mod offload;
@@ -424,6 +425,7 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/edge/{id}", any(http_edge_gateway))
         .merge(disk_ops::disk_ops_router())
         .merge(nas_zfs::zfs_router())
+        .merge(nas_mergerfs::pooling_router())
         .with_state(svc);
 
     api_routes.merge(auth_routes).fallback(serve_web_ui)

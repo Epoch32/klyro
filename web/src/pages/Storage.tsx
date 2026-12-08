@@ -18,11 +18,17 @@ import {
 } from "../store";
 import { createUrlTab } from "../utils/urlTab";
 import { NodeDisksTab } from "./nodes/NodeDisksTab";
+import { PoolingTab } from "./storage/PoolingTab";
 import { RegistryBrowser } from "./storage/RegistryBrowser";
 import { ZfsTab } from "./storage/ZfsTab";
 
 export function StoragePage() {
-  const { tab: activeTab, setTab: setActiveTab } = createUrlTab("pools", ["pools", "disks", "zfs"]);
+  const { tab: activeTab, setTab: setActiveTab } = createUrlTab("pools", [
+    "pools",
+    "disks",
+    "zfs",
+    "pooling"
+  ]);
   const customOpen = signal(false);
   const customKind = signal<"vm" | "lxc" | "oci">("vm");
   const customName = signal("");
@@ -263,6 +269,13 @@ export function StoragePage() {
             label: "ZFS",
             content: () => (
               <Show when={() => activeTab() === "zfs"}>{() => <ZfsTab />}</Show>
+            )
+          },
+          {
+            value: "pooling",
+            label: "Drive Pooling",
+            content: () => (
+              <Show when={() => activeTab() === "pooling"}>{() => <PoolingTab />}</Show>
             )
           }
         ]}
