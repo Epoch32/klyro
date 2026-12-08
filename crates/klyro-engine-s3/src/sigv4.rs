@@ -150,7 +150,10 @@ fn shared_tls_connector() -> Result<TlsConnector, S3Error> {
         .map_err(S3Error::Upstream)
 }
 
-async fn handshake_http1<S>(io: S) -> Result<http1::SendRequest<Full<Bytes>>, S3Error>
+type Http1Sender = http1::SendRequest<Full<Bytes>>;
+type ConnPool = Arc<Mutex<HashMap<String, Vec<Http1Sender>>>>;
+
+async fn handshake_http1<S>(io: S) -> Result<Http1Sender, S3Error>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -181,7 +184,7 @@ pub struct HttpS3Backend {
     creds: S3Credentials,
     force_path_style: bool,
     tls_connector: TlsConnector,
-    pool: Arc<Mutex<HashMap<String, Vec<http1::SendRequest<Full<Bytes>>>>>>,
+    pool: ConnPool,
 }
 
 impl HttpS3Backend {
@@ -219,7 +222,7 @@ impl HttpS3Backend {
         })
     }
 
-    fn take_pooled(&self, host: &str) -> Option<http1::SendRequest<Full<Bytes>>> {
+    fn take_pooled(&self, host: &str) -> Option<Http1Sender> {
         let mut guard = self.pool.lock().ok()?;
         let list = guard.get_mut(host)?;
         while let Some(sender) = list.pop() {
@@ -230,7 +233,7 @@ impl HttpS3Backend {
         None
     }
 
-    fn return_pooled(&self, host: &str, sender: http1::SendRequest<Full<Bytes>>) {
+    fn return_pooled(&self, host: &str, sender: Http1Sender) {
         if sender.is_closed() {
             return;
         }
@@ -242,10 +245,7 @@ impl HttpS3Backend {
         }
     }
 
-    async fn dial_http1(
-        &self,
-        connect_host: &str,
-    ) -> Result<http1::SendRequest<Full<Bytes>>, S3Error> {
+    async fn dial_http1(&self, connect_host: &str) -> Result<Http1Sender, S3Error> {
         let tcp = TcpStream::connect((connect_host, self.endpoint.port)).await?;
         if self.endpoint.is_https {
             let server_name = ServerName::try_from(connect_host.to_string())
@@ -261,7 +261,7 @@ impl HttpS3Backend {
         &self,
         connect_host: &str,
         build_req: F,
-    ) -> Result<(Response<Incoming>, http1::SendRequest<Full<Bytes>>), S3Error>
+    ) -> Result<(Response<Incoming>, Http1Sender), S3Error>
     where
         F: Fn() -> Result<Request<Full<Bytes>>, S3Error>,
     {
