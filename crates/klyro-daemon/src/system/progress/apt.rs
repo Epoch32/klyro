@@ -25,6 +25,127 @@ pub fn parse_apt_status_line(line: &str) -> Option<AptStatusEvent> {
     }
 }
 
+/// Runs `apt-get <args>` non-interactively, streaming stdout/stderr logs and mapping
+/// `APT::Status-Fd=1` progress events into `window`.
+pub async fn run_streamed_apt_command(
+    tasks: &TaskHub,
+    task_id: &str,
+    args: &[String],
+    window: ProgressWindow,
+    base_offset: f64,
+    dl_weight: f64,
+) -> Result<(), String> {
+    let mut child = Command::new("apt-get")
+        .env("DEBIAN_FRONTEND", "noninteractive")
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("apt-get unavailable: {e}"))?;
+
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+
+    let stderr_handle = stderr.map(|pipe| {
+        let tasks_err = tasks.clone();
+        let tid_err = task_id.to_string();
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(pipe).lines();
+            let mut collected = Vec::new();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() {
+                    tasks_err.append_log(&tid_err, trimmed.to_string(), None);
+                    collected.push(trimmed.to_string());
+                }
+            }
+            collected.join("\n")
+        })
+    });
+
+    if let Some(pipe) = stdout {
+        let mut lines = BufReader::new(pipe).lines();
+        let mut saw_dlstatus = false;
+        let mut last_stage = String::new();
+        let dl_span = dl_weight * 100.0;
+        while let Ok(Some(line)) = lines.next_line().await {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Some(ev) = parse_apt_status_line(trimmed) {
+                match ev {
+                    AptStatusEvent::Download { pct, message } => {
+                        saw_dlstatus = true;
+                        let overall = base_offset + (pct.clamp(0.0, 100.0) * dl_weight);
+                        let stage = if message.is_empty() {
+                            "Downloading packages".to_string()
+                        } else {
+                            message
+                        };
+                        tasks.update_progress(
+                            task_id,
+                            TaskProgress {
+                                progress_pct: Some(window.map(overall)),
+                                stage: Some(stage.clone()),
+                                ..Default::default()
+                            },
+                            Some(stage),
+                        );
+                    }
+                    AptStatusEvent::Package { pct, message } => {
+                        let base = if saw_dlstatus {
+                            base_offset + dl_span
+                        } else {
+                            base_offset
+                        };
+                        let overall = base + (pct.clamp(0.0, 100.0) * (100.0 - base) / 100.0);
+                        let stage = if message.is_empty() {
+                            "Configuring packages".to_string()
+                        } else {
+                            message
+                        };
+                        if stage != last_stage {
+                            tasks.append_log(task_id, stage.clone(), None);
+                            last_stage = stage.clone();
+                        }
+                        tasks.update_progress(
+                            task_id,
+                            TaskProgress {
+                                progress_pct: Some(window.map(overall)),
+                                stage: Some(stage.clone()),
+                                ..Default::default()
+                            },
+                            Some(stage),
+                        );
+                    }
+                }
+            } else {
+                tasks.append_log(task_id, trimmed.to_string(), None);
+            }
+        }
+    }
+
+    let status = child
+        .wait()
+        .await
+        .map_err(|e| format!("apt-get wait error: {e}"))?;
+    let err_out = match stderr_handle {
+        Some(h) => h.await.unwrap_or_default(),
+        None => String::new(),
+    };
+
+    if status.success() {
+        Ok(())
+    } else {
+        Err(if err_out.is_empty() {
+            format!("apt-get exited with {status}")
+        } else {
+            err_out
+        })
+    }
+}
+
 /// Run `apt-get update` + `apt-get install` with live streamed logs and real APT/dpkg progress.
 pub async fn run_apt_install_with_progress(
     tasks: &TaskHub,
@@ -64,126 +185,26 @@ pub async fn run_apt_install_with_progress(
     );
 
     // Phase 2: apt-get install with APT::Status-Fd=1
-    let mut child = Command::new("apt-get")
-        .env("DEBIAN_FRONTEND", "noninteractive")
-        .args([
-            "install",
-            "-y",
-            "--no-install-recommends",
-            "-o",
-            "APT::Status-Fd=1",
-        ])
-        .args(pkgs)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("apt-get unavailable: {e}"))?;
+    let mut args = vec![
+        "install".to_string(),
+        "-y".to_string(),
+        "--no-install-recommends".to_string(),
+        "-o".to_string(),
+        "APT::Status-Fd=1".to_string(),
+    ];
+    args.extend(pkgs.iter().cloned());
 
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
-
-    let stderr_handle = stderr.map(|pipe| {
-        let tasks_err = tasks.clone();
-        let tid_err = task_id.to_string();
-        tokio::spawn(async move {
-            let mut lines = BufReader::new(pipe).lines();
-            let mut collected = Vec::new();
-            while let Ok(Some(line)) = lines.next_line().await {
-                let trimmed = line.trim();
-                if !trimmed.is_empty() {
-                    tasks_err.append_log(&tid_err, trimmed.to_string(), None);
-                    collected.push(trimmed.to_string());
-                }
-            }
-            collected.join("\n")
-        })
-    });
-
-    if let Some(pipe) = stdout {
-        let mut lines = BufReader::new(pipe).lines();
-        let mut saw_dlstatus = false;
-        let mut last_stage = String::new();
-        while let Ok(Some(line)) = lines.next_line().await {
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            if let Some(ev) = parse_apt_status_line(trimmed) {
-                match ev {
-                    AptStatusEvent::Download { pct, message } => {
-                        saw_dlstatus = true;
-                        let overall = 10.0 + (pct.clamp(0.0, 100.0) * 0.30);
-                        let stage = if message.is_empty() {
-                            "Downloading packages".to_string()
-                        } else {
-                            message
-                        };
-                        tasks.update_progress(
-                            task_id,
-                            TaskProgress {
-                                progress_pct: Some(window.map(overall)),
-                                stage: Some(stage.clone()),
-                                ..Default::default()
-                            },
-                            Some(stage),
-                        );
-                    }
-                    AptStatusEvent::Package { pct, message } => {
-                        let base = if saw_dlstatus { 40.0 } else { 10.0 };
-                        let overall = base + (pct.clamp(0.0, 100.0) * (100.0 - base) / 100.0);
-                        let stage = if message.is_empty() {
-                            "Configuring packages".to_string()
-                        } else {
-                            message
-                        };
-                        if stage != last_stage {
-                            tasks.append_log(task_id, stage.clone(), None);
-                            last_stage = stage.clone();
-                        }
-                        tasks.update_progress(
-                            task_id,
-                            TaskProgress {
-                                progress_pct: Some(window.map(overall)),
-                                stage: Some(stage.clone()),
-                                ..Default::default()
-                            },
-                            Some(stage),
-                        );
-                    }
-                }
-            } else {
-                tasks.append_log(task_id, trimmed.to_string(), None);
-            }
-        }
-    }
-
-    let status = child
-        .wait()
-        .await
-        .map_err(|e| format!("apt-get wait error: {e}"))?;
-    let err_out = match stderr_handle {
-        Some(h) => h.await.unwrap_or_default(),
-        None => String::new(),
-    };
-
-    if status.success() {
-        tasks.update_progress(
-            task_id,
-            TaskProgress {
-                progress_pct: Some(window.end),
-                stage: Some("APT packages installed".into()),
-                ..Default::default()
-            },
-            Some(format!("Installed APT packages: {}", pkgs.join(", "))),
-        );
-        Ok(())
-    } else {
-        Err(if err_out.is_empty() {
-            format!("apt-get exited with {status}")
-        } else {
-            err_out
-        })
-    }
+    run_streamed_apt_command(tasks, task_id, &args, window, 10.0, 0.30).await?;
+    tasks.update_progress(
+        task_id,
+        TaskProgress {
+            progress_pct: Some(window.end),
+            stage: Some("APT packages installed".into()),
+            ..Default::default()
+        },
+        Some(format!("Installed APT packages: {}", pkgs.join(", "))),
+    );
+    Ok(())
 }
 
 #[cfg(test)]
