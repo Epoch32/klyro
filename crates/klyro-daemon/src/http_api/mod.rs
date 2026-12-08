@@ -123,6 +123,24 @@ impl axum::extract::FromRequestParts<ControlService> for AuthUser {
     }
 }
 
+pub(crate) async fn stream_file_body(
+    path: &std::path::Path,
+) -> std::io::Result<(axum::body::Body, Option<u64>)> {
+    let file = tokio::fs::File::open(path).await?;
+    let len = file.metadata().await.ok().map(|m| m.len());
+    let stream = futures_util::stream::try_unfold(file, |mut f| async move {
+        let mut buf = vec![0u8; 64 * 1024];
+        let n = tokio::io::AsyncReadExt::read(&mut f, &mut buf).await?;
+        if n == 0 {
+            Ok::<_, std::io::Error>(None)
+        } else {
+            buf.truncate(n);
+            Ok(Some((axum::body::Bytes::from(buf), f)))
+        }
+    });
+    Ok((axum::body::Body::from_stream(stream), len))
+}
+
 async fn http_health() -> &'static str {
     "ok\n"
 }

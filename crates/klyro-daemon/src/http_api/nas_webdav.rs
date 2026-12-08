@@ -173,11 +173,16 @@ async fn handle_webdav(
                 }
                 return resp;
             }
-            match tokio::fs::read(&target).await {
-                Ok(bytes) => {
-                    let mut resp = Response::new(Body::from(bytes));
+            match super::stream_file_body(&target).await {
+                Ok((stream_body, len)) => {
+                    let mut resp = Response::new(stream_body);
                     resp.headers_mut()
                         .insert(CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
+                    if let Some(len) = len
+                        && let Ok(hv) = HeaderValue::from_str(&len.to_string())
+                    {
+                        resp.headers_mut().insert(CONTENT_LENGTH, hv);
+                    }
                     resp
                 }
                 Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),

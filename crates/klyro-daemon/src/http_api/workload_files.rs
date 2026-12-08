@@ -1,9 +1,9 @@
 use super::{ApiErr, api_err};
 use crate::service::ControlService;
 use axum::Json;
-use axum::body::{Body, Bytes};
+use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
-use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
+use axum::http::header::{CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use klyro_core::manifest::{MountMode, Workload};
@@ -349,18 +349,23 @@ pub(crate) async fn http_download_workload_file(
     if target.is_dir() {
         return Err(api_err(StatusCode::BAD_REQUEST, "cannot download a directory"));
     }
-    let bytes = tokio::fs::read(&target)
+    let (body, len) = super::stream_file_body(&target)
         .await
         .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, format!("read failed: {e}")))?;
     let fname = target
         .file_name()
         .map(|s| s.to_string_lossy().replace('"', "_"))
         .unwrap_or_else(|| "download".into());
-    let mut resp = Response::new(Body::from(bytes));
+    let mut resp = Response::new(body);
     resp.headers_mut().insert(
         CONTENT_TYPE,
         HeaderValue::from_static("application/octet-stream"),
     );
+    if let Some(len) = len
+        && let Ok(hv) = HeaderValue::from_str(&len.to_string())
+    {
+        resp.headers_mut().insert(CONTENT_LENGTH, hv);
+    }
     if let Ok(disp) = HeaderValue::from_str(&format!("attachment; filename=\"{fname}\"")) {
         resp.headers_mut().insert(CONTENT_DISPOSITION, disp);
     }

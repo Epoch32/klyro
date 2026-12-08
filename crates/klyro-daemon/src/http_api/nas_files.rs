@@ -4,9 +4,9 @@ use crate::system::nas::files::{
     create_signed_download_token, discover_nas_roots, extract_archive_safe, find_root_path,
     guess_mime, list_directory, resolve_safe_path, verify_signed_download_token,
 };
-use axum::body::{Body, Bytes};
+use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
-use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
+use axum::http::header::{CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
@@ -264,7 +264,7 @@ async fn http_nas_upload(
 }
 
 async fn serve_file_response(target: &std::path::Path, inline: bool) -> Response {
-    let Ok(bytes) = tokio::fs::read(target).await else {
+    let Ok((body, len)) = crate::http_api::stream_file_body(target).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let mime = guess_mime(target);
@@ -278,9 +278,14 @@ async fn serve_file_response(target: &std::path::Path, inline: bool) -> Response
     } else {
         format!("attachment; filename=\"{fname}\"")
     };
-    let mut resp = Response::new(Body::from(bytes));
+    let mut resp = Response::new(body);
     resp.headers_mut()
         .insert(CONTENT_TYPE, HeaderValue::from_static(mime));
+    if let Some(len) = len
+        && let Ok(hv) = HeaderValue::from_str(&len.to_string())
+    {
+        resp.headers_mut().insert(CONTENT_LENGTH, hv);
+    }
     if let Ok(hv) = HeaderValue::from_str(&disp) {
         resp.headers_mut().insert(CONTENT_DISPOSITION, hv);
     }
