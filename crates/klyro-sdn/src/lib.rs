@@ -1,9 +1,7 @@
-pub mod bridge;
 pub mod dns;
 pub mod dnsmasq;
 pub mod ipam;
 
-pub use bridge::{BridgeSpec, SystemCmd, execute_cmds, plan_bridge_setup, plan_tap_attach};
 pub use dns::{SplitDnsServer, SplitDnsZone, build_a_query, handle_dns_packet};
 pub use dnsmasq::{
     ActiveDhcpLease, DnsSettings, DnsmasqManager, DnsmasqStatus, ExtraDhcpSubnet, StaticDhcpLease,
@@ -26,9 +24,6 @@ pub enum SdnError {
 
     #[error("SDN subnet IP pool exhausted")]
     PoolExhausted,
-
-    #[error("network command failed (exit {code}): {cmd}")]
-    CommandFailed { cmd: String, code: i32 },
 }
 
 #[cfg(test)]
@@ -93,18 +88,5 @@ mod tests {
             .unwrap();
         let _ = client.recv_from(&mut resp).await.unwrap();
         assert_eq!(resp[3] & 0x0f, 3);
-    }
-
-    #[test]
-    fn bridge_plan_includes_vlan_and_nat_rules() {
-        let cmds = plan_bridge_setup(&BridgeSpec {
-            name: "nxbr0".into(),
-            gateway: Ipv4Addr::new(10, 88, 0, 1),
-            prefix_len: 24,
-            vlan_id: Some(100),
-            enable_nat: true,
-        });
-        assert!(cmds.iter().any(|c| c.program == "bridge"));
-        assert!(cmds.iter().any(|c| c.program == "nft"));
     }
 }
