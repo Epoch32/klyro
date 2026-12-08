@@ -23,6 +23,7 @@ mod observatory;
 mod offload;
 pub(crate) mod offload_ops;
 mod reincarnate;
+mod remote_access;
 mod router;
 mod router_pbr;
 mod router_phase2;
@@ -438,6 +439,7 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .merge(nas_replication::replication_router())
         .merge(nas_iscsi::iscsi_router())
         .merge(observatory::observatory_router())
+        .merge(remote_access::remote_access_router())
         .with_state(svc);
 
     api_routes.merge(auth_routes).fallback(serve_web_ui)

@@ -9,6 +9,7 @@ import { FirewallTab } from "./networking/FirewallTab";
 import { InterfacesTab } from "./networking/InterfacesTab";
 import { PublishedRoutesTab } from "./networking/PublishedRoutesTab";
 import { QosDiagnosticsTab } from "./networking/QosDiagnosticsTab";
+import { RemoteAccessTab } from "./networking/RemoteAccessTab";
 import { RoutingPbrTab } from "./networking/RoutingPbrTab";
 import { SdnTab } from "./networking/SdnTab";
 import { SplitDnsTab } from "./networking/SplitDnsTab";
@@ -27,7 +28,8 @@ export function NetworkingPage() {
     "vpn",
     "firewall",
     "interfaces",
-    "dns"
+    "dns",
+    "remote"
   ]);
   const createOpen = signal(false);
   const netName = signal("");
@@ -235,6 +237,13 @@ export function NetworkingPage() {
             value: "dns",
             label: "Split-DNS",
             content: () => <SplitDnsTab />
+          },
+          {
+            value: "remote",
+            label: "Remote Access",
+            content: () => (
+              <Show when={() => activeTab() === "remote"}>{() => <RemoteAccessTab />}</Show>
+            )
           }
         ]}
       />
