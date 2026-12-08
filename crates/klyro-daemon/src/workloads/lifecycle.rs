@@ -437,16 +437,14 @@ impl WorkloadSupervisor {
     pub fn tail_logs(&self, id: &str, tail_lines: usize) -> Result<String, String> {
         let mut combined = String::new();
         let path = self.logs_dir.join(format!("{id}.log"));
-        if path.exists()
-            && let Ok(content) = fs::read_to_string(&path)
+        if let Some(content) = klyro_core::util::read_tail_string(&path, 512 * 1024)
             && !content.trim().is_empty()
         {
             combined.push_str(&content);
         }
         for extra_name in [format!("{id}.console.log"), format!("{id}.serial.log")] {
             let serial_path = self.vmm.run_dir.join(extra_name);
-            if serial_path.exists()
-                && let Ok(serial) = fs::read_to_string(&serial_path)
+            if let Some(serial) = klyro_core::util::read_tail_string(&serial_path, 512 * 1024)
                 && !serial.trim().is_empty()
             {
                 if !combined.is_empty() {

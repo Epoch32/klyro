@@ -82,7 +82,8 @@ pub(crate) async fn http_get_authelia(
     State(svc): State<ControlService>,
     _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    let authelia_configured = std::path::Path::new(CONFIG_YML_PATH).is_file();
+    let raw_yml = fs::read_to_string(CONFIG_YML_PATH).ok();
+    let authelia_configured = raw_yml.is_some();
     let authelia_active = systemd_active("authelia").as_deref() == Some("active");
     let lldap_installed = is_lldap_installed();
     let lldap_active = is_lldap_active().await;
@@ -90,9 +91,9 @@ pub(crate) async fn http_get_authelia(
     let lldap_configured = lldap_state.is_some();
 
     let cfg = load_managed_config(&svc.data_dir);
-    let existing = fs::read_to_string(CONFIG_YML_PATH)
-        .ok()
-        .map(|raw| extract_existing_secrets(&raw))
+    let existing = raw_yml
+        .as_deref()
+        .map(extract_existing_secrets)
         .unwrap_or_default();
 
     let domain = if !cfg.domain.is_empty() {

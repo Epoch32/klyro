@@ -99,15 +99,13 @@ pub(crate) fn parse_and_provision_vm_disks(
             })?;
             fs::create_dir_all(&disks_dir).map_err(|e| format!("mkdir disks dir: {e}"))?;
             let path = disks_dir.join(format!("{workload_id}-{}.raw", name.as_str()));
-            if !path.exists() {
-                let file = OpenOptions::new()
-                    .create(true)
-                    .write(true)
-                    .truncate(true)
-                    .open(&path)
-                    .map_err(|e| format!("create raw disk {}: {e}", path.display()))?;
-                file.set_len(sz.as_bytes())
-                    .map_err(|e| format!("size raw disk {}: {e}", path.display()))?;
+            match OpenOptions::new().create_new(true).write(true).open(&path) {
+                Ok(file) => {
+                    file.set_len(sz.as_bytes())
+                        .map_err(|e| format!("size raw disk {}: {e}", path.display()))?;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(format!("create raw disk {}: {e}", path.display())),
             }
             path.display().to_string()
         } else {

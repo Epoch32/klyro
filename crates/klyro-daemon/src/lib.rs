@@ -50,27 +50,37 @@ pub fn ensure_pki(pki_dir: &Path, node_id: u64) -> Result<PkiFiles> {
     let ca = ClusterCa::load_or_create(pki_dir, "klyro")?;
     let srv_cert = pki_dir.join("server.crt");
     let srv_key = pki_dir.join("server.key");
-    if !srv_cert.exists() || !srv_key.exists() {
-        ca.issue_server_cert(
-            &format!("klyrod-node-{node_id}"),
-            vec!["localhost".into(), "127.0.0.1".into()],
-        )?
-        .write_to(&srv_cert, &srv_key)?;
-    }
+    let (server_cert_pem, server_key_pem) =
+        match (std::fs::read_to_string(&srv_cert), std::fs::read_to_string(&srv_key)) {
+            (Ok(c), Ok(k)) => (c, k),
+            _ => {
+                let issued = ca.issue_server_cert(
+                    &format!("klyrod-node-{node_id}"),
+                    vec!["localhost".into(), "127.0.0.1".into()],
+                )?;
+                issued.write_to(&srv_cert, &srv_key)?;
+                (issued.cert_pem, issued.key_pem)
+            }
+        };
 
     let cli_cert = pki_dir.join("client.crt");
     let cli_key = pki_dir.join("client.key");
-    if !cli_cert.exists() || !cli_key.exists() {
-        ca.issue_client_cert("klyroctl-admin")?
-            .write_to(&cli_cert, &cli_key)?;
-    }
+    let (client_cert_pem, client_key_pem) =
+        match (std::fs::read_to_string(&cli_cert), std::fs::read_to_string(&cli_key)) {
+            (Ok(c), Ok(k)) => (c, k),
+            _ => {
+                let issued = ca.issue_client_cert("klyroctl-admin")?;
+                issued.write_to(&cli_cert, &cli_key)?;
+                (issued.cert_pem, issued.key_pem)
+            }
+        };
 
     Ok(PkiFiles {
         ca_cert_pem: ca.cert_pem(),
-        server_cert_pem: std::fs::read_to_string(&srv_cert)?,
-        server_key_pem: std::fs::read_to_string(&srv_key)?,
-        client_cert_pem: std::fs::read_to_string(&cli_cert)?,
-        client_key_pem: std::fs::read_to_string(&cli_key)?,
+        server_cert_pem,
+        server_key_pem,
+        client_cert_pem,
+        client_key_pem,
     })
 }
 
