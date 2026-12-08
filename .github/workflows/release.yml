@@ -15,6 +15,7 @@ permissions:
   contents: write
   pages: write
   id-token: write
+  actions: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -144,14 +145,11 @@ jobs:
           generate_release_notes: true
           files: release-out/*
 
-  publish-apt-repo:
-    name: Publish APT Repository (GitHub Pages)
+  build-apt-repo:
+    name: Build APT Repository & Pages Site
     needs: [meta, publish-release]
     if: needs.meta.outputs.prerelease == 'false'
     runs-on: ubuntu-24.04
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - name: Install APT repo tools
@@ -195,5 +193,30 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: pages-site
+
+  publish-apt-repo:
+    name: Publish APT Repository (GitHub Pages)
+    needs: [meta, build-apt-repo]
+    if: needs.meta.outputs.prerelease == 'false'
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: "pages"
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Wait for github-pages artifact registration
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 15); do
+            if gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" --jq '.artifacts[].name' | grep -qx 'github-pages'; then
+              echo "github-pages artifact metadata is ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::warning::github-pages artifact metadata not yet listed; attempting deployment anyway"
       - id: deployment
         uses: actions/deploy-pages@v4
