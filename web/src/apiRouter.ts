@@ -1,4 +1,5 @@
 import { signal } from "@epoch32/visage";
+import { apiFetch as routerFetch } from "./api";
 
 export interface VlanBridgeConfig {
   id: string;
@@ -164,30 +165,6 @@ export function cidrToSubnet(cidr: string): string {
   const mask = pfx === 0 ? 0 : (~0 << (32 - pfx)) >>> 0;
   const net = (num & mask) >>> 0;
   return `${(net >>> 24) & 255}.${(net >>> 16) & 255}.${(net >>> 8) & 255}.${net & 255}/${pfx}`;
-}
-
-async function routerFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {})
-    },
-    ...init
-  });
-  const text = await res.text();
-  let data: any = {};
-  if (text) {
-    try {
-      data = JSON.parse(text);
-    } catch {
-      data = { error: text };
-    }
-  }
-  if (!res.ok) {
-    throw new Error(data?.error || `HTTP ${res.status}`);
-  }
-  return data as T;
 }
 
 export const routerApi = {

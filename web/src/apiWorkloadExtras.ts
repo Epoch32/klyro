@@ -1,3 +1,4 @@
+import { apiFetch as jsonRequest } from "./api";
 import type {
   MigrateWorkloadResponse,
   WorkloadMetricsSnapshot,
@@ -71,30 +72,6 @@ export interface VmCheckpointInfo {
   disk_bytes: number;
   total_bytes: number;
   created_at_ms: number;
-}
-
-async function jsonRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {})
-    },
-    ...init
-  });
-  const text = await res.text();
-  let data: any = {};
-  if (text) {
-    try {
-      data = JSON.parse(text);
-    } catch {
-      data = { error: text };
-    }
-  }
-  if (!res.ok) {
-    throw new Error(data?.error || `HTTP ${res.status}`);
-  }
-  return data as T;
 }
 
 function fileQuery(root: string, path: string): string {

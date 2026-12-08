@@ -1,3 +1,5 @@
+import { apiFetch as req } from "./api";
+
 export interface BlocklistSourceInfo {
   id: string;
   name: string;
@@ -38,25 +40,6 @@ export interface DnsQueryLogSnapshot {
   top_blocked: DnsTopItem[];
   top_clients: DnsTopItem[];
   entries: DnsQueryEntry[];
-}
-
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    credentials: "include",
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
-    ...init
-  });
-  const text = await res.text();
-  let data: any = {};
-  if (text) {
-    try {
-      data = JSON.parse(text);
-    } catch {
-      data = { error: text };
-    }
-  }
-  if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
-  return data as T;
 }
 
 export const dnsFilterApi = {

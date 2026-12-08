@@ -1,6 +1,7 @@
 import { For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import { Download, RotateCcw, Shield, Upload } from "lucide-react";
+import { apiFetch as req } from "../../api";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { isAdmin, refreshCore } from "../../store";
 import { bindSelectValue } from "../../utils/selectSync";
@@ -14,25 +15,6 @@ interface RecoverySummary {
   secrets: number;
   data_files: string[];
   system_files: string[];
-}
-
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    credentials: "include",
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
-    ...init
-  });
-  const text = await res.text();
-  let data: any = {};
-  if (text) {
-    try {
-      data = JSON.parse(text);
-    } catch {
-      data = { error: text };
-    }
-  }
-  if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
-  return data as T;
 }
 
 export function ReincarnationTab() {
