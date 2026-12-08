@@ -37,24 +37,34 @@ fn dir_size_bytes(path: &Path) -> u64 {
     sum
 }
 
-async fn cow_copy_file(src: &Path, dst: &Path) -> Result<u64, String> {
+pub(crate) async fn cow_copy_file(src: &Path, dst: &Path) -> Result<u64, String> {
     if let Some(parent) = dst.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
     }
+    let mut tmp_os = dst.as_os_str().to_os_string();
+    tmp_os.push(".part");
+    let tmp = PathBuf::from(tmp_os);
     let out = Command::new("cp")
         .args(["--reflink=auto", "--sparse=always"])
         .arg(src)
-        .arg(dst)
+        .arg(&tmp)
         .output()
         .await;
     match out {
         Ok(o) if o.status.success() => {}
         _ => {
-            fs::copy(src, dst)
+            let _ = tokio::fs::remove_file(&tmp).await;
+            tokio::fs::copy(src, &tmp)
+                .await
                 .map_err(|e| format!("copy {} -> {} failed: {e}", src.display(), dst.display()))?;
         }
     }
-    Ok(fs::metadata(dst).map(|m| m.len()).unwrap_or(0))
+    tokio::fs::rename(&tmp, dst)
+        .await
+        .map_err(|e| format!("finalize {}: {e}", dst.display()))?;
+    Ok(tokio::fs::metadata(dst).await.map(|m| m.len()).unwrap_or(0))
 }
 
 impl WorkloadSupervisor {

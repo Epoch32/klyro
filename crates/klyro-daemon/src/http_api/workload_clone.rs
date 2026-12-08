@@ -50,30 +50,6 @@ fn sanitize_template_slug(raw: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
-async fn cow_copy_file(src: &std::path::Path, dst: &std::path::Path) -> Result<(), String> {
-    if let Some(parent) = dst.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("create parent dir: {e}"))?;
-    }
-    let tmp = dst.with_extension("raw.part");
-    let out = Command::new("cp")
-        .args(["--reflink=auto", "--sparse=always"])
-        .arg(src)
-        .arg(&tmp)
-        .output()
-        .await
-        .map_err(|e| format!("failed to spawn cp: {e}"))?;
-    if !out.status.success() {
-        let _ = fs::remove_file(&tmp);
-        return Err(format!(
-            "disk clone failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
-    fs::rename(&tmp, dst).map_err(|e| format!("finalize cloned disk: {e}"))?;
-    Ok(())
-}
-
-/// Instant Copy-on-Write (`--reflink=auto`) clone of a VM, LXC container, or OCI workload.
 pub(crate) async fn http_clone_workload(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
@@ -135,7 +111,7 @@ pub(crate) async fn http_clone_workload(
             let src_disk = svc.data_dir.join("disks").join(format!("{id}.raw"));
             let dst_disk = svc.data_dir.join("disks").join(format!("{new_id}.raw"));
             if src_disk.is_file() {
-                cow_copy_file(&src_disk, &dst_disk)
+                crate::workloads::live_state::cow_copy_file(&src_disk, &dst_disk)
                     .await
                     .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
                 disk_cloned = true;
@@ -279,10 +255,9 @@ pub(crate) async fn http_save_workload_template(
         ));
     }
 
-    cow_copy_file(&src_disk, &dst_img)
+    let size_bytes = crate::workloads::live_state::cow_copy_file(&src_disk, &dst_img)
         .await
         .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    let size_bytes = fs::metadata(&dst_img).map(|m| m.len()).unwrap_or(0);
 
     svc.tasks.record_instant(
         "workload.template",

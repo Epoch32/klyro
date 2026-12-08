@@ -221,11 +221,7 @@ async fn hotplug_lxc_nic(
     nic: &PlannedNic,
 ) -> Result<(), String> {
     klyro_sdn::ensure_sdn_bridge(&nic.bridge, nic.gateway, nic.prefix_len).await?;
-    let mut hash = 0x811c_9dc5_u32;
-    for b in format!("{id}:lxc{nic_idx}").as_bytes() {
-        hash ^= *b as u32;
-        hash = hash.wrapping_mul(0x0100_0193);
-    }
+    let hash = super::fnv1a_32(format!("{id}:lxc{nic_idx}").as_bytes());
     let host_veth = format!("nxl{:08x}", hash);
     let peer_veth = format!("nxg{:08x}", hash);
     let guest_if = format!("eth{nic_idx}");

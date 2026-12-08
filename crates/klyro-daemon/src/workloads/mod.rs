@@ -5,12 +5,13 @@ pub mod metrics;
 mod vm_net;
 
 pub use metrics::{WorkloadMetricSample, WorkloadMetricsSnapshot};
-pub(crate) use vm_net::{process_alive, tap_name_for, tap_name_for_nic};
+pub(crate) use vm_net::{fnv1a_32, process_alive, tap_name_for, tap_name_for_nic};
 
 use crate::system::ConsoleManager;
 use crate::system::router::{VlanBridgeConfig, vlan_sdn_network_name};
 use klyro_container::{OciHostConfig, plan_oci_launch};
 use klyro_core::manifest::{VmmKind, Workload};
+use klyro_core::types::NetworkRef;
 use klyro_lxc::{LxcExtraNic, LxcHostPaths, LxcNetConfig, plan_lxc_start, render_lxc_config};
 use klyro_sdn::Ipam;
 use klyro_vmm::{DualVmmDriver, deterministic_mac_indexed};
@@ -244,6 +245,46 @@ impl WorkloadSupervisor {
             .unwrap_or((Ipv4Addr::new(10, 88, 0, 2), 24, Ipv4Addr::new(10, 88, 0, 1)))
     }
 
+    fn plan_extra_nics(
+        &self,
+        id: &str,
+        primary_net: &str,
+        extra_networks: &[NetworkRef],
+        with_tap_mac: bool,
+    ) -> Vec<PlannedNic> {
+        let mut seen = vec![primary_net];
+        let mut extra_nics = Vec::new();
+        for net_ref in extra_networks {
+            let net_name = net_ref.as_str();
+            if seen.contains(&net_name) {
+                continue;
+            }
+            seen.push(net_name);
+            let nic_idx = extra_nics.len() + 1;
+            let owner = format!("{id}:nic{nic_idx}");
+            let (ip, prefix_len, gateway) = self.allocate_ip(&owner, net_name);
+            let bridge = self.bridge_for_network(net_name);
+            let (tap, mac) = if with_tap_mac {
+                (
+                    tap_name_for_nic(id, nic_idx),
+                    deterministic_mac_indexed(id, nic_idx),
+                )
+            } else {
+                (String::new(), String::new())
+            };
+            extra_nics.push(PlannedNic {
+                network: net_name.to_string(),
+                bridge,
+                ip,
+                prefix_len,
+                gateway,
+                tap,
+                mac,
+            });
+        }
+        extra_nics
+    }
+
     pub fn plan(&self, id: &str, workload: &Workload) -> Result<WorkloadPlan, String> {
         let log_path = self.logs_dir.join(format!("{id}.log"));
         let dns_name = workload
@@ -256,32 +297,9 @@ impl WorkloadSupervisor {
                 let (ip, prefix_len, gateway) = self.allocate_ip(id, vm.network.as_str());
                 let bridge = self.bridge_for_network(vm.network.as_str());
                 let tap = tap_name_for(id);
-                let mut seen = vec![vm.network.as_str().to_string()];
-                let mut extra_nics = Vec::new();
-                let mut extra_taps = Vec::new();
-                for net_ref in &vm.extra_networks {
-                    let net_name = net_ref.as_str();
-                    if seen.iter().any(|s| s == net_name) {
-                        continue;
-                    }
-                    seen.push(net_name.to_string());
-                    let nic_idx = extra_nics.len() + 1;
-                    let owner = format!("{id}:nic{nic_idx}");
-                    let (eip, eprefix, egw) = self.allocate_ip(&owner, net_name);
-                    let ebridge = self.bridge_for_network(net_name);
-                    let etap = tap_name_for_nic(id, nic_idx);
-                    let emac = deterministic_mac_indexed(id, nic_idx);
-                    extra_taps.push(etap.clone());
-                    extra_nics.push(PlannedNic {
-                        network: net_name.to_string(),
-                        bridge: ebridge,
-                        ip: eip,
-                        prefix_len: eprefix,
-                        gateway: egw,
-                        tap: etap,
-                        mac: emac,
-                    });
-                }
+                let extra_nics =
+                    self.plan_extra_nics(id, vm.network.as_str(), &vm.extra_networks, true);
+                let extra_taps: Vec<String> = extra_nics.iter().map(|n| n.tap.clone()).collect();
                 let launch = self
                     .vmm
                     .plan_launch_with_nics(id, vm, &tap, &extra_taps)
@@ -324,34 +342,16 @@ impl WorkloadSupervisor {
             Workload::Lxc(lxc) => {
                 let (ip, prefix_len, gateway) = self.allocate_ip(id, lxc.network.as_str());
                 let bridge = self.bridge_for_network(lxc.network.as_str());
-                let mut seen = vec![lxc.network.as_str().to_string()];
-                let mut extra_nics = Vec::new();
-                let mut lxc_extras = Vec::new();
-                for net_ref in &lxc.extra_networks {
-                    let net_name = net_ref.as_str();
-                    if seen.iter().any(|s| s == net_name) {
-                        continue;
-                    }
-                    seen.push(net_name.to_string());
-                    let nic_idx = extra_nics.len() + 1;
-                    let owner = format!("{id}:nic{nic_idx}");
-                    let (eip, eprefix, egw) = self.allocate_ip(&owner, net_name);
-                    let ebridge = self.bridge_for_network(net_name);
-                    lxc_extras.push(LxcExtraNic {
-                        bridge: ebridge.clone(),
-                        ip: eip,
-                        prefix_len: eprefix,
-                    });
-                    extra_nics.push(PlannedNic {
-                        network: net_name.to_string(),
-                        bridge: ebridge,
-                        ip: eip,
-                        prefix_len: eprefix,
-                        gateway: egw,
-                        tap: String::new(),
-                        mac: String::new(),
-                    });
-                }
+                let extra_nics =
+                    self.plan_extra_nics(id, lxc.network.as_str(), &lxc.extra_networks, false);
+                let lxc_extras: Vec<LxcExtraNic> = extra_nics
+                    .iter()
+                    .map(|n| LxcExtraNic {
+                        bridge: n.bridge.clone(),
+                        ip: n.ip,
+                        prefix_len: n.prefix_len,
+                    })
+                    .collect();
                 let net = LxcNetConfig {
                     bridge: bridge.clone(),
                     ip,

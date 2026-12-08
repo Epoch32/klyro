@@ -271,13 +271,17 @@ pub(crate) fn process_alive(pid: u32) -> bool {
     Path::new(&format!("/proc/{pid}")).exists()
 }
 
-pub(crate) fn tap_name_for(id: &str) -> String {
+pub(crate) fn fnv1a_32(bytes: &[u8]) -> u32 {
     let mut hash = 0x811c_9dc5_u32;
-    for b in id.as_bytes() {
+    for b in bytes {
         hash ^= *b as u32;
         hash = hash.wrapping_mul(0x0100_0193);
     }
-    format!("nxtap{:08x}", hash)
+    hash
+}
+
+pub(crate) fn tap_name_for(id: &str) -> String {
+    format!("nxtap{:08x}", fnv1a_32(id.as_bytes()))
 }
 
 pub(crate) fn tap_name_for_nic(id: &str, nic_index: usize) -> String {
