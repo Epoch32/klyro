@@ -28,13 +28,8 @@ pub struct LaunchPlan {
 
 /// Resolves a workload mount source (`host://...` or `offload.<id>`) to its host filesystem path.
 pub fn resolve_host_mount_path(source: &str) -> String {
-    if let Some(offload_id) = source.strip_prefix("offload.") {
-        format!("/run/klyro/fuse/{offload_id}")
-    } else if let Some(p) = source.strip_prefix("host://") {
-        p.to_string()
-    } else {
-        source.to_string()
-    }
+    klyro_core::util::resolve_host_mount_source(source, std::path::Path::new("/run/klyro/fuse"))
+        .unwrap_or_else(|| source.to_string())
 }
 
 /// Derives the stable VirtFS / VirtIO-FS mount tag shared between the hypervisor and guest OS.

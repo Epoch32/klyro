@@ -48,16 +48,8 @@ impl Default for LxcHostPaths {
 }
 
 pub fn resolve_mount_source(source: &str, paths: &LxcHostPaths) -> Result<String, LxcError> {
-    if let Some(offload_id) = source.strip_prefix("offload.") {
-        return Ok(paths.fuse_mount_root.join(offload_id).display().to_string());
-    }
-    if let Some(host_path) = source.strip_prefix("host://") {
-        return Ok(host_path.to_string());
-    }
-    if let Some(dataset) = source.strip_prefix("zfs://") {
-        return Ok(format!("/{dataset}"));
-    }
-    Err(LxcError::InvalidMountSource(source.into()))
+    klyro_core::util::resolve_host_mount_source(source, &paths.fuse_mount_root)
+        .ok_or_else(|| LxcError::InvalidMountSource(source.into()))
 }
 
 /// Renders a hardened LXC 5 container config with cgroups v2 limits, SDN veth, and offload hooks.
@@ -121,18 +113,16 @@ pub fn render_lxc_config(
         );
     }
 
-    if let Some(ffmpeg) = &spec.offload_hooks.ffmpeg_shim {
+    if spec.offload_hooks.ffmpeg_shim.is_some() {
         let _ = writeln!(
             cfg,
             "lxc.mount.entry = {} usr/local/bin/ffmpeg none bind,ro,create=file 0 0",
             paths.ffmpeg_shim_bin.display()
         );
-        let _ = writeln!(cfg, "lxc.environment = KLYRO_FFMPEG_ROUTE={}", ffmpeg.offload_id());
     }
 
-    if let Some(s3) = &spec.offload_hooks.s3_env_inject {
-        let _ = writeln!(cfg, "lxc.environment = AWS_ENDPOINT_URL=http://s3.offload.klyro");
-        let _ = writeln!(cfg, "lxc.environment = KLYRO_S3_ROUTE={}", s3.offload_id());
+    for (k, v) in spec.offload_hooks.env_vars() {
+        let _ = writeln!(cfg, "lxc.environment = {k}={v}");
     }
 
     Ok(cfg)

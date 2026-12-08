@@ -203,6 +203,21 @@ pub fn resolve_safe_path(
     Ok((resolved, clean_parts.join("/")))
 }
 
+/// Resolves a workload mount source URI (`offload.<id>`, `host://<path>`, `zfs://<dataset>`)
+/// to its host filesystem path, or `None` when the scheme is unrecognized.
+pub fn resolve_host_mount_source(source: &str, fuse_mount_root: &Path) -> Option<String> {
+    if let Some(offload_id) = source.strip_prefix("offload.") {
+        return Some(fuse_mount_root.join(offload_id).display().to_string());
+    }
+    if let Some(host_path) = source.strip_prefix("host://") {
+        return Some(host_path.to_string());
+    }
+    if let Some(dataset) = source.strip_prefix("zfs://") {
+        return Some(format!("/{dataset}"));
+    }
+    None
+}
+
 /// Strips ANSI CSI escape sequences and carriage returns from console/tool output.
 pub fn strip_ansi(input: &str) -> String {
     let mut out = String::with_capacity(input.len());

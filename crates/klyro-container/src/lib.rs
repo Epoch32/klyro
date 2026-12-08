@@ -41,16 +41,8 @@ pub struct ContainerLaunchPlan {
 }
 
 fn resolve_mount_source(source: &str, cfg: &OciHostConfig) -> Result<String, ContainerError> {
-    if let Some(offload_id) = source.strip_prefix("offload.") {
-        return Ok(cfg.fuse_mount_root.join(offload_id).display().to_string());
-    }
-    if let Some(host_path) = source.strip_prefix("host://") {
-        return Ok(host_path.to_string());
-    }
-    if let Some(dataset) = source.strip_prefix("zfs://") {
-        return Ok(format!("/{dataset}"));
-    }
-    Err(ContainerError::InvalidMountSource(source.into()))
+    klyro_core::util::resolve_host_mount_source(source, &cfg.fuse_mount_root)
+        .ok_or_else(|| ContainerError::InvalidMountSource(source.into()))
 }
 
 /// Plans a `containerd` (`ctr`) launch command using the Rust `youki` OCI runtime + offload hooks.
@@ -90,21 +82,17 @@ pub fn plan_oci_launch(
         args.push(format!("type=bind,src={src},dst={guest_path},options={opts}"));
     }
 
-    if let Some(ffmpeg) = &spec.offload_hooks.ffmpeg_shim {
+    if spec.offload_hooks.ffmpeg_shim.is_some() {
         args.push("--mount".into());
         args.push(format!(
             "type=bind,src={},dst=/usr/local/bin/ffmpeg,options=rbind:ro",
             cfg.ffmpeg_shim_bin.display()
         ));
-        args.push("--env".into());
-        args.push(format!("KLYRO_FFMPEG_ROUTE={}", ffmpeg.offload_id()));
     }
 
-    if let Some(s3) = &spec.offload_hooks.s3_env_inject {
+    for (k, v) in spec.offload_hooks.env_vars() {
         args.push("--env".into());
-        args.push("AWS_ENDPOINT_URL=http://s3.offload.klyro".into());
-        args.push("--env".into());
-        args.push(format!("KLYRO_S3_ROUTE={}", s3.offload_id()));
+        args.push(format!("{k}={v}"));
     }
 
     args.push(spec.image.clone());

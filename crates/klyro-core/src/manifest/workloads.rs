@@ -85,6 +85,21 @@ pub struct OffloadHooks {
     pub s3_env_inject: Option<OffloadRef>,
 }
 
+impl OffloadHooks {
+    /// Returns environment variables injected into containers/guests for enabled offload hooks.
+    pub fn env_vars(&self) -> Vec<(&'static str, String)> {
+        let mut vars = Vec::new();
+        if let Some(ffmpeg) = &self.ffmpeg_shim {
+            vars.push(("KLYRO_FFMPEG_ROUTE", ffmpeg.offload_id().to_string()));
+        }
+        if let Some(s3) = &self.s3_env_inject {
+            vars.push(("AWS_ENDPOINT_URL", "http://s3.offload.klyro".into()));
+            vars.push(("KLYRO_S3_ROUTE", s3.offload_id().to_string()));
+        }
+        vars
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VmDisk {
