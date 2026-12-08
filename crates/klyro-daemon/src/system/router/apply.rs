@@ -1,7 +1,7 @@
 use super::nft::{render_router_nft, render_wg_exit_conf};
 use super::{RouterConfig, VlanBridgeConfig, VpnExitGateway, VpnGatewayView};
 use crate::system::host::{binary_exists, resolve_binary};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;
 use std::process::Stdio;
@@ -344,51 +344,61 @@ async fn run_cmd(bin: &Path, args: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
-/// Probes live WireGuard interface telemetry (`wg show <iface> dump`) for outbound exit gateways.
+/// Probes live WireGuard interface telemetry (`wg show all dump`) in a single invocation.
 pub async fn probe_vpn_gateways(gws: &[VpnExitGateway]) -> Vec<VpnGatewayView> {
-    let wg_bin = resolve_binary("wg");
-    let mut views = Vec::with_capacity(gws.len());
-    for gw in gws {
-        let mut active = false;
-        let mut rx_bytes = 0u64;
-        let mut tx_bytes = 0u64;
-        let mut latest_handshake_epoch = 0u64;
-        if let Some(ref bin) = wg_bin
-            && let Ok(out) = Command::new(bin)
-                .args(["show", &gw.interface, "dump"])
-                .output()
-                .await
-            && out.status.success()
-        {
-            active = true;
-            let text = String::from_utf8_lossy(&out.stdout);
-            if let Some(peer_line) = text.lines().nth(1) {
-                let cols: Vec<&str> = peer_line.split('\t').collect();
-                if cols.len() >= 7 {
-                    latest_handshake_epoch = cols[4].parse().unwrap_or(0);
-                    rx_bytes = cols[5].parse().unwrap_or(0);
-                    tx_bytes = cols[6].parse().unwrap_or(0);
-                }
+    let mut by_iface = HashMap::new();
+    if !gws.is_empty()
+        && let Some(bin) = resolve_binary("wg")
+        && let Ok(out) = Command::new(bin).args(["show", "all", "dump"]).output().await
+        && out.status.success()
+    {
+        by_iface = parse_wg_all_dump(&String::from_utf8_lossy(&out.stdout));
+    }
+
+    gws.iter()
+        .map(|gw| {
+            let stats = by_iface.get(gw.interface.as_str()).copied();
+            let (active, (latest_handshake_epoch, rx_bytes, tx_bytes)) = match stats {
+                Some(s) => (true, s),
+                None => (false, (0, 0, 0)),
+            };
+            VpnGatewayView {
+                id: gw.id.clone(),
+                name: gw.name.clone(),
+                interface: gw.interface.clone(),
+                table_id: gw.table_id,
+                address: gw.address.clone(),
+                peer_public_key: gw.peer_public_key.clone(),
+                endpoint: gw.endpoint.clone(),
+                dns: gw.dns.clone(),
+                mtu: gw.mtu,
+                enabled: gw.enabled,
+                active,
+                rx_bytes,
+                tx_bytes,
+                latest_handshake_epoch,
+            }
+        })
+        .collect()
+}
+
+fn parse_wg_all_dump(text: &str) -> HashMap<String, (u64, u64, u64)> {
+    let mut map: HashMap<String, (u64, u64, u64)> = HashMap::new();
+    for line in text.lines() {
+        let cols: Vec<&str> = line.split('\t').collect();
+        if cols.len() >= 2 && !cols[0].is_empty() {
+            let entry = map.entry(cols[0].to_string()).or_insert((0, 0, 0));
+            if cols.len() >= 8 {
+                let hs = cols[5].parse().unwrap_or(0);
+                let rx = cols[6].parse().unwrap_or(0);
+                let tx = cols[7].parse().unwrap_or(0);
+                entry.0 = entry.0.max(hs);
+                entry.1 += rx;
+                entry.2 += tx;
             }
         }
-        views.push(VpnGatewayView {
-            id: gw.id.clone(),
-            name: gw.name.clone(),
-            interface: gw.interface.clone(),
-            table_id: gw.table_id,
-            address: gw.address.clone(),
-            peer_public_key: gw.peer_public_key.clone(),
-            endpoint: gw.endpoint.clone(),
-            dns: gw.dns.clone(),
-            mtu: gw.mtu,
-            enabled: gw.enabled,
-            active,
-            rx_bytes,
-            tx_bytes,
-            latest_handshake_epoch,
-        });
     }
-    views
+    map
 }
 
 /// Returns the live IPv4 main routing table from `ip -4 route show`.
@@ -429,4 +439,16 @@ pub async fn probe_kernel_rules() -> Vec<String> {
         .take(64)
         .map(ToString::to_string)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_wg_show_all_dump_counters() {
+        let raw = "wg-exit-0\tpriv\tpub\t0\toff\nwg-exit-0\tpeer\t(none)\t1.2.3.4:51820\t0.0.0.0/0\t1700000000\t1024\t2048\t25\n";
+        let m = parse_wg_all_dump(raw);
+        assert_eq!(m.get("wg-exit-0"), Some(&(1700000000, 1024, 2048)));
+    }
 }
