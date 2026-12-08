@@ -93,10 +93,11 @@ impl S3GatewayState {
         };
         let etag = sha256_etag(&body);
         let cache_key = format!("{bucket}/{key}");
-        if let Err(e) = self
+        let (body, cache_res) = self
             .cache
-            .put(&cache_key, &body, etag.clone(), content_type.clone())
-        {
+            .put_async(cache_key, body, etag.clone(), content_type.clone())
+            .await;
+        if let Err(e) = cache_res {
             return Err((StatusCode::INTERNAL_SERVER_ERROR, "InternalError", e.to_string()));
         }
 
@@ -204,7 +205,7 @@ impl S3GatewayState {
         };
         let cache_key = format!("{bucket}/{key}");
 
-        if let Ok(Some(hit)) = self.cache.get(&cache_key) {
+        if let Ok(Some(hit)) = self.cache.get_async(cache_key.clone()).await {
             return Ok(GatewayObjectData {
                 bytes: hit.bytes,
                 etag: hit.etag,
@@ -258,12 +259,15 @@ impl S3GatewayState {
                             obj.bytes.len() as u64,
                             0.0,
                         );
-                        let _ = self.cache.put(
-                            &cache_key,
-                            &plaintext,
-                            obj.etag.clone(),
-                            obj.content_type.clone(),
-                        );
+                        let (plaintext, _) = self
+                            .cache
+                            .put_async(
+                                cache_key,
+                                plaintext,
+                                obj.etag.clone(),
+                                obj.content_type.clone(),
+                            )
+                            .await;
                         Ok(GatewayObjectData {
                             bytes: plaintext,
                             etag: obj.etag,
@@ -290,7 +294,7 @@ impl S3GatewayState {
         let Some(bcfg) = self.bucket(bucket) else {
             return Err((StatusCode::NOT_FOUND, "NoSuchBucket", "bucket not configured".into()));
         };
-        self.cache.delete(&format!("{bucket}/{key}"));
+        self.cache.delete_async(format!("{bucket}/{key}")).await;
         let req = RouteRequest::simple(&bcfg.route_id, "s3", "delete_object");
         if let Ok(decision) = self.router.route(&req) {
             if let RouteAction::RouteBackend(target_id) = decision.action {

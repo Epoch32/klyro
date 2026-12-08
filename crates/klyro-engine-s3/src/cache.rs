@@ -161,6 +161,40 @@ impl DiskLruCache {
         }
     }
 
+    pub async fn get_async(&self, cache_key: String) -> Result<Option<CachedObject>, S3Error> {
+        let cache = self.clone();
+        tokio::task::spawn_blocking(move || cache.get(&cache_key))
+            .await
+            .map_err(|e| S3Error::Io(std::io::Error::other(e.to_string())))?
+    }
+
+    pub async fn put_async(
+        &self,
+        cache_key: String,
+        bytes: Vec<u8>,
+        etag: String,
+        content_type: String,
+    ) -> (Vec<u8>, Result<(), S3Error>) {
+        let cache = self.clone();
+        match tokio::task::spawn_blocking(move || {
+            let res = cache.put(&cache_key, &bytes, etag, content_type);
+            (bytes, res)
+        })
+        .await
+        {
+            Ok(pair) => pair,
+            Err(e) => (
+                Vec::new(),
+                Err(S3Error::Io(std::io::Error::other(e.to_string()))),
+            ),
+        }
+    }
+
+    pub async fn delete_async(&self, cache_key: String) {
+        let cache = self.clone();
+        let _ = tokio::task::spawn_blocking(move || cache.delete(&cache_key)).await;
+    }
+
     pub fn list_prefix(&self, prefix: &str) -> Vec<(String, u64, String)> {
         self.inner
             .read()
