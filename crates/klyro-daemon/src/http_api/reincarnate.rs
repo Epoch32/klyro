@@ -32,7 +32,10 @@ pub(crate) async fn http_recovery_status(
     State(svc): State<ControlService>,
     _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    let summary = collect_reincarnation_payload(&svc).summarize();
+    let svc_bg = svc.clone();
+    let summary = tokio::task::spawn_blocking(move || collect_reincarnation_payload(&svc_bg).summarize())
+        .await
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let s3_routes: Vec<String> = svc
         .raft
         .state()
@@ -52,10 +55,17 @@ pub(crate) async fn http_export_recovery(
     _auth: super::RequireAdmin,
     Json(body): Json<ExportRecoveryBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    let payload = collect_reincarnation_payload(&svc);
-    let summary = payload.summarize();
-    let bundle = seal_reincarnation_bundle(&payload, body.passphrase.trim())
-        .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
+    let svc_bg = svc.clone();
+    let passphrase = body.passphrase.trim().to_string();
+    let (summary, bundle) = tokio::task::spawn_blocking(move || {
+        let payload = collect_reincarnation_payload(&svc_bg);
+        let summary = payload.summarize();
+        let bundle = seal_reincarnation_bundle(&payload, &passphrase)?;
+        Ok::<_, String>((summary, bundle))
+    })
+    .await
+    .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
 
     let filename = format!(
         "klyro-recovery-{}-{}.klyro.json",
@@ -113,7 +123,11 @@ pub(crate) async fn http_restore_recovery(
     _auth: super::RequireAdmin,
     Json(body): Json<RestoreRecoveryBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    let payload = open_reincarnation_bundle(&body.bundle, body.passphrase.trim())
+    let bundle = body.bundle;
+    let passphrase = body.passphrase.trim().to_string();
+    let payload = tokio::task::spawn_blocking(move || open_reincarnation_bundle(&bundle, &passphrase))
+        .await
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     let summary = apply_reincarnation_payload(&svc, &payload, body.dry_run)
         .await
