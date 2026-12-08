@@ -68,20 +68,7 @@ pub fn load_lldap_state(data_dir: &Path) -> Option<LldapStoredState> {
 }
 
 fn save_lldap_state(data_dir: &Path, st: &LldapStoredState) -> Result<(), String> {
-    let p = state_path(data_dir);
-    if let Some(parent) = p.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let json = serde_json::to_string_pretty(st).map_err(|e| e.to_string())?;
-    let tmp = p.with_extension("json.tmp");
-    fs::write(&tmp, json).map_err(|e| format!("write lldap.json: {e}"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
-    }
-    fs::rename(&tmp, &p).map_err(|e| format!("rename lldap.json: {e}"))?;
-    Ok(())
+    klyro_core::util::save_json_atomic(&state_path(data_dir), st, Some(0o600))
 }
 
 pub fn is_lldap_installed() -> bool {

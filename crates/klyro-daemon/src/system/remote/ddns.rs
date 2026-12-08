@@ -115,16 +115,11 @@ fn store_path(data_dir: &Path) -> PathBuf {
 }
 
 pub fn load_ddns_records(data_dir: &Path) -> Vec<DdnsRecord> {
-    let Ok(raw) = std::fs::read_to_string(store_path(data_dir)) else {
-        return Vec::new();
-    };
-    serde_json::from_str(&raw).unwrap_or_default()
+    klyro_core::util::load_json_or_default(&store_path(data_dir))
 }
 
 fn save_ddns_records(data_dir: &Path, list: &[DdnsRecord]) -> Result<(), String> {
-    std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
-    let json = serde_json::to_string_pretty(list).map_err(|e| e.to_string())?;
-    std::fs::write(store_path(data_dir), json).map_err(|e| e.to_string())
+    klyro_core::util::save_json_atomic(&store_path(data_dir), &list, None)
 }
 
 pub fn list_ddns_views(data_dir: &Path) -> Vec<DdnsRecordView> {

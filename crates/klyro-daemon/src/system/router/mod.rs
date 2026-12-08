@@ -485,18 +485,6 @@ impl RouterManager {
     }
 
     fn save_config(&self, cfg: &RouterConfig) -> Result<(), String> {
-        if let Some(parent) = self.file_path.parent() {
-            fs::create_dir_all(parent).map_err(|e| format!("mkdir router dir: {e}"))?;
-        }
-        let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
-        let tmp = self.file_path.with_extension("json.tmp");
-        fs::write(&tmp, json).map_err(|e| format!("write router.json: {e}"))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
-        }
-        fs::rename(&tmp, &self.file_path).map_err(|e| format!("rename router.json: {e}"))?;
-        Ok(())
+        klyro_core::util::save_json_atomic(&self.file_path, cfg, Some(0o600))
     }
 }

@@ -150,14 +150,7 @@ impl WireGuardManager {
     }
 
     fn persist(&self, cfg: &WireGuardConfig) -> Result<(), String> {
-        if let Some(parent) = self.state_path.parent() {
-            fs::create_dir_all(parent).map_err(|e| format!("create wireguard dir: {e}"))?;
-        }
-        let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
-        let tmp = self.state_path.with_extension("json.tmp");
-        fs::write(&tmp, json).map_err(|e| format!("write wireguard config: {e}"))?;
-        fs::rename(&tmp, &self.state_path).map_err(|e| format!("rename wireguard config: {e}"))?;
-        Ok(())
+        klyro_core::util::save_json_atomic(&self.state_path, cfg, Some(0o600))
     }
 
     pub async fn snapshot(

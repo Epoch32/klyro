@@ -104,10 +104,7 @@ fn config_path(data_dir: &Path) -> PathBuf {
 }
 
 pub fn load_power_pricing(data_dir: &Path) -> PowerPricingConfig {
-    let Ok(raw) = std::fs::read_to_string(config_path(data_dir)) else {
-        return PowerPricingConfig::default();
-    };
-    serde_json::from_str(&raw).unwrap_or_default()
+    klyro_core::util::load_json_or_default(&config_path(data_dir))
 }
 
 pub fn save_power_pricing(
@@ -130,9 +127,7 @@ pub fn save_power_pricing(
     {
         return Err("smart_plug_url must start with http:// or https://".into());
     }
-    std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
-    let json = serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?;
-    std::fs::write(config_path(data_dir), json).map_err(|e| e.to_string())?;
+    klyro_core::util::save_json_atomic(&config_path(data_dir), &cfg, None)?;
     Ok(cfg)
 }
 

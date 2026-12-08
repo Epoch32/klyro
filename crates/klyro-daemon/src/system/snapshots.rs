@@ -42,20 +42,11 @@ impl LocalSnapshotManager {
     }
 
     fn load_index(&self) -> SnapshotsIndex {
-        fs::read_to_string(self.index_path())
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+        klyro_core::util::load_json_or_default(&self.index_path())
     }
 
     fn save_index(&self, idx: &SnapshotsIndex) {
-        let _ = fs::create_dir_all(&self.root_dir);
-        if let Ok(json) = serde_json::to_string_pretty(idx) {
-            let tmp = self.index_path().with_extension("json.tmp");
-            if fs::write(&tmp, &json).is_ok() {
-                let _ = fs::rename(&tmp, self.index_path());
-            }
-        }
+        let _ = klyro_core::util::save_json_atomic(&self.index_path(), idx, None);
     }
 
     pub fn list_for_workload(&self, workload_id: &str) -> Vec<LocalSnapshotRecord> {

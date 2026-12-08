@@ -146,16 +146,11 @@ fn store_path(data_dir: &Path) -> PathBuf {
 }
 
 fn load_targets(data_dir: &Path) -> Vec<IscsiTarget> {
-    let Ok(raw) = std::fs::read_to_string(store_path(data_dir)) else {
-        return Vec::new();
-    };
-    serde_json::from_str(&raw).unwrap_or_default()
+    klyro_core::util::load_json_or_default(&store_path(data_dir))
 }
 
 fn save_targets(data_dir: &Path, list: &[IscsiTarget]) -> Result<(), String> {
-    std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
-    let json = serde_json::to_string_pretty(list).map_err(|e| e.to_string())?;
-    std::fs::write(store_path(data_dir), json).map_err(|e| e.to_string())
+    klyro_core::util::save_json_atomic(&store_path(data_dir), &list, None)
 }
 
 fn targetcli_present() -> bool {

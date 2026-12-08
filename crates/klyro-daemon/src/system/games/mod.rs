@@ -7,7 +7,6 @@ pub mod runtime;
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -147,20 +146,9 @@ pub fn validate_server_id(raw: &str) -> Result<String, String> {
 }
 
 pub fn load_registry(data_dir: &Path) -> Vec<GameServerRecord> {
-    let path = games_root(data_dir).join("registry.json");
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    klyro_core::util::load_json_or_default(&games_root(data_dir).join("registry.json"))
 }
 
 pub fn save_registry(data_dir: &Path, items: &[GameServerRecord]) -> Result<(), String> {
-    let root = games_root(data_dir);
-    fs::create_dir_all(&root).map_err(|e| format!("mkdir games dir: {e}"))?;
-    let path = root.join("registry.json");
-    let tmp = root.join("registry.json.tmp");
-    let json = serde_json::to_string_pretty(items).map_err(|e| e.to_string())?;
-    fs::write(&tmp, json).map_err(|e| format!("write games registry: {e}"))?;
-    fs::rename(&tmp, &path).map_err(|e| format!("rename games registry: {e}"))?;
-    Ok(())
+    klyro_core::util::save_json_atomic(&games_root(data_dir).join("registry.json"), &items, None)
 }

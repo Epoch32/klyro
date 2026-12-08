@@ -80,10 +80,7 @@ fn cfg_path(data_dir: &Path) -> PathBuf {
 }
 
 pub fn load_ups_config(data_dir: &Path) -> UpsConfig {
-    let Ok(raw) = std::fs::read_to_string(cfg_path(data_dir)) else {
-        return UpsConfig::default();
-    };
-    serde_json::from_str(&raw).unwrap_or_default()
+    klyro_core::util::load_json_or_default(&cfg_path(data_dir))
 }
 
 pub fn validate_ups_name(raw: &str) -> Result<String, String> {
@@ -107,9 +104,7 @@ pub fn save_ups_config(data_dir: &Path, mut cfg: UpsConfig) -> Result<UpsConfig,
     }
     cfg.shutdown_battery_pct = cfg.shutdown_battery_pct.clamp(5, 90);
     cfg.shutdown_runtime_secs = cfg.shutdown_runtime_secs.clamp(60, 7200);
-    std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
-    let json = serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?;
-    std::fs::write(cfg_path(data_dir), json).map_err(|e| e.to_string())?;
+    klyro_core::util::save_json_atomic(&cfg_path(data_dir), &cfg, None)?;
     Ok(cfg)
 }
 

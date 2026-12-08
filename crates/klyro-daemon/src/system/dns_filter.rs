@@ -152,13 +152,7 @@ impl DnsFilterManager {
     }
 
     pub fn save_config(&self, cfg: &DnsFilterConfig) -> Result<(), String> {
-        if let Some(p) = self.config_path.parent() {
-            fs::create_dir_all(p).map_err(|e| e.to_string())?;
-        }
-        let body = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
-        let tmp = self.config_path.with_extension("json.tmp");
-        fs::write(&tmp, body).map_err(|e| e.to_string())?;
-        fs::rename(&tmp, &self.config_path).map_err(|e| e.to_string())?;
+        klyro_core::util::save_json_atomic(&self.config_path, cfg, None)?;
         *self.config.write().expect("dns filter write") = cfg.clone();
         Ok(())
     }

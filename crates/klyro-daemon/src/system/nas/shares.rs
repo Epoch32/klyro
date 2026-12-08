@@ -118,16 +118,11 @@ fn store_path(data_dir: &Path) -> PathBuf {
 }
 
 pub fn load_shares(data_dir: &Path) -> Vec<NasShare> {
-    let Ok(raw) = std::fs::read_to_string(store_path(data_dir)) else {
-        return Vec::new();
-    };
-    serde_json::from_str(&raw).unwrap_or_default()
+    klyro_core::util::load_json_or_default(&store_path(data_dir))
 }
 
 pub fn save_shares(data_dir: &Path, shares: &[NasShare]) -> Result<(), String> {
-    std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
-    let json = serde_json::to_string_pretty(shares).map_err(|e| e.to_string())?;
-    std::fs::write(store_path(data_dir), json).map_err(|e| e.to_string())
+    klyro_core::util::save_json_atomic(&store_path(data_dir), &shares, None)
 }
 
 pub fn render_smb_shares_conf(shares: &[NasShare]) -> String {

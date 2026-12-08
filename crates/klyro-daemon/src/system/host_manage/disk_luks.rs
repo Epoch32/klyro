@@ -97,19 +97,11 @@ fn store_path(data_dir: &Path) -> PathBuf {
 }
 
 fn load_store(data_dir: &Path) -> BTreeMap<String, StoredLuksRecord> {
-    let Ok(raw) = std::fs::read_to_string(store_path(data_dir)) else {
-        return BTreeMap::new();
-    };
-    serde_json::from_str(&raw).unwrap_or_default()
+    klyro_core::util::load_json_or_default(&store_path(data_dir))
 }
 
 fn save_store(data_dir: &Path, map: &BTreeMap<String, StoredLuksRecord>) -> Result<(), String> {
-    let path = store_path(data_dir);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let json = serde_json::to_string_pretty(map).map_err(|e| e.to_string())?;
-    std::fs::write(&path, json).map_err(|e| format!("failed to write {}: {e}", path.display()))
+    klyro_core::util::save_json_atomic(&store_path(data_dir), map, Some(0o600))
 }
 
 fn generate_random_key_hex() -> Result<String, String> {

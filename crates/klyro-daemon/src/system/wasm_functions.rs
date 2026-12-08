@@ -165,13 +165,7 @@ impl WasmFunctionsManager {
     }
 
     fn save_map(&self, map: &BTreeMap<String, WasmFunctionSpec>) -> Result<(), String> {
-        if let Some(p) = self.store_path.parent() {
-            fs::create_dir_all(p).map_err(|e| e.to_string())?;
-        }
-        let body = serde_json::to_string_pretty(map).map_err(|e| e.to_string())?;
-        let tmp = self.store_path.with_extension("json.tmp");
-        fs::write(&tmp, body).map_err(|e| e.to_string())?;
-        fs::rename(&tmp, &self.store_path).map_err(|e| e.to_string())
+        klyro_core::util::save_json_atomic(&self.store_path, map, None)
     }
 }
 

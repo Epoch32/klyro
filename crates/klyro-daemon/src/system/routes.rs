@@ -133,13 +133,7 @@ impl PublishedRoutesManager {
     }
 
     fn save_config(&self, next: &RoutesConfig) -> Result<(), String> {
-        if let Some(parent) = self.config_path.parent() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        let body = serde_json::to_string_pretty(next).map_err(|e| e.to_string())?;
-        let tmp = self.config_path.with_extension("json.part");
-        fs::write(&tmp, body).map_err(|e| e.to_string())?;
-        fs::rename(&tmp, &self.config_path).map_err(|e| e.to_string())?;
+        klyro_core::util::save_json_atomic(&self.config_path, next, None)?;
         *self.config.write().expect("routes config lock") = next.clone();
         Ok(())
     }
@@ -234,13 +228,7 @@ impl PublishedRoutesManager {
     }
 
     fn save_map(&self, next: &BTreeMap<String, PublishedRoute>) -> Result<(), String> {
-        if let Some(parent) = self.store_path.parent() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        let body = serde_json::to_string_pretty(next).map_err(|e| e.to_string())?;
-        let tmp = self.store_path.with_extension("json.part");
-        fs::write(&tmp, body).map_err(|e| e.to_string())?;
-        fs::rename(&tmp, &self.store_path).map_err(|e| e.to_string())?;
+        klyro_core::util::save_json_atomic(&self.store_path, next, None)?;
         *self.routes.write().expect("routes lock") = next.clone();
         Ok(())
     }

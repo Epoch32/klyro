@@ -189,15 +189,7 @@ impl BackupManager {
     }
 
     fn flush_locked(&self, state: &BackupsStateFile) {
-        if let Some(parent) = self.file_path.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        if let Ok(json) = serde_json::to_string_pretty(state) {
-            let tmp = self.file_path.with_extension("json.tmp");
-            if fs::write(&tmp, json).is_ok() {
-                let _ = fs::rename(&tmp, &self.file_path);
-            }
-        }
+        let _ = klyro_core::util::save_json_atomic(&self.file_path, state, None);
     }
 }
 

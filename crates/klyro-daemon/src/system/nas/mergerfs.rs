@@ -140,23 +140,15 @@ fn snapraid_store_path(data_dir: &Path) -> PathBuf {
 }
 
 pub fn load_mergerfs_specs(data_dir: &Path) -> Vec<MergerfsPoolSpec> {
-    let Ok(raw) = std::fs::read_to_string(mergerfs_store_path(data_dir)) else {
-        return Vec::new();
-    };
-    serde_json::from_str(&raw).unwrap_or_default()
+    klyro_core::util::load_json_or_default(&mergerfs_store_path(data_dir))
 }
 
 fn save_mergerfs_specs(data_dir: &Path, list: &[MergerfsPoolSpec]) -> Result<(), String> {
-    std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
-    let json = serde_json::to_string_pretty(list).map_err(|e| e.to_string())?;
-    std::fs::write(mergerfs_store_path(data_dir), json).map_err(|e| e.to_string())
+    klyro_core::util::save_json_atomic(&mergerfs_store_path(data_dir), &list, None)
 }
 
 pub fn load_snapraid_config(data_dir: &Path) -> SnapraidConfig {
-    let Ok(raw) = std::fs::read_to_string(snapraid_store_path(data_dir)) else {
-        return SnapraidConfig::default();
-    };
-    serde_json::from_str(&raw).unwrap_or_default()
+    klyro_core::util::load_json_or_default(&snapraid_store_path(data_dir))
 }
 
 pub fn render_mergerfs_fstab_line(spec: &MergerfsPoolSpec) -> String {
@@ -402,9 +394,7 @@ pub fn save_snapraid_config(data_dir: &Path, cfg: SnapraidConfig) -> Result<Stri
         validate_pool_id(&d.name)?;
         validate_abs_path(&d.path)?;
     }
-    std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
-    let json = serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?;
-    std::fs::write(snapraid_store_path(data_dir), json).map_err(|e| e.to_string())?;
+    klyro_core::util::save_json_atomic(&snapraid_store_path(data_dir), &cfg, None)?;
     let conf = render_snapraid_conf(&cfg);
     if let Err(e) = std::fs::write("/etc/snapraid.conf", &conf) {
         return Err(format!(

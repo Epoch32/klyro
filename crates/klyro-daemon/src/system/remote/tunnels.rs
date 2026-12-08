@@ -57,10 +57,7 @@ fn cf_cfg_path(data_dir: &Path) -> PathBuf {
 }
 
 fn load_cf_cfg(data_dir: &Path) -> CloudflaredConfig {
-    std::fs::read_to_string(cf_cfg_path(data_dir))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    klyro_core::util::load_json_or_default(&cf_cfg_path(data_dir))
 }
 
 pub async fn inspect_cloudflared_status(data_dir: &Path) -> CloudflaredStatus {
@@ -98,9 +95,7 @@ pub async fn update_cloudflared(
                 .map_err(|e| format!("Vault seal failed: {e}"))?,
         );
     }
-    std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
-    let json = serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?;
-    std::fs::write(cf_cfg_path(data_dir), json).map_err(|e| e.to_string())?;
+    klyro_core::util::save_json_atomic(&cf_cfg_path(data_dir), &cfg, Some(0o600))?;
 
     if !crate::system::host::binary_exists("cloudflared") {
         return Ok(inspect_cloudflared_status(data_dir).await);

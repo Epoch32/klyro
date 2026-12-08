@@ -71,15 +71,7 @@ impl CloudMountManager {
     fn persist(&self) {
         let map = self.specs.read().expect("cloud mounts lock").clone();
         let file = CloudMountsFile { mounts: map };
-        if let Some(parent) = self.state_path.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        if let Ok(json) = serde_json::to_string_pretty(&file) {
-            let tmp = self.state_path.with_extension("json.tmp");
-            if fs::write(&tmp, &json).is_ok() {
-                let _ = fs::rename(&tmp, &self.state_path);
-            }
-        }
+        let _ = klyro_core::util::save_json_atomic(&self.state_path, &file, None);
     }
 
     pub fn upsert(&self, spec: CloudMountSpec) -> CloudMountSpec {

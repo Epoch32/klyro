@@ -215,15 +215,7 @@ pub fn load_managed_config(data_dir: &Path) -> AutheliaManagedConfig {
 }
 
 pub fn save_managed_config(data_dir: &Path, cfg: &AutheliaManagedConfig) -> Result<(), String> {
-    let path = data_dir.join("authelia.json");
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, json).map_err(|e| format!("write authelia.json: {e}"))?;
-    fs::rename(&tmp, &path).map_err(|e| format!("rename authelia.json: {e}"))?;
-    Ok(())
+    klyro_core::util::save_json_atomic(&data_dir.join("authelia.json"), cfg, None)
 }
 
 /// Validates rendered config against `authelia validate-config` before atomically applying and restarting.

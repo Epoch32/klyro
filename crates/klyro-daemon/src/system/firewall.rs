@@ -261,11 +261,7 @@ impl FirewallManager {
 
     async fn persist_and_apply(&self) -> Result<(), String> {
         let cfg = self.config.read().expect("fw read").clone();
-        if let Some(parent) = self.file_path.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        let json = serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?;
-        fs::write(&self.file_path, json).map_err(|e| format!("failed to write firewall.json: {e}"))?;
+        klyro_core::util::save_json_atomic(&self.file_path, &cfg, None)?;
 
         if !binary_exists("nft") {
             let msg = "nftables (nft) is not installed on this host — rules saved to disk only".to_string();

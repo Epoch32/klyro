@@ -105,16 +105,11 @@ fn store_path(data_dir: &Path) -> PathBuf {
 }
 
 fn load_store(data_dir: &Path) -> ReplicationStore {
-    let Ok(raw) = std::fs::read_to_string(store_path(data_dir)) else {
-        return ReplicationStore::default();
-    };
-    serde_json::from_str(&raw).unwrap_or_default()
+    klyro_core::util::load_json_or_default(&store_path(data_dir))
 }
 
 fn save_store(data_dir: &Path, store: &ReplicationStore) -> Result<(), String> {
-    std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
-    let json = serde_json::to_string_pretty(store).map_err(|e| e.to_string())?;
-    std::fs::write(store_path(data_dir), json).map_err(|e| e.to_string())
+    klyro_core::util::save_json_atomic(&store_path(data_dir), store, None)
 }
 
 pub fn inspect_replication_overview(data_dir: &Path) -> ReplicationOverview {

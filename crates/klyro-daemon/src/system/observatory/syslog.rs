@@ -78,10 +78,7 @@ pub struct SyslogReceiverManager {
 
 impl SyslogReceiverManager {
     pub fn new(data_dir: &Path) -> Self {
-        let cfg = std::fs::read_to_string(data_dir.join("syslog_config.json"))
-            .ok()
-            .and_then(|s| serde_json::from_str::<SyslogConfig>(&s).ok())
-            .unwrap_or_default();
+        let cfg = klyro_core::util::load_json_or_default(&data_dir.join("syslog_config.json"));
         Self {
             data_dir: data_dir.to_path_buf(),
             state: Arc::new(Mutex::new(SyslogState {
@@ -114,9 +111,7 @@ impl SyslogReceiverManager {
             .parse()
             .map_err(|_| format!("invalid bind IP '{}'", cfg.bind_addr))?;
 
-        std::fs::create_dir_all(&self.data_dir).map_err(|e| e.to_string())?;
-        let json = serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?;
-        std::fs::write(self.data_dir.join("syslog_config.json"), json).map_err(|e| e.to_string())?;
+        klyro_core::util::save_json_atomic(&self.data_dir.join("syslog_config.json"), &cfg, None)?;
 
         self.restart_listener(cfg);
         Ok(self.status())
