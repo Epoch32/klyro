@@ -60,3 +60,61 @@ pub(crate) fn now_unix_ms() -> u64 {
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
 }
+
+/// Runs an HTTP(S) JSON POST via `curl`, passing the body over stdin so secrets never appear in `ps`.
+pub(crate) async fn curl_json_post(
+    url: &str,
+    bearer_token: Option<&str>,
+    body: &serde_json::Value,
+    insecure_tls: bool,
+    connect_timeout_secs: u64,
+    max_time_secs: u64,
+    label: &str,
+) -> Result<serde_json::Value, String> {
+    use std::process::Stdio;
+    use tokio::io::AsyncWriteExt;
+    use tokio::process::Command;
+
+    let payload = serde_json::to_string(body).map_err(|e| e.to_string())?;
+    let mut args = vec![
+        if insecure_tls { "-kfsS" } else { "-fsS" }.to_string(),
+        "--connect-timeout".into(),
+        connect_timeout_secs.to_string(),
+        "--max-time".into(),
+        max_time_secs.to_string(),
+        "-X".into(),
+        "POST".into(),
+        "-H".into(),
+        "Content-Type: application/json".into(),
+    ];
+    if let Some(tok) = bearer_token {
+        args.push("-H".into());
+        args.push(format!("Authorization: Bearer {tok}"));
+    }
+    args.extend(["--data-binary".into(), "@-".into(), url.to_string()]);
+
+    let mut child = Command::new("curl")
+        .args(&args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("failed to run curl: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(payload.as_bytes())
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    let out = child.wait_with_output().await.map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(format!(
+            "{label} request failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    if out.stdout.is_empty() {
+        return Ok(serde_json::json!({}));
+    }
+    serde_json::from_slice(&out.stdout).map_err(|e| format!("invalid {label} JSON response: {e}"))
+}

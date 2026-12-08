@@ -1,56 +1,16 @@
 //! Low-level LLDAP HTTP/GraphQL + `lldap_set_password` transport helpers.
 
 use super::lldap::{LLDAP_HTTP_URL, LldapGroup, LldapStoredState, LldapUser};
+use crate::system::curl_json_post;
 use crate::system::host::resolve_binary;
-use std::process::Stdio;
-use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
-/// Runs an HTTP JSON POST via `curl` passing the payload via stdin so credentials never appear in `ps`.
-async fn curl_json_post(
+async fn lldap_post(
     url: &str,
     bearer_token: Option<&str>,
     body: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    let payload = serde_json::to_string(body).map_err(|e| e.to_string())?;
-    let mut args = vec![
-        "-fsS".to_string(),
-        "--connect-timeout".into(),
-        "5".into(),
-        "--max-time".into(),
-        "12".into(),
-        "-X".into(),
-        "POST".into(),
-        "-H".into(),
-        "Content-Type: application/json".into(),
-    ];
-    if let Some(tok) = bearer_token {
-        args.push("-H".into());
-        args.push(format!("Authorization: Bearer {tok}"));
-    }
-    args.extend(["--data-binary".into(), "@-".into(), url.to_string()]);
-
-    let mut child = Command::new("curl")
-        .args(&args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("failed to run curl: {e}"))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(payload.as_bytes())
-            .await
-            .map_err(|e| e.to_string())?;
-    }
-    let out = child.wait_with_output().await.map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        return Err(format!(
-            "LLDAP API request failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
-    serde_json::from_slice(&out.stdout).map_err(|e| format!("invalid LLDAP JSON response: {e}"))
+    curl_json_post(url, bearer_token, body, false, 5, 12, "LLDAP API").await
 }
 
 pub async fn login_jwt(st: &LldapStoredState) -> Result<String, String> {
@@ -58,7 +18,7 @@ pub async fn login_jwt(st: &LldapStoredState) -> Result<String, String> {
         "username": st.admin_username,
         "password": st.admin_password,
     });
-    let resp = curl_json_post(&format!("{LLDAP_HTTP_URL}/auth/simple/login"), None, &body).await?;
+    let resp = lldap_post(&format!("{LLDAP_HTTP_URL}/auth/simple/login"), None, &body).await?;
     resp.get("token")
         .and_then(|v| v.as_str())
         .map(str::to_string)
@@ -71,7 +31,7 @@ pub async fn graphql(
     variables: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     let body = serde_json::json!({ "query": query, "variables": variables });
-    let resp = curl_json_post(&format!("{LLDAP_HTTP_URL}/api/graphql"), Some(token), &body).await?;
+    let resp = lldap_post(&format!("{LLDAP_HTTP_URL}/api/graphql"), Some(token), &body).await?;
     if let Some(errors) = resp.get("errors").and_then(|e| e.as_array())
         && !errors.is_empty()
     {
