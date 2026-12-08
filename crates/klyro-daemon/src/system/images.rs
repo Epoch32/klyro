@@ -31,37 +31,22 @@ pub struct CatalogImage {
 }
 
 pub fn catalog_templates() -> Vec<CatalogImage> {
-    vec![
-        CatalogImage {
-            id: "debian-12-cloud".into(),
-            label: "Debian 12 (Bookworm) Cloud".into(),
-            kind: "vm".into(),
-            description: "Official Debian 12 genericcloud raw/qcow2 image for Cloud Hypervisor & QEMU".into(),
-            filename: "debian-12-cloud.qcow2".into(),
-            download_url: "https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-amd64.qcow2".into(),
-            approx_size: "~350 MB".into(),
+    const FEATURED_VMS: &[&str] = &["debian-12-cloud", "ubuntu-24.04-cloud", "alpine-3.20-virt"];
+    let mut items: Vec<CatalogImage> = super::registry::vm_catalog_items()
+        .into_iter()
+        .filter(|item| FEATURED_VMS.contains(&item.id.as_str()))
+        .map(|item| CatalogImage {
+            id: item.id,
+            label: item.label,
+            kind: item.kind,
+            description: item.description,
+            filename: item.filename,
+            download_url: item.download_url,
+            approx_size: item.approx_size,
             installed: false,
-        },
-        CatalogImage {
-            id: "ubuntu-24.04-cloud".into(),
-            label: "Ubuntu 24.04 LTS (Noble) Cloud".into(),
-            kind: "vm".into(),
-            description: "Official Ubuntu 24.04 server cloud image with cloud-init".into(),
-            filename: "ubuntu-24.04-cloud.img".into(),
-            download_url: "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img".into(),
-            approx_size: "~590 MB".into(),
-            installed: false,
-        },
-        CatalogImage {
-            id: "alpine-3.20-virt".into(),
-            label: "Alpine Linux 3.20 Virt ISO".into(),
-            kind: "vm".into(),
-            description: "Ultra-lightweight Alpine virt ISO (~60 MB) for fast boot testing".into(),
-            filename: "alpine-3.20-virt.iso".into(),
-            download_url: "https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/x86_64/alpine-virt-3.20.3-x86_64.iso".into(),
-            approx_size: "~60 MB".into(),
-            installed: false,
-        },
+        })
+        .collect();
+    items.extend([
         CatalogImage {
             id: "debian-12-lxc".into(),
             label: "Debian 12 Unprivileged LXC".into(),
@@ -112,7 +97,8 @@ pub fn catalog_templates() -> Vec<CatalogImage> {
             approx_size: "~320 MB".into(),
             installed: false,
         },
-    ]
+    ]);
+    items
 }
 
 pub fn scan_local_images(data_dir: &Path) -> Vec<LocalImageInfo> {
