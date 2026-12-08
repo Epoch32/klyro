@@ -2,31 +2,13 @@ use super::host::read_hostname;
 use super::now_unix_ms;
 use crate::service::ControlService;
 use klyro_core::manifest::{OffloadRoute, Provider, Workload};
+use klyro_core::util::{hex_decode, hex_encode, write_atomic};
 use klyro_raft::StateCommand;
 use klyro_vault::{EncryptedBundle, decrypt_with_passphrase, encrypt_with_passphrase};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
-
-fn encode_hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn decode_hex(raw: &str) -> Result<Vec<u8>, String> {
-    let s = raw.trim();
-    #[allow(clippy::manual_is_multiple_of)]
-    if s.len() % 2 != 0 {
-        return Err("odd hex length".into());
-    }
-    let mut out = Vec::with_capacity(s.len() / 2);
-    for chunk in s.as_bytes().chunks_exact(2) {
-        let pair = std::str::from_utf8(chunk).map_err(|_| "invalid utf8 hex")?;
-        let byte = u8::from_str_radix(pair, 16).map_err(|_| "invalid hex byte")?;
-        out.push(byte);
-    }
-    Ok(out)
-}
 
 const DATA_FILES: &[&str] = &[
     "router.json",
@@ -95,7 +77,7 @@ pub fn collect_reincarnation_payload(svc: &ControlService) -> ReincarnationPaylo
     let mut secrets_hex = BTreeMap::new();
     for (path, sealed) in &st.secrets {
         if let Ok(plain) = svc.vault.unseal(path, sealed) {
-            secrets_hex.insert(path.clone(), encode_hex(&plain));
+            secrets_hex.insert(path.clone(), hex_encode(&plain));
         }
     }
 
@@ -144,18 +126,7 @@ pub fn open_reincarnation_bundle(
 }
 
 fn write_atomic_file(path: &Path, content: &str, secret_mode: bool) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
-    }
-    let tmp = path.with_extension("klyro-restore.tmp");
-    fs::write(&tmp, content).map_err(|e| format!("write {}: {e}", tmp.display()))?;
-    #[cfg(unix)]
-    if secret_mode {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
-    }
-    fs::rename(&tmp, path).map_err(|e| format!("rename {}: {e}", path.display()))
+    write_atomic(path, content.as_bytes(), secret_mode.then_some(0o600)).map_err(|e| e.to_string())
 }
 
 pub async fn apply_reincarnation_payload(
@@ -170,7 +141,7 @@ pub async fn apply_reincarnation_payload(
 
     // 1. Re-seal Vault secrets into Raft using the target host's master key.
     for (path, hex) in &payload.secrets_hex {
-        let plain = decode_hex(hex).map_err(|e| format!("invalid hex for secret '{path}': {e}"))?;
+        let plain = hex_decode(hex).map_err(|e| format!("invalid hex for secret '{path}': {e}"))?;
         let sealed = svc.vault.seal(path, &plain).map_err(|e| e.to_string())?;
         svc.raft
             .commit(StateCommand::PutSecret {
@@ -223,7 +194,7 @@ mod tests {
         let mut data_files = BTreeMap::new();
         data_files.insert("router.json".into(), "{}".into());
         let mut secrets = BTreeMap::new();
-        secrets.insert("caddy/cloudflare_api_token".into(), encode_hex(b"cf-secret"));
+        secrets.insert("caddy/cloudflare_api_token".into(), hex_encode(b"cf-secret"));
         let payload = ReincarnationPayload {
             schema_version: 1,
             created_at_ms: 1_700_000_000_000,

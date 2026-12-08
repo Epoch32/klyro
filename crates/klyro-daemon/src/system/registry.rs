@@ -33,20 +33,6 @@ pub fn host_lxc_arch() -> &'static str {
     }
 }
 
-fn url_encode_query(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len() * 2);
-    for b in raw.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
-            out.push(b as char);
-        } else if b == b' ' {
-            out.push_str("%20");
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
-}
-
 /// Expanded curated list of official VM cloud images and ISOs from upstream mirrors.
 pub fn vm_catalog_items() -> Vec<RegistryItem> {
     let entries: &[(&str, &str, &str, &str, &str, &str)] = &[
@@ -342,7 +328,7 @@ pub async fn search_oci_registry(query: &str) -> Result<Vec<RegistryItem>, Strin
 
     let url = format!(
         "https://hub.docker.com/v2/search/repositories/?query={}&page_size=24",
-        url_encode_query(search_term)
+        klyro_core::util::url_encode(search_term)
     );
     let out = Command::new("curl")
         .args(["-fsSL", "--connect-timeout", "8", "--max-time", "12", &url])

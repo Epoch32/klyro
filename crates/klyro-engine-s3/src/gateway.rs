@@ -333,7 +333,7 @@ impl S3GatewayState {
 
 fn sha256_etag(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
-    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    let hex = klyro_core::util::hex_encode(&digest);
     format!("\"{}\"", &hex[..32])
 }
 

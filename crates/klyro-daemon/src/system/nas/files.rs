@@ -283,20 +283,7 @@ pub async fn extract_archive_safe(root: &Path, archive_rel: &str, dest_rel: &str
     Ok(format!("Extracted '{}' into '{}'", archive_rel, dest_rel))
 }
 
-fn hex_encode(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn hex_decode(s: &str) -> Result<Vec<u8>, String> {
-    #[allow(clippy::manual_is_multiple_of)]
-    if s.len() % 2 != 0 {
-        return Err("invalid token length".into());
-    }
-    (0..s.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(|_| "invalid hex token".into()))
-        .collect()
-}
+use klyro_core::util::{hex_decode, hex_encode};
 
 pub fn create_signed_download_token(
     vault: &Vault,
@@ -320,7 +307,7 @@ pub fn create_signed_download_token(
 }
 
 pub fn verify_signed_download_token(vault: &Vault, token: &str) -> Result<SignedLinkClaims, String> {
-    let raw = hex_decode(token.trim())?;
+    let raw = hex_decode(token.trim()).map_err(|e| e.to_string())?;
     let sealed: SealedSecret =
         serde_json::from_slice(&raw).map_err(|_| "malformed download token".to_string())?;
     let plain = vault

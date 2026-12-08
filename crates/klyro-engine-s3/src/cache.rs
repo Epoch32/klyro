@@ -63,7 +63,7 @@ impl DiskLruCache {
 
     fn key_filename(&self, cache_key: &str) -> PathBuf {
         let hash = Sha256::digest(cache_key.as_bytes());
-        let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();
+        let hex = klyro_core::util::hex_encode(&hash);
         self.root.join(format!("{hex}.obj"))
     }
 

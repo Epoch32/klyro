@@ -3,6 +3,7 @@ pub mod manifest;
 pub mod policy_expr;
 pub mod schema;
 pub mod types;
+pub mod util;
 pub mod validate;
 
 /// Serde default helper returning `true`.

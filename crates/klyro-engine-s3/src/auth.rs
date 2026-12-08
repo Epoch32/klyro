@@ -1,21 +1,8 @@
-use crate::sigv4::{S3Credentials, hmac_sha256};
+use crate::sigv4::S3Credentials;
 use axum::http::HeaderMap;
+use klyro_core::util::hex_encode;
+use klyro_vault::{ct_eq, hmac_sha256};
 use sha2::{Digest, Sha256};
-
-fn hex_lower(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
-}
 
 fn canonicalize_query(raw_query: &str) -> String {
     if raw_query.is_empty() {
@@ -97,13 +84,13 @@ pub fn verify_incoming_sigv4(
     {
         Some("UNSIGNED-PAYLOAD") => "UNSIGNED-PAYLOAD".to_string(),
         Some(h) if !h.is_empty() => {
-            let computed = hex_lower(&Sha256::digest(payload));
+            let computed = hex_encode(&Sha256::digest(payload));
             if !ct_eq(h.as_bytes(), computed.as_bytes()) {
                 return Err("XAmzContentSHA256Mismatch");
             }
             computed
         }
-        _ => hex_lower(&Sha256::digest(payload)),
+        _ => hex_encode(&Sha256::digest(payload)),
     };
 
     let mut canonical_headers = String::new();
@@ -124,7 +111,7 @@ pub fn verify_incoming_sigv4(
     let canonical_request = format!(
         "{method}\n{uri_path}\n{canonical_query}\n{canonical_headers}\n{signed_headers}\n{payload_hash}"
     );
-    let canonical_hash = hex_lower(&Sha256::digest(canonical_request.as_bytes()));
+    let canonical_hash = hex_encode(&Sha256::digest(canonical_request.as_bytes()));
     let scope = format!("{date_stamp}/{region}/s3/aws4_request");
     let string_to_sign = format!("AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{canonical_hash}");
 
@@ -135,7 +122,7 @@ pub fn verify_incoming_sigv4(
     let k_region = hmac_sha256(&k_date, region.as_bytes());
     let k_service = hmac_sha256(&k_region, b"s3");
     let k_signing = hmac_sha256(&k_service, b"aws4_request");
-    let expected_sig = hex_lower(&hmac_sha256(&k_signing, string_to_sign.as_bytes()));
+    let expected_sig = hex_encode(&hmac_sha256(&k_signing, string_to_sign.as_bytes()));
 
     if ct_eq(provided_sig.as_bytes(), expected_sig.as_bytes()) {
         Ok(())

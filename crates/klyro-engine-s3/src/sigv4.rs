@@ -7,6 +7,8 @@ use hyper::client::conn::http1;
 use hyper::header::{CONTENT_TYPE, HOST};
 use hyper::{Method, Request, StatusCode, Uri};
 use hyper_util::rt::TokioIo;
+use klyro_core::util::hex_encode;
+pub use klyro_vault::hmac_sha256;
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, RootCertStore};
 use serde::Deserialize;
@@ -14,38 +16,6 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
-
-/// Pure-Rust RFC 2104 HMAC-SHA256 (zero external crate bloat).
-pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
-    let mut block_key = [0u8; 64];
-    if key.len() > 64 {
-        let hashed = Sha256::digest(key);
-        block_key[..32].copy_from_slice(&hashed);
-    } else {
-        block_key[..key.len()].copy_from_slice(key);
-    }
-
-    let mut ipad = [0x36u8; 64];
-    let mut opad = [0x5cu8; 64];
-    for i in 0..64 {
-        ipad[i] ^= block_key[i];
-        opad[i] ^= block_key[i];
-    }
-
-    let mut inner = Sha256::new();
-    inner.update(ipad);
-    inner.update(data);
-    let inner_hash = inner.finalize();
-
-    let mut outer = Sha256::new();
-    outer.update(opad);
-    outer.update(inner_hash);
-    outer.finalize().into()
-}
-
-fn hex_lower(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct S3Credentials {
@@ -91,7 +61,7 @@ pub struct SigV4Headers {
 /// Computes AWS Signature Version 4 headers for an S3 HTTP request.
 pub fn sign_s3_request(req: &SigV4Request<'_>, creds: &S3Credentials) -> SigV4Headers {
     let date_stamp = &req.amz_date[..8];
-    let payload_hash = hex_lower(&Sha256::digest(req.payload));
+    let payload_hash = hex_encode(&Sha256::digest(req.payload));
 
     let canonical_headers = format!(
         "host:{}\nx-amz-content-sha256:{payload_hash}\nx-amz-date:{}\n",
@@ -102,7 +72,7 @@ pub fn sign_s3_request(req: &SigV4Request<'_>, creds: &S3Credentials) -> SigV4He
         "{}\n{}\n{}\n{canonical_headers}\n{signed_headers}\n{payload_hash}",
         req.method, req.canonical_uri, req.canonical_query
     );
-    let canonical_hash = hex_lower(&Sha256::digest(canonical_request.as_bytes()));
+    let canonical_hash = hex_encode(&Sha256::digest(canonical_request.as_bytes()));
 
     let scope = format!("{date_stamp}/{}/s3/aws4_request", req.region);
     let string_to_sign = format!("AWS4-HMAC-SHA256\n{}\n{scope}\n{canonical_hash}", req.amz_date);
@@ -111,7 +81,7 @@ pub fn sign_s3_request(req: &SigV4Request<'_>, creds: &S3Credentials) -> SigV4He
     let k_region = hmac_sha256(&k_date, req.region.as_bytes());
     let k_service = hmac_sha256(&k_region, b"s3");
     let k_signing = hmac_sha256(&k_service, b"aws4_request");
-    let signature = hex_lower(&hmac_sha256(&k_signing, string_to_sign.as_bytes()));
+    let signature = hex_encode(&hmac_sha256(&k_signing, string_to_sign.as_bytes()));
 
     let authorization = format!(
         "AWS4-HMAC-SHA256 Credential={}/{scope}, SignedHeaders={signed_headers}, Signature={signature}",
