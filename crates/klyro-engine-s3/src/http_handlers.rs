@@ -101,6 +101,31 @@ async fn head_bucket(
     StatusCode::OK.into_response()
 }
 
+fn apply_object_headers(
+    h: &mut HeaderMap,
+    content_type: &str,
+    etag: &str,
+    cache_status: &'static str,
+    backend: Option<&str>,
+) {
+    if let Ok(v) = HeaderValue::from_str(content_type) {
+        h.insert(header::CONTENT_TYPE, v);
+    }
+    if let Ok(v) = HeaderValue::from_str(etag) {
+        h.insert(header::ETAG, v);
+    }
+    if let Ok(v) = HeaderValue::from_str(&Utc::now().to_rfc2822()) {
+        h.insert(header::LAST_MODIFIED, v);
+    }
+    h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    h.insert("x-klyro-cache", HeaderValue::from_static(cache_status));
+    if let Some(b) = backend
+        && let Ok(v) = HeaderValue::from_str(b)
+    {
+        h.insert("x-klyro-backend", v);
+    }
+}
+
 async fn head_object(
     State(state): State<S3GatewayState>,
     Path((bucket, key)): Path<(String, String)>,
@@ -113,24 +138,14 @@ async fn head_object(
     if let Err(resp) = check_bucket_auth(&bcfg, "HEAD", &uri, &headers, &[]) {
         return resp;
     }
-    match state.get_bucket_object(&bucket, &key).await {
-        Ok(obj) => {
+    match state.head_bucket_object(&bucket, &key).await {
+        Ok((len, etag, content_type, cache_status)) => {
             let mut resp = StatusCode::OK.into_response();
             let h = resp.headers_mut();
-            if let Ok(v) = HeaderValue::from_str(&obj.content_type) {
-                h.insert(header::CONTENT_TYPE, v);
-            }
-            if let Ok(v) = HeaderValue::from_str(&obj.etag) {
-                h.insert(header::ETAG, v);
-            }
-            if let Ok(v) = HeaderValue::from_str(&obj.bytes.len().to_string()) {
+            apply_object_headers(h, &content_type, &etag, cache_status, None);
+            if let Ok(v) = HeaderValue::from_str(&len.to_string()) {
                 h.insert(header::CONTENT_LENGTH, v);
             }
-            if let Ok(v) = HeaderValue::from_str(&Utc::now().to_rfc2822()) {
-                h.insert(header::LAST_MODIFIED, v);
-            }
-            h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-            h.insert("x-klyro-cache", HeaderValue::from_static(obj.cache_status));
             resp
         }
         Err((status, _, _)) => status.into_response(),
@@ -211,24 +226,11 @@ async fn get_object(
 
             let mut resp = (status, payload).into_response();
             let h = resp.headers_mut();
-            if let Ok(v) = HeaderValue::from_str(&obj.content_type) {
-                h.insert(header::CONTENT_TYPE, v);
-            }
-            if let Ok(v) = HeaderValue::from_str(&obj.etag) {
-                h.insert(header::ETAG, v);
-            }
+            apply_object_headers(h, &obj.content_type, &obj.etag, obj.cache_status, Some(&obj.backend));
             if let Some(cr) = content_range
                 && let Ok(v) = HeaderValue::from_str(&cr)
             {
                 h.insert(header::CONTENT_RANGE, v);
-            }
-            if let Ok(v) = HeaderValue::from_str(&Utc::now().to_rfc2822()) {
-                h.insert(header::LAST_MODIFIED, v);
-            }
-            h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-            h.insert("x-klyro-cache", HeaderValue::from_static(obj.cache_status));
-            if let Ok(v) = HeaderValue::from_str(&obj.backend) {
-                h.insert("x-klyro-backend", v);
             }
             resp
         }

@@ -175,6 +175,24 @@ impl S3GatewayState {
         Ok((etag, backend_header))
     }
 
+    /// Returns object metadata (`size, etag, content_type, cache_status`) without reading
+    /// cached payload bytes from disk when present in the local LRU cache.
+    pub async fn head_bucket_object(
+        &self,
+        bucket: &str,
+        key: &str,
+    ) -> Result<(usize, String, String, &'static str), (StatusCode, &'static str, String)> {
+        if self.bucket(bucket).is_none() {
+            return Err((StatusCode::NOT_FOUND, "NoSuchBucket", "bucket not configured".into()));
+        }
+        let cache_key = format!("{bucket}/{key}");
+        if let Some((size, etag, content_type)) = self.cache.peek_meta(&cache_key) {
+            return Ok((size as usize, etag, content_type, "HIT"));
+        }
+        let obj = self.get_bucket_object(bucket, key).await?;
+        Ok((obj.bytes.len(), obj.etag, obj.content_type, obj.cache_status))
+    }
+
     /// Get an object from hot NVMe LRU cache or decrypt & cache from upstream cloud S3.
     pub async fn get_bucket_object(
         &self,

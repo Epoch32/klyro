@@ -1,6 +1,7 @@
 use crate::S3Error;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, VecDeque};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
@@ -18,13 +19,15 @@ struct CacheEntry {
     size: u64,
     etag: String,
     content_type: String,
+    seq: u64,
 }
 
 struct CacheInner {
     max_bytes: u64,
     used_bytes: u64,
+    next_seq: u64,
     entries: BTreeMap<String, CacheEntry>,
-    lru: VecDeque<String>,
+    lru: BinaryHeap<Reverse<(u64, String)>>,
     hits: u64,
     misses: u64,
 }
@@ -53,8 +56,9 @@ impl DiskLruCache {
             inner: Arc::new(RwLock::new(CacheInner {
                 max_bytes,
                 used_bytes: 0,
+                next_seq: 0,
                 entries: BTreeMap::new(),
-                lru: VecDeque::new(),
+                lru: BinaryHeap::new(),
                 hits: 0,
                 misses: 0,
             })),
@@ -67,19 +71,29 @@ impl DiskLruCache {
         self.root.join(format!("{hex}.obj"))
     }
 
+    /// Returns `(size, etag, content_type)` if cached without reading payload bytes from disk.
+    pub fn peek_meta(&self, cache_key: &str) -> Option<(u64, String, String)> {
+        let guard = self.inner.read().expect("cache lock");
+        guard
+            .entries
+            .get(cache_key)
+            .map(|e| (e.size, e.etag.clone(), e.content_type.clone()))
+    }
+
     pub fn get(&self, cache_key: &str) -> Result<Option<CachedObject>, S3Error> {
         let meta = {
             let mut guard = self.inner.write().expect("cache lock");
-            let Some(entry) = guard.entries.get(cache_key).cloned() else {
+            let next_seq = guard.next_seq.wrapping_add(1);
+            let Some(entry) = guard.entries.get_mut(cache_key) else {
                 guard.misses += 1;
                 return Ok(None);
             };
+            entry.seq = next_seq;
+            let meta = entry.clone();
+            guard.next_seq = next_seq;
             guard.hits += 1;
-            if let Some(pos) = guard.lru.iter().position(|k| k == cache_key) {
-                guard.lru.remove(pos);
-            }
-            guard.lru.push_back(cache_key.to_string());
-            entry
+            guard.lru.push(Reverse((next_seq, cache_key.to_string())));
+            meta
         };
 
         let bytes = fs::read(&meta.file_path)?;
@@ -104,22 +118,23 @@ impl DiskLruCache {
         let mut guard = self.inner.write().expect("cache lock");
         if let Some(prev) = guard.entries.remove(cache_key) {
             guard.used_bytes = guard.used_bytes.saturating_sub(prev.size);
-            if let Some(pos) = guard.lru.iter().position(|k| k == cache_key) {
-                guard.lru.remove(pos);
-            }
         }
 
         while guard.used_bytes + size > guard.max_bytes {
-            let Some(evict_key) = guard.lru.pop_front() else {
+            let Some(Reverse((seq, evict_key))) = guard.lru.pop() else {
                 break;
             };
-            if let Some(evicted) = guard.entries.remove(&evict_key) {
+            if guard.entries.get(&evict_key).is_some_and(|e| e.seq == seq)
+                && let Some(evicted) = guard.entries.remove(&evict_key)
+            {
                 guard.used_bytes = guard.used_bytes.saturating_sub(evicted.size);
                 let _ = fs::remove_file(&evicted.file_path);
             }
         }
 
         if size <= guard.max_bytes {
+            let seq = guard.next_seq.wrapping_add(1);
+            guard.next_seq = seq;
             guard.used_bytes += size;
             guard.entries.insert(
                 cache_key.to_string(),
@@ -128,9 +143,10 @@ impl DiskLruCache {
                     size,
                     etag,
                     content_type,
+                    seq,
                 },
             );
-            guard.lru.push_back(cache_key.to_string());
+            guard.lru.push(Reverse((seq, cache_key.to_string())));
         } else {
             let _ = fs::remove_file(&file_path);
         }
@@ -142,9 +158,6 @@ impl DiskLruCache {
         if let Some(prev) = guard.entries.remove(cache_key) {
             guard.used_bytes = guard.used_bytes.saturating_sub(prev.size);
             let _ = fs::remove_file(&prev.file_path);
-        }
-        if let Some(pos) = guard.lru.iter().position(|k| k == cache_key) {
-            guard.lru.remove(pos);
         }
     }
 
@@ -175,7 +188,6 @@ impl DiskLruCache {
                 let _ = fs::remove_file(&entry.file_path);
             }
         }
-        guard.lru.retain(|k| !k.starts_with(&prefix));
         removed
     }
 

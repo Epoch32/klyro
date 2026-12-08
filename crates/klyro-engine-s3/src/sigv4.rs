@@ -3,9 +3,10 @@ use crate::upstream::{BoxFuture, ObjectBackend, ObjectSummary, StoredObject};
 use bytes::Bytes;
 use chrono::Utc;
 use http_body_util::{BodyExt, Full};
+use hyper::body::Incoming;
 use hyper::client::conn::http1;
 use hyper::header::{CONTENT_TYPE, HOST};
-use hyper::{Method, Request, StatusCode, Uri};
+use hyper::{Method, Request, Response, StatusCode, Uri};
 use hyper_util::rt::TokioIo;
 use klyro_core::util::hex_encode;
 pub use klyro_vault::hmac_sha256;
@@ -13,7 +14,8 @@ use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, RootCertStore};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
@@ -104,10 +106,65 @@ pub struct S3ProbeResult {
     pub message: String,
 }
 
+static S3_TLS_CONNECTOR: OnceLock<Result<TlsConnector, String>> = OnceLock::new();
+
+fn shared_tls_connector() -> Result<TlsConnector, S3Error> {
+    S3_TLS_CONNECTOR
+        .get_or_init(|| {
+            let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+            let mut roots = RootCertStore::empty();
+            for ca_path in [
+                "/etc/ssl/certs/ca-certificates.crt",
+                "/etc/ssl/cert.pem",
+                "/etc/pki/tls/certs/ca-bundle.crt",
+            ] {
+                if let Ok(pem) = std::fs::read(ca_path) {
+                    let mut cursor = std::io::Cursor::new(pem);
+                    for cert in rustls_pemfile::certs(&mut cursor).flatten() {
+                        let _ = roots.add(cert);
+                    }
+                    break;
+                }
+            }
+            let tls_cfg = ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .map_err(|e| e.to_string())?
+                .with_root_certificates(roots)
+                .with_no_client_auth();
+            Ok(TlsConnector::from(Arc::new(tls_cfg)))
+        })
+        .clone()
+        .map_err(S3Error::Upstream)
+}
+
+async fn dispatch_http1<S>(io: S, req: Request<Full<Bytes>>) -> Result<Response<Incoming>, S3Error>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let (mut sender, conn) = http1::handshake(TokioIo::new(io))
+        .await
+        .map_err(|e| S3Error::Upstream(e.to_string()))?;
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    sender
+        .send_request(req)
+        .await
+        .map_err(|e| S3Error::Upstream(e.to_string()))
+}
+
+#[derive(Clone)]
+struct ParsedEndpoint {
+    is_https: bool,
+    host: String,
+    port: u16,
+    explicit_port: bool,
+}
+
 /// Real HTTP/HTTPS S3-compatible upstream client speaking AWS SigV4 (Cloudflare R2, B2, S3, MinIO).
 #[derive(Clone)]
 pub struct HttpS3Backend {
-    endpoint: String,
+    endpoint: ParsedEndpoint,
     region: String,
     creds: S3Credentials,
     force_path_style: bool,
@@ -121,34 +178,47 @@ impl HttpS3Backend {
         creds: S3Credentials,
         force_path_style: bool,
     ) -> Result<Self, S3Error> {
-        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-        let mut roots = RootCertStore::empty();
-        for ca_path in [
-            "/etc/ssl/certs/ca-certificates.crt",
-            "/etc/ssl/cert.pem",
-            "/etc/pki/tls/certs/ca-bundle.crt",
-        ] {
-            if let Ok(pem) = std::fs::read(ca_path) {
-                let mut cursor = std::io::Cursor::new(pem);
-                for cert in rustls_pemfile::certs(&mut cursor).flatten() {
-                    let _ = roots.add(cert);
-                }
-                break;
-            }
-        }
-        let tls_cfg = ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .map_err(|e| S3Error::Upstream(e.to_string()))?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
+        let raw = endpoint.into();
+        let trimmed = raw.trim_end_matches('/');
+        let base: Uri = trimmed
+            .parse()
+            .map_err(|e| S3Error::Upstream(format!("invalid S3 endpoint: {e}")))?;
+        let scheme = base.scheme_str().unwrap_or("https");
+        let is_https = scheme == "https";
+        let host = base
+            .host()
+            .ok_or_else(|| S3Error::Upstream("S3 endpoint missing host".into()))?
+            .to_string();
+        let port = base.port_u16().unwrap_or(if is_https { 443 } else { 80 });
 
         Ok(Self {
-            endpoint: endpoint.into().trim_end_matches('/').to_string(),
+            endpoint: ParsedEndpoint {
+                is_https,
+                host,
+                port,
+                explicit_port: base.port_u16().is_some(),
+            },
             region: region.into(),
             creds,
             force_path_style,
-            tls_connector: TlsConnector::from(Arc::new(tls_cfg)),
+            tls_connector: shared_tls_connector()?,
         })
+    }
+
+    async fn execute_http(
+        &self,
+        connect_host: &str,
+        req: Request<Full<Bytes>>,
+    ) -> Result<Response<Incoming>, S3Error> {
+        let tcp = TcpStream::connect((connect_host, self.endpoint.port)).await?;
+        if self.endpoint.is_https {
+            let server_name = ServerName::try_from(connect_host.to_string())
+                .map_err(|e| S3Error::Upstream(format!("invalid TLS SNI: {e}")))?;
+            let tls_stream = self.tls_connector.connect(server_name, tcp).await?;
+            dispatch_http1(tls_stream, req).await
+        } else {
+            dispatch_http1(tcp, req).await
+        }
     }
 
     async fn send(
@@ -160,32 +230,23 @@ impl HttpS3Backend {
         content_type: Option<&str>,
         body: Vec<u8>,
     ) -> Result<(StatusCode, String, Vec<u8>, String), S3Error> {
-        let base: Uri = self
-            .endpoint
-            .parse()
-            .map_err(|e| S3Error::Upstream(format!("invalid S3 endpoint: {e}")))?;
-        let scheme = base.scheme_str().unwrap_or("https");
-        let base_host = base
-            .host()
-            .ok_or_else(|| S3Error::Upstream("S3 endpoint missing host".into()))?;
-        let port = base
-            .port_u16()
-            .unwrap_or(if scheme == "https" { 443 } else { 80 });
+        let base_host = &self.endpoint.host;
+        let port = self.endpoint.port;
 
         let (connect_host, host_hdr, canonical_uri) = if self.force_path_style {
             let path = match key {
                 Some(k) => format!("/{bucket}/{}", k.trim_start_matches('/')),
                 None => format!("/{bucket}"),
             };
-            let hdr = if base.port_u16().is_some() {
+            let hdr = if self.endpoint.explicit_port {
                 format!("{base_host}:{port}")
             } else {
-                base_host.to_string()
+                base_host.clone()
             };
-            (base_host.to_string(), hdr, path)
+            (base_host.clone(), hdr, path)
         } else {
             let vhost = format!("{bucket}.{base_host}");
-            let hdr = if base.port_u16().is_some() {
+            let hdr = if self.endpoint.explicit_port {
                 format!("{vhost}:{port}")
             } else {
                 vhost.clone()
@@ -231,34 +292,7 @@ impl HttpS3Backend {
             .body(Full::new(Bytes::from(body)))
             .map_err(|e| S3Error::Upstream(e.to_string()))?;
 
-        let tcp = TcpStream::connect((connect_host.as_str(), port)).await?;
-        let resp = if scheme == "https" {
-            let server_name = ServerName::try_from(connect_host.clone())
-                .map_err(|e| S3Error::Upstream(format!("invalid TLS SNI: {e}")))?;
-            let tls_stream = self.tls_connector.connect(server_name, tcp).await?;
-            let (mut sender, conn) = http1::handshake(TokioIo::new(tls_stream))
-                .await
-                .map_err(|e| S3Error::Upstream(e.to_string()))?;
-            tokio::spawn(async move {
-                let _ = conn.await;
-            });
-            sender
-                .send_request(req)
-                .await
-                .map_err(|e| S3Error::Upstream(e.to_string()))?
-        } else {
-            let (mut sender, conn) = http1::handshake(TokioIo::new(tcp))
-                .await
-                .map_err(|e| S3Error::Upstream(e.to_string()))?;
-            tokio::spawn(async move {
-                let _ = conn.await;
-            });
-            sender
-                .send_request(req)
-                .await
-                .map_err(|e| S3Error::Upstream(e.to_string()))?
-        };
-
+        let resp = self.execute_http(&connect_host, req).await?;
         let status = resp.status();
         let ct = resp
             .headers()
@@ -286,21 +320,12 @@ impl HttpS3Backend {
     /// Probes live connectivity and SigV4 credentials against the upstream S3 endpoint.
     pub async fn probe_connectivity(&self) -> Result<S3ProbeResult, S3Error> {
         let t0 = std::time::Instant::now();
-        let base: Uri = self
-            .endpoint
-            .parse()
-            .map_err(|e| S3Error::Upstream(format!("invalid S3 endpoint: {e}")))?;
-        let scheme = base.scheme_str().unwrap_or("https");
-        let base_host = base
-            .host()
-            .ok_or_else(|| S3Error::Upstream("S3 endpoint missing host".into()))?;
-        let port = base
-            .port_u16()
-            .unwrap_or(if scheme == "https" { 443 } else { 80 });
-        let host_hdr = if base.port_u16().is_some() {
+        let base_host = &self.endpoint.host;
+        let port = self.endpoint.port;
+        let host_hdr = if self.endpoint.explicit_port {
             format!("{base_host}:{port}")
         } else {
-            base_host.to_string()
+            base_host.clone()
         };
 
         let amz_date = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
@@ -329,33 +354,7 @@ impl HttpS3Backend {
 
         let timeout = std::time::Duration::from_secs(10);
         let fut = async {
-            let tcp = TcpStream::connect((base_host, port)).await?;
-            let resp = if scheme == "https" {
-                let server_name = ServerName::try_from(base_host.to_string())
-                    .map_err(|e| S3Error::Upstream(format!("invalid TLS SNI: {e}")))?;
-                let tls_stream = self.tls_connector.connect(server_name, tcp).await?;
-                let (mut sender, conn) = http1::handshake(TokioIo::new(tls_stream))
-                    .await
-                    .map_err(|e| S3Error::Upstream(e.to_string()))?;
-                tokio::spawn(async move {
-                    let _ = conn.await;
-                });
-                sender
-                    .send_request(req)
-                    .await
-                    .map_err(|e| S3Error::Upstream(e.to_string()))?
-            } else {
-                let (mut sender, conn) = http1::handshake(TokioIo::new(tcp))
-                    .await
-                    .map_err(|e| S3Error::Upstream(e.to_string()))?;
-                tokio::spawn(async move {
-                    let _ = conn.await;
-                });
-                sender
-                    .send_request(req)
-                    .await
-                    .map_err(|e| S3Error::Upstream(e.to_string()))?
-            };
+            let resp = self.execute_http(base_host, req).await?;
             let status = resp.status();
             let body = resp
                 .into_body()
