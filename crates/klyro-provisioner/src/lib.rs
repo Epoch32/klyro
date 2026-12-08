@@ -132,7 +132,7 @@ impl ProvisionerManager {
                 return Ok(existing.instance_id.clone());
             }
 
-            if pool.workers.len() as u32 >= pool.cfg.max_nodes {
+            if pool.cfg.max_nodes == 0 {
                 return Err(ProvisionerError::MaxNodesReached {
                     pool: provider_id.to_string(),
                     max: pool.cfg.max_nodes,
@@ -181,19 +181,23 @@ impl ProvisionerManager {
             for (pool_id, pool) in guard.iter_mut() {
                 let idle_limit = Duration::from_secs(pool.cfg.idle_shutdown_seconds as u64);
                 let min_nodes = pool.cfg.min_nodes as usize;
-                let mut kept = Vec::new();
-                for worker in pool.workers.drain(..) {
+                let mut remaining = pool.workers.len();
+                if remaining <= min_nodes {
+                    continue;
+                }
+                pool.workers.retain(|worker| {
                     let idle_for = now.saturating_duration_since(worker.last_activity);
-                    if idle_for >= idle_limit && kept.len() + to_terminate.len() >= min_nodes {
+                    if idle_for >= idle_limit && remaining > min_nodes {
+                        remaining -= 1;
                         let runtime_secs = now.saturating_duration_since(worker.spawned_at).as_secs_f64();
                         let spend = (runtime_secs / 3600.0) * worker.hourly_cost_usd;
                         self.ledger.record(pool_id, spend, 0, runtime_secs);
-                        to_terminate.push((pool.driver.clone(), worker.instance_id));
+                        to_terminate.push((pool.driver.clone(), worker.instance_id.clone()));
+                        false
                     } else {
-                        kept.push(worker);
+                        true
                     }
-                }
-                pool.workers = kept;
+                });
             }
         }
 
@@ -296,5 +300,45 @@ mod tests {
         assert_eq!(mgr.active_count("runpod_gpu"), 0);
         assert_eq!(terminated.read().unwrap().len(), 1);
         assert!(ledger.usage("runpod_gpu").spend_usd > 0.0);
+    }
+
+    #[tokio::test]
+    async fn reap_idle_respects_per_pool_min_nodes_independently() {
+        let mgr = ProvisionerManager::new("quic://home.example.com:7443", SpendLedger::new());
+        let terminated = Arc::new(RwLock::new(Vec::new()));
+        let driver = Arc::new(MockDriver {
+            seq: AtomicU32::new(0),
+            terminated: terminated.clone(),
+        });
+        let base_cfg = ProvisionerProvider {
+            driver: DriverUri::parse("wasm://drivers/runpod.wasm").unwrap(),
+            credentials: VaultUri::parse("vault://providers/runpod").unwrap(),
+            region: None,
+            min_nodes: 0,
+            max_nodes: 2,
+            idle_shutdown_seconds: 60,
+            deadman_timeout_seconds: 120,
+            worker_bootstrap: None,
+            allowed_domains: Vec::new(),
+            pricing: None,
+            config: BTreeMap::new(),
+        };
+        mgr.register_pool("pool_a", base_cfg.clone(), driver.clone());
+        mgr.register_pool(
+            "pool_b",
+            ProvisionerProvider { min_nodes: 1, ..base_cfg },
+            driver,
+        );
+
+        mgr.acquire_worker("pool_a", "t1").await.unwrap();
+        mgr.acquire_worker("pool_b", "t2").await.unwrap();
+
+        let reaped = mgr
+            .reap_idle(Instant::now() + Duration::from_secs(120))
+            .await
+            .unwrap();
+        assert_eq!(reaped, vec!["pool_a-gpu-1"]);
+        assert_eq!(mgr.active_count("pool_a"), 0);
+        assert_eq!(mgr.active_count("pool_b"), 1);
     }
 }
