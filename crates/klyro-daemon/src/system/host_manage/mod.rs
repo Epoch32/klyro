@@ -1,3 +1,5 @@
+pub mod disk_luks;
+pub mod disk_ops;
 pub mod disks;
 pub mod logs;
 mod nvme_ioctl;

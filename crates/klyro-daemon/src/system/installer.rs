@@ -36,6 +36,7 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
             | "dnsmasq"
             | "nftables"
             | "disk-tools"
+            | "cryptsetup"
             | "rclone"
             | "wireguard"
     );
@@ -104,6 +105,13 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
                     enable_units.push("nftables");
                 }
                 "disk-tools" => apt_pkgs.extend(["nvme-cli".into(), "smartmontools".into()]),
+                "cryptsetup" => apt_pkgs.extend([
+                    "cryptsetup".into(),
+                    "gdisk".into(),
+                    "xfsprogs".into(),
+                    "btrfs-progs".into(),
+                    "exfatprogs".into(),
+                ]),
                 "rclone" => apt_pkgs.extend(["rclone".into(), "fuse3".into()]),
                 "wireguard" => apt_pkgs.extend(["wireguard-tools".into(), "qrencode".into()]),
                 "containerd" => {

@@ -38,7 +38,7 @@ import { createExtraApi } from "./apiExtra";
 
 export * from "./apiTypes";
 
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     credentials: "include",
     headers: {

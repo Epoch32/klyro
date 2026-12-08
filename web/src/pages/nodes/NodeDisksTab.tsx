@@ -1,6 +1,6 @@
 import { effect, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
-import { Download, HardDrive, RefreshCw } from "lucide-react";
+import { Activity, Download, HardDrive, Lock, RefreshCw, Wrench } from "lucide-react";
 import {
   api,
   type DiskPartitionInfo,
@@ -9,6 +9,8 @@ import {
 } from "../../api";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { Modal } from "../../components/Modal";
+import { DiskIoStrip } from "./DiskIoStrip";
+import { DiskOpsModals } from "./DiskOpsModals";
 import {
   fmtMem,
   hostRev,
@@ -48,6 +50,9 @@ export function NodeDisksTab() {
   // Mount partition modal
   const mountDevice = signal<string | null>(null);
   const mountPath = signal("/mnt/data");
+  const formatTarget = signal<HostDiskInfo | null>(null);
+  const luksTarget = signal<HostDiskInfo | null>(null);
+  const smartTarget = signal<HostDiskInfo | null>(null);
 
   async function refresh() {
     loading.set(true);
@@ -152,6 +157,8 @@ export function NodeDisksTab() {
         </div>
       </section>
 
+      <DiskIoStrip onChanged={() => void refresh()} />
+
       <Show
         when={() => (snap()?.disks.length ?? 0) > 0}
         fallback={
@@ -215,6 +222,37 @@ export function NodeDisksTab() {
                               : "SMART Unknown"}
                         </span>
                       </span>
+                      <button
+                        type="button"
+                        class="btn btn-ghost btn-sm"
+                        title="SMART self-test & log"
+                        onClick={() => smartTarget.set(d)}
+                      >
+                        <Activity size={12} />
+                        <span>SMART Test</span>
+                      </button>
+                      {isAdmin() ? (
+                        <>
+                          <button
+                            type="button"
+                            class="btn btn-sm"
+                            title="Wipe & format disk"
+                            onClick={() => formatTarget.set(d)}
+                          >
+                            <Wrench size={12} />
+                            <span>Format</span>
+                          </button>
+                          <button
+                            type="button"
+                            class="btn btn-sm"
+                            title="LUKS2 encrypt disk"
+                            onClick={() => luksTarget.set(d)}
+                          >
+                            <Lock size={12} />
+                            <span>LUKS</span>
+                          </button>
+                        </>
+                      ) : null}
                     </div>
                   </div>
 
@@ -430,6 +468,13 @@ export function NodeDisksTab() {
           </form>
         )}
       </Modal>
+
+      <DiskOpsModals
+        formatTarget={formatTarget}
+        luksTarget={luksTarget}
+        smartTarget={smartTarget}
+        onComplete={() => void refresh()}
+      />
     </div>
   );
 }

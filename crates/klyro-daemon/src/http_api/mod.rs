@@ -3,6 +3,7 @@ mod backups;
 mod cloud_mounts;
 mod cluster;
 mod console;
+mod disk_ops;
 mod display;
 mod dns_filter;
 mod firewall;
@@ -420,6 +421,7 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/functions/{id}", delete(http_delete_function))
         .route("/v1/functions/{id}/invoke", post(http_invoke_function))
         .route("/edge/{id}", any(http_edge_gateway))
+        .merge(disk_ops::disk_ops_router())
         .with_state(svc);
 
     api_routes.merge(auth_routes).fallback(serve_web_ui)
