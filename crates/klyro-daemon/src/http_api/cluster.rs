@@ -1,5 +1,5 @@
 use super::{ApiErr, api_err};
-use crate::service::ControlService;
+use crate::service::{ControlService, is_valid_secret_path};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
@@ -79,15 +79,6 @@ pub(crate) struct ApplyManifestsBody {
     dry_run: bool,
 }
 
-fn valid_secret_path(path: &str) -> bool {
-    !path.is_empty()
-        && !path.starts_with('/')
-        && !path.contains("..")
-        && path
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'-'))
-}
-
 pub(crate) async fn http_list_secrets(
     State(svc): State<ControlService>,
     _auth: super::RequireAdmin,
@@ -102,7 +93,7 @@ pub(crate) async fn http_put_secret(
     Json(body): Json<PutSecretBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
     let path = body.path.trim().trim_start_matches("vault://");
-    if !valid_secret_path(path) {
+    if !is_valid_secret_path(path) {
         return Err(api_err(StatusCode::BAD_REQUEST, format!("invalid secret path '{path}'")));
     }
     let sealed = svc
@@ -129,7 +120,7 @@ pub(crate) async fn http_delete_secret(
     Path(path): Path<String>,
     _auth: super::RequireAdmin,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    if !valid_secret_path(&path) {
+    if !is_valid_secret_path(&path) {
         return Err(api_err(StatusCode::BAD_REQUEST, format!("invalid secret path '{path}'")));
     }
     svc.raft
