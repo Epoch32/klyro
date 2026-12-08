@@ -1,4 +1,5 @@
 pub mod mergerfs;
+pub mod shares;
 pub mod zfs;
 
 /// Maps NAS/storage component identifiers to `(apt_packages, systemd_units_to_enable)`
