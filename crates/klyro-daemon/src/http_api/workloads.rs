@@ -305,6 +305,11 @@ pub(crate) async fn http_delete_workload(
         return Err(api_err(StatusCode::NOT_FOUND, format!("workload '{id}' not found")));
     };
     let _ = svc.workloads.stop(&id, &wk, true).await;
+    if let Some(lease) = svc.sandboxes.remove(&id)
+        && let Some(host) = lease.published_hostname
+    {
+        let _ = svc.routes.remove(&host).await;
+    }
     svc.raft
         .commit(StateCommand::ApplyBundle {
             providers: st.providers,

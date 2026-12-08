@@ -29,6 +29,7 @@ mod router;
 mod router_pbr;
 mod router_diagnostics;
 mod routes;
+mod sandboxes;
 mod wasm_functions;
 mod wireguard;
 mod workload_actions;
@@ -496,6 +497,7 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .merge(nas_iscsi::iscsi_router())
         .merge(observatory::observatory_router())
         .merge(alerts::alerts_router())
+        .merge(sandboxes::sandboxes_router())
         .merge(remote_access::remote_access_router())
         .with_state(svc);
 

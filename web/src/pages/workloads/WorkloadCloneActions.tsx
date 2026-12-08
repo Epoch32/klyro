@@ -1,12 +1,13 @@
 import { computed, For, Show, signal } from "@epoch32/visage";
 import { useNavigate } from "@epoch32/visage/router";
 import { toast } from "@epoch32/visage/ui";
-import { Copy, Loader2, Save } from "lucide-react";
+import { Copy, Loader2, Save, Timer } from "lucide-react";
 import type { SdnNetworkInfo, WorkloadInspect } from "../../api";
 import { workloadExtrasApi } from "../../apiWorkloadExtras";
 import { Modal } from "../../components/Modal";
 import { canOperate, fmtMem, isAdmin, networks, refreshCore } from "../../store";
 import { bindSelectValue } from "../../utils/selectSync";
+import { ForkSandboxModal } from "./ForkSandboxModal";
 
 export function WorkloadCloneActions(props: {
   workloadId: string;
@@ -25,6 +26,7 @@ export function WorkloadCloneActions(props: {
   const tplBusy = signal(false);
   const tplName = signal("");
   const tplOverwrite = signal(false);
+  const sandboxTarget = signal<string | null>(null);
 
   const isVm = computed(() => Boolean(props.inspected()?.workload.kind.startsWith("vm")));
   const netList = computed<SdnNetworkInfo[]>(() => networks().networks);
@@ -100,10 +102,20 @@ export function WorkloadCloneActions(props: {
     <>
       <Show when={canOperate}>
         {() => (
-          <button type="button" class="btn btn-sm" onClick={openClone}>
-            <Copy size={12} />
-            <span>Clone</span>
-          </button>
+          <>
+            <button
+              type="button"
+              class="btn btn-sm"
+              onClick={() => sandboxTarget.set(props.workloadId)}
+            >
+              <Timer size={12} />
+              <span>Fork Sandbox</span>
+            </button>
+            <button type="button" class="btn btn-sm" onClick={openClone}>
+              <Copy size={12} />
+              <span>Clone</span>
+            </button>
+          </>
         )}
       </Show>
 
@@ -243,6 +255,11 @@ export function WorkloadCloneActions(props: {
           </form>
         )}
       </Modal>
+
+      <ForkSandboxModal
+        sourceId={sandboxTarget}
+        onClose={() => sandboxTarget.set(null)}
+      />
     </>
   );
 }

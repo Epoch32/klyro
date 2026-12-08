@@ -28,6 +28,8 @@ import {
   workloads
 } from "../store";
 import { CreateWorkloadDialog } from "./workloads/CreateWorkloadDialog";
+import { ForkSandboxModal } from "./workloads/ForkSandboxModal";
+import { SandboxStrip } from "./workloads/SandboxBanner";
 import { stateBadge, stateDot } from "./workloads/stateHelpers";
 
 const SAMPLE_COMPOSE = `services:
@@ -43,6 +45,8 @@ export function WorkloadsPage() {
   const query = signal("");
   const createOpen = signal(false);
   const submitting = signal(false);
+  const sandboxTarget = signal<string | null>(null);
+  const sandboxRefresh = signal(0);
 
   // Honor ⌘K "Deploy New Workload" trigger both on page open and while already on /workloads
   effect(() => {
@@ -160,6 +164,8 @@ export function WorkloadsPage() {
           )}
         </Show>
       </header>
+
+      <SandboxStrip refreshTick={sandboxRefresh} />
 
       {/* Multi-Select Batch Action Bar */}
       <Show when={() => canOperate() && selectedIds().length > 0}>
@@ -412,6 +418,11 @@ export function WorkloadsPage() {
                             onSelect: () => navigate(`/workloads/${encodeURIComponent(w.id)}`)
                           },
                           {
+                            label: "Fork Time-Travel Sandbox…",
+                            disabled: !canOperate(),
+                            onSelect: () => sandboxTarget.set(w.id)
+                          },
+                          {
                             label: "Restart",
                             disabled: !canOperate(),
                             onSelect: () => void runWorkloadAction(w.id, "restart")
@@ -433,6 +444,12 @@ export function WorkloadsPage() {
       </section>
 
       <CreateWorkloadDialog open={createOpen} />
+
+      <ForkSandboxModal
+        sourceId={sandboxTarget}
+        onClose={() => sandboxTarget.set(null)}
+        onForked={() => sandboxRefresh.update((n) => n + 1)}
+      />
 
       {/* Import Docker Compose Dialog */}
       <Modal open={composeOpen} onOpenChange={(v) => composeOpen.set(v)} size="wide">

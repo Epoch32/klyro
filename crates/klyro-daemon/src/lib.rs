@@ -133,6 +133,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
     let firewall = system::FirewallManager::new(&cfg.data_dir);
     let net_router = system::RouterManager::new(&cfg.data_dir);
     let backups = system::BackupManager::new(&cfg.data_dir);
+    let sandboxes = system::SandboxManager::open(&cfg.data_dir);
     let cloud_mounts = system::CloudMountManager::open(&cfg.data_dir);
     let snapshots = system::LocalSnapshotManager::new(&cfg.data_dir);
     let metrics_history = system::MetricsHistoryManager::new(&cfg.data_dir);
@@ -169,6 +170,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
         firewall,
         net_router,
         backups,
+        sandboxes,
         cloud_mounts,
         snapshots,
         metrics_history,

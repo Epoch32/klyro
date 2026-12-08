@@ -35,6 +35,7 @@ import { WorkloadMetricsStrip } from "./WorkloadMetricsStrip";
 import { WorkloadMigrateModal } from "./WorkloadMigrateModal";
 import { WorkloadNicsTable } from "./WorkloadNicsTable";
 import { WorkloadPublishedRoutes } from "./WorkloadPublishedRoutes";
+import { WorkloadSandboxBanner } from "./SandboxBanner";
 import { WorkloadSnapshotsTab } from "./WorkloadSnapshotsTab";
 
 export function WorkloadDetailPage(props: { params: { id: string } }) {
@@ -287,6 +288,8 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
           )}
         </Show>
       </header>
+
+      <WorkloadSandboxBanner workloadId={id} />
 
       <Tabs
         value={activeTab}
