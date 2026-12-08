@@ -345,12 +345,14 @@
   color: var(--accent);
 }
 
-.badge-sage {
+.badge-sage,
+.badge-ok {
   background: var(--sage-soft);
   color: var(--sage);
 }
 
-.badge-peach {
+.badge-peach,
+.badge-warn {
   background: var(--peach-soft);
   color: var(--peach);
 }
@@ -419,6 +421,36 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
   overflow: hidden;
+}
+
+.alert {
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.alert-err {
+  background: var(--rose-soft);
+  border-color: var(--rose-border);
+  color: var(--rose);
+}
+
+.log-viewer {
+  margin: 0;
+  padding: 14px 16px;
+  background: #040404;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: auto;
+  max-height: 420px;
 }
 
 .kv-grid {

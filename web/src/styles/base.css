@@ -2,6 +2,7 @@
   --bg: #000000;
   --surface: #0a0a0c;
   --surface-raised: #131317;
+  --surface-2: var(--surface-raised);
   --surface-hover: #1b1b21;
   --border: #222228;
   --border-strong: #34343e;
@@ -9,6 +10,8 @@
   --text: #f3f3f7;
   --text-secondary: #a8a8b5;
   --text-dim: #848494;
+  --fg: var(--text);
+  --fg-muted: var(--text-dim);
 
   /* Soft Lavender & Muted Pastels */
   --accent: #b4a7e8;
@@ -24,6 +27,7 @@
   --rose: #e6a4b2;
   --rose-soft: rgba(230, 164, 178, 0.15);
   --rose-border: rgba(230, 164, 178, 0.38);
+  --err: var(--rose);
 
   --radius-sm: 8px;
   --radius-control: 9px;
@@ -437,5 +441,38 @@ tbody tr.clickable {
 
 tbody tr.clickable:hover {
   background: var(--surface-raised);
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 720px) {
+  .grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.tbl {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--text-dim);
 }
 
