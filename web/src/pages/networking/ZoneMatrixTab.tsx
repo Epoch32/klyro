@@ -225,7 +225,7 @@ export function ZoneMatrixTab() {
     <div style="display: flex; flex-direction: column; gap: 18px">
       <section class="panel">
         <div class="panel-header">
-          <div class="panel-title">Zone-Based Firewall Matrix (nftables)</div>
+          <div class="panel-title">Network Zone Rules</div>
           <div class="row" style="gap: 8px">
             <button
               type="button"
@@ -233,7 +233,7 @@ export function ZoneMatrixTab() {
               onClick={() => nftOpen.set(true)}
             >
               <FileCode2 size={13} />
-              <span>Inspect nftables</span>
+              <span>Inspect Rules</span>
             </button>
             <Show when={isAdmin}>
               {() => (
@@ -303,9 +303,9 @@ export function ZoneMatrixTab() {
                                 : "badge";
                         const label =
                           wp?.action === "drop"
-                            ? "DROP"
+                            ? "BLOCK"
                             : wp?.action === "established_only"
-                              ? "ESTAB ONLY"
+                              ? "REPLIES ONLY"
                               : wp?.action === "allow"
                                 ? "ALLOW"
                                 : "Default";
@@ -386,7 +386,7 @@ export function ZoneMatrixTab() {
                                   : "badge badge-ok"
                             }
                           >
-                            {p.action === "established_only" ? "ESTAB ONLY" : p.action.toUpperCase()}
+                            {p.action === "established_only" ? "REPLIES ONLY" : p.action === "drop" ? "BLOCK" : p.action.toUpperCase()}
                           </span>
                         </td>
                         <td class="mono">

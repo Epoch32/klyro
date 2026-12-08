@@ -1,10 +1,10 @@
-import { computed, effect, For, onCleanup, Show, signal } from "@epoch32/visage";
+import { computed, For, onCleanup, Show, signal } from "@epoch32/visage";
 import { Link, useNavigate } from "@epoch32/visage/router";
 import { toast } from "@epoch32/visage/ui";
 import { ArrowUpRight, Clock, Flame, ShieldCheck, Timer } from "lucide-react";
 import { type SandboxLeaseView, sandboxesApi } from "../../api/sandboxes";
 import { askConfirm } from "../../components/ConfirmDialog";
-import { canOperate, isAdmin, refreshCore, workloadsRev } from "../../store";
+import { canOperate, isAdmin, refreshCore, refreshSandboxes, sandboxes } from "../../store";
 
 function formatCountdown(expiresAtMs: number, nowMs: number): string {
   const secs = Math.max(0, Math.floor((expiresAtMs - nowMs) / 1000));
@@ -80,24 +80,10 @@ async function runIncinerate(
 }
 
 /** Active Time-Travel Sandboxes strip shown at the top of the Workloads page. */
-export function SandboxStrip(props: { refreshTick?: () => number }) {
-  const sandboxes = signal<SandboxLeaseView[]>([]);
+export function SandboxStrip() {
   const now = createClockSignal();
-
-  async function load() {
-    try {
-      const res = await sandboxesApi.list();
-      sandboxes.set(res.sandboxes);
-    } catch {
-      // ignore transient errors
-    }
-  }
-
-  effect(() => {
-    void workloadsRev();
-    props.refreshTick?.();
-    void load();
-  });
+  void refreshSandboxes();
+  const reload = () => refreshSandboxes(true);
 
   return (
     <Show when={() => sandboxes().length > 0}>
@@ -162,7 +148,7 @@ export function SandboxStrip(props: { refreshTick?: () => number }) {
                         <button
                           type="button"
                           class="btn btn-sm"
-                          onClick={() => void runExtend(sbx.workload_id, load)}
+                          onClick={() => void runExtend(sbx.workload_id, reload)}
                         >
                           +1h
                         </button>
@@ -171,7 +157,7 @@ export function SandboxStrip(props: { refreshTick?: () => number }) {
                             <button
                               type="button"
                               class="btn btn-sm"
-                              onClick={() => void runPromote(sbx.workload_id, load)}
+                              onClick={() => void runPromote(sbx.workload_id, reload)}
                             >
                               <ShieldCheck size={12} />
                               <span>Promote</span>
@@ -181,7 +167,7 @@ export function SandboxStrip(props: { refreshTick?: () => number }) {
                         <button
                           type="button"
                           class="btn btn-danger btn-sm"
-                          onClick={() => void runIncinerate(sbx.workload_id, load)}
+                          onClick={() => void runIncinerate(sbx.workload_id, reload)}
                         >
                           <Flame size={12} />
                           <span>Incinerate</span>
@@ -202,22 +188,12 @@ export function SandboxStrip(props: { refreshTick?: () => number }) {
 /** Live countdown banner displayed at the top of WorkloadDetailPage when viewing a sandbox. */
 export function WorkloadSandboxBanner(props: { workloadId: string }) {
   const navigate = useNavigate();
-  const lease = signal<SandboxLeaseView | null>(null);
   const now = createClockSignal();
-
-  async function load() {
-    try {
-      const res = await sandboxesApi.list();
-      lease.set(res.sandboxes.find((s) => s.workload_id === props.workloadId) ?? null);
-    } catch {
-      lease.set(null);
-    }
-  }
-
-  effect(() => {
-    void workloadsRev();
-    void load();
-  });
+  void refreshSandboxes();
+  const reload = () => refreshSandboxes(true);
+  const lease = computed<SandboxLeaseView | null>(
+    () => sandboxes().find((s) => s.workload_id === props.workloadId) ?? null
+  );
 
   const countdown = computed(() => {
     const l = lease();
@@ -271,7 +247,7 @@ export function WorkloadSandboxBanner(props: { workloadId: string }) {
                   <button
                     type="button"
                     class="btn btn-sm"
-                    onClick={() => void runExtend(props.workloadId, load)}
+                    onClick={() => void runExtend(props.workloadId, reload)}
                   >
                     <Clock size={12} />
                     <span>Extend +1h</span>
@@ -281,7 +257,7 @@ export function WorkloadSandboxBanner(props: { workloadId: string }) {
                       <button
                         type="button"
                         class="btn btn-sm"
-                        onClick={() => void runPromote(props.workloadId, load)}
+                        onClick={() => void runPromote(props.workloadId, reload)}
                       >
                         <ShieldCheck size={12} />
                         <span>Promote to Permanent</span>
@@ -292,7 +268,7 @@ export function WorkloadSandboxBanner(props: { workloadId: string }) {
                     type="button"
                     class="btn btn-danger btn-sm"
                     onClick={() =>
-                      void runIncinerate(props.workloadId, load, () => navigate("/workloads"))
+                      void runIncinerate(props.workloadId, reload, () => navigate("/workloads"))
                     }
                   >
                     <Flame size={12} />

@@ -67,10 +67,21 @@ pub fn render_inet_ruleset(cfg: &MicrosegConfig, endpoints: &[WorkloadEndpoint])
     out
 }
 
-/// Renders the `bridge klyro_microseg_br` table for same-bridge (`nxbr0`) L2 east-west isolation.
-/// Emits symmetric reply rules (`sport`) so it works even without `nf_conntrack_bridge` loaded.
+/// Renders the `bridge klyro_microseg_br` table for same-bridge (`nxbr0`) L2 east-west
+/// conntrack observation (`nf_conntrack_bridge`) and policy enforcement.
 pub fn render_bridge_ruleset(cfg: &MicrosegConfig, endpoints: &[WorkloadEndpoint]) -> String {
+    render_bridge_ruleset_with_ct(cfg, endpoints, true)
+}
+
+/// Renders `bridge klyro_microseg_br`, optionally emitting `ct` expressions to trigger
+/// `nf_conntrack_bridge` for L2 same-bridge traffic.
+pub fn render_bridge_ruleset_with_ct(
+    cfg: &MicrosegConfig,
+    endpoints: &[WorkloadEndpoint],
+    enable_ct: bool,
+) -> String {
     let active_enforce = cfg.mode == MicrosegMode::Enforce;
+    let active_mode = cfg.mode != MicrosegMode::Off;
     let quarantined_ips = resolve_quarantined_ips(cfg, endpoints);
     let managed_ips: Vec<String> = endpoints
         .iter()
@@ -78,7 +89,10 @@ pub fn render_bridge_ruleset(cfg: &MicrosegConfig, endpoints: &[WorkloadEndpoint
         .map(|e| e.ip.clone())
         .collect();
 
-    if !active_enforce && quarantined_ips.is_empty() {
+    if !active_mode && quarantined_ips.is_empty() {
+        return "add table bridge klyro_microseg_br\ndelete table bridge klyro_microseg_br\n".into();
+    }
+    if !active_enforce && quarantined_ips.is_empty() && !enable_ct {
         return "add table bridge klyro_microseg_br\ndelete table bridge klyro_microseg_br\n".into();
     }
 
@@ -88,7 +102,7 @@ pub fn render_bridge_ruleset(cfg: &MicrosegConfig, endpoints: &[WorkloadEndpoint
     out.push_str("flush table bridge klyro_microseg_br\n");
     out.push_str("table bridge klyro_microseg_br {\n");
 
-    if !managed_ips.is_empty() {
+    if active_enforce && !managed_ips.is_empty() {
         out.push_str("  set managed_ips {\n");
         out.push_str("    type ipv4_addr\n");
         out.push_str(&format!("    elements = {{ {} }}\n", managed_ips.join(", ")));
@@ -104,15 +118,25 @@ pub fn render_bridge_ruleset(cfg: &MicrosegConfig, endpoints: &[WorkloadEndpoint
         out.push_str(&format!("    ip daddr {qip} drop\n"));
     }
 
-    if active_enforce && !managed_ips.is_empty() {
-        for rule in cfg.rules.iter().filter(|r| r.enabled) {
-            for line in render_rule_lines(rule, &ip_map, true) {
-                out.push_str("    ");
-                out.push_str(&line);
-                out.push('\n');
-            }
+    if active_enforce {
+        if enable_ct {
+            // Referencing `ct` in a bridge chain activates `nf_conntrack_bridge` so allowed
+            // same-bridge L2 flows also stay visible in `/proc/net/nf_conntrack`.
+            out.push_str("    ct state established,related accept\n");
         }
-        out.push_str("    ip saddr @managed_ips ip daddr @managed_ips drop\n");
+        if !managed_ips.is_empty() {
+            for rule in cfg.rules.iter().filter(|r| r.enabled) {
+                for line in render_rule_lines(rule, &ip_map, true) {
+                    out.push_str("    ");
+                    out.push_str(&line);
+                    out.push('\n');
+                }
+            }
+            out.push_str("    ip saddr @managed_ips ip daddr @managed_ips drop\n");
+        }
+    } else if enable_ct {
+        // Learning/Audit mode: invoke `nf_conntrack_bridge` without blocking L2 east-west frames.
+        out.push_str("    ct state new,established,related accept\n");
     }
 
     out.push_str("  }\n");
@@ -246,8 +270,15 @@ pub async fn apply_microseg_nft(
     };
     let inet = render_inet_ruleset(cfg, endpoints);
     run_nft(&bin, &inet).await?;
-    // Bridge table requires nf_tables_bridge; apply best-effort so L3-only kernels still work.
-    let bridge = render_bridge_ruleset(cfg, endpoints);
-    let _ = run_nft(&bin, &bridge).await;
+    // Bridge table requires `nf_tables_bridge` (and `nf_conntrack_bridge` for `ct` tracking);
+    // apply best-effort and fall back to stateless L2 rules when enforcing without `nf_conntrack_bridge`.
+    let bridge = render_bridge_ruleset_with_ct(cfg, endpoints, true);
+    if let Err(err) = run_nft(&bin, &bridge).await {
+        tracing::warn!("microseg bridge nftables apply failed: {err}");
+        if cfg.mode == MicrosegMode::Enforce || !cfg.quarantined.is_empty() {
+            let fallback = render_bridge_ruleset_with_ct(cfg, endpoints, false);
+            let _ = run_nft(&bin, &fallback).await;
+        }
+    }
     Ok(())
 }

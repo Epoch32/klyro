@@ -14,7 +14,6 @@ import { askConfirm } from "../../components/ConfirmDialog";
 import { isAdmin, refreshNetworking } from "../../store";
 import { fmtBytes } from "../../utils/format";
 import {
-  KernelTablesPanel,
   PolicyRouteModal,
   StaticRouteModal,
   VpnGatewayModal
@@ -44,8 +43,6 @@ export function RoutingPbrTab() {
   const vpnGateways = computed(() => routerSnap()?.vpn_gateways ?? []);
   const policyRoutes = computed(() => routerSnap()?.policy_routes ?? []);
   const staticRoutes = computed(() => routerSnap()?.static_routes ?? []);
-  const kernelRoutes = computed(() => routerSnap()?.kernel_routes ?? []);
-  const kernelRules = computed(() => routerSnap()?.kernel_rules ?? []);
   const vlans = computed(() => routerSnap()?.vlans ?? []);
 
   function gatewayLabel(id: string): string {
@@ -240,7 +237,7 @@ export function RoutingPbrTab() {
     <div style="display: flex; flex-direction: column; gap: 18px">
       <section class="panel">
         <div class="panel-header">
-          <div class="panel-title">Outbound WireGuard VPN Exit Gateways</div>
+          <div class="panel-title">Outbound VPN Gateways</div>
           <Show when={isAdmin}>
             {() => (
               <button
@@ -348,7 +345,7 @@ export function RoutingPbrTab() {
 
       <section class="panel">
         <div class="panel-header">
-          <div class="panel-title">Policy-Based Routing (PBR) &amp; Kill-Switch</div>
+          <div class="panel-title">VPN Traffic Rules &amp; Kill-Switch</div>
           <Show when={isAdmin}>
             {() => (
               <button
@@ -450,7 +447,7 @@ export function RoutingPbrTab() {
 
       <section class="panel">
         <div class="panel-header">
-          <div class="panel-title">Static IPv4 Routes (proto 42)</div>
+          <div class="panel-title">Static Routes</div>
           <Show when={isAdmin}>
             {() => (
               <button
@@ -539,8 +536,6 @@ export function RoutingPbrTab() {
           )}
         </Show>
       </section>
-
-      <KernelTablesPanel kernelRoutes={kernelRoutes} kernelRules={kernelRules} />
 
       <VpnGatewayModal
         open={gwModalOpen}

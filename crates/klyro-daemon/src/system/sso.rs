@@ -301,11 +301,20 @@ pub async fn control_host_service(
     service: &str,
     action: &str,
 ) -> Result<String, String> {
-    if !matches!(service, "authelia" | "lldap" | "caddy" | "avahi-daemon" | "containerd") {
-        return Err(format!(
-            "unsupported service '{service}' (expected authelia, lldap, caddy, avahi-daemon, or containerd)"
-        ));
-    }
+    let unit = match service {
+        "authelia" | "lldap" | "caddy" | "avahi-daemon" | "containerd" | "tailscaled" | "smbd"
+        | "nfs-server" | "rtslib-fb-targetctl" | "klyro-cloudflared" => service,
+        "tailscale" => "tailscaled",
+        "samba" => "smbd",
+        "nfs" => "nfs-server",
+        "targetcli" => "rtslib-fb-targetctl",
+        "cloudflared" => "klyro-cloudflared",
+        _ => {
+            return Err(format!(
+                "unsupported service '{service}'"
+            ));
+        }
+    };
     if !matches!(action, "start" | "stop" | "restart") {
         return Err(format!(
             "unsupported action '{action}' (expected start, stop, or restart)"
@@ -364,19 +373,29 @@ pub async fn control_host_service(
         }
     }
 
+    if unit == "klyro-cloudflared"
+        && matches!(action, "start" | "restart")
+        && !Path::new("/etc/systemd/system/klyro-cloudflared.service").exists()
+    {
+        return Err(
+            "Cloudflare Tunnel is installed, but no tunnel token is configured yet — open Networking → Apps & Domains to connect it."
+                .into(),
+        );
+    }
+
     if service == "caddy" && matches!(action, "start" | "restart") {
         ensure_caddy_restart_dropin().await;
     }
 
     let args: Vec<&str> = match action {
-        "start" => vec!["enable", "--now", service],
-        "restart" => vec!["restart", service],
-        _ => vec!["stop", service],
+        "start" => vec!["enable", "--now", unit],
+        "restart" => vec!["restart", unit],
+        _ => vec!["stop", unit],
     };
 
     if matches!(action, "start" | "restart") {
         let _ = tokio::process::Command::new("systemctl")
-            .args(["reset-failed", service])
+            .args(["reset-failed", unit])
             .output()
             .await;
     }

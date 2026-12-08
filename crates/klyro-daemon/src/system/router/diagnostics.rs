@@ -109,14 +109,8 @@ pub fn parse_nf_conntrack_line(line: &str) -> Option<ConntrackFlow> {
     })
 }
 
-/// Lists active kernel conntrack flows from `/proc/net/nf_conntrack` (falling back to `conntrack -L`).
-pub async fn list_conntrack_flows(filter: &str, limit: usize) -> ConntrackSnapshot {
-    let conntrack_cli_installed = binary_exists("conntrack");
-    let tcpdump_installed = binary_exists("tcpdump");
-    let needle = filter.trim().to_ascii_lowercase();
-    let max_rows = limit.clamp(1, 500);
-
-    let raw = if let Ok(text) = fs::read_to_string("/proc/net/nf_conntrack") {
+async fn read_raw_conntrack() -> String {
+    if let Ok(text) = fs::read_to_string("/proc/net/nf_conntrack") {
         text
     } else if let Some(bin) = resolve_binary("conntrack") {
         Command::new(bin)
@@ -129,9 +123,24 @@ pub async fn list_conntrack_flows(filter: &str, limit: usize) -> ConntrackSnapsh
             .unwrap_or_default()
     } else {
         String::new()
-    };
+    }
+}
 
-    let mut all: Vec<ConntrackFlow> = raw.lines().filter_map(parse_nf_conntrack_line).collect();
+/// Reads and parses all active kernel conntrack flows from `/proc/net/nf_conntrack`
+/// (falling back to `conntrack -L`).
+pub async fn read_all_conntrack_flows() -> Vec<ConntrackFlow> {
+    let raw = read_raw_conntrack().await;
+    raw.lines().filter_map(parse_nf_conntrack_line).collect()
+}
+
+/// Lists active kernel conntrack flows from `/proc/net/nf_conntrack` (falling back to `conntrack -L`).
+pub async fn list_conntrack_flows(filter: &str, limit: usize) -> ConntrackSnapshot {
+    let conntrack_cli_installed = binary_exists("conntrack");
+    let tcpdump_installed = binary_exists("tcpdump");
+    let needle = filter.trim().to_ascii_lowercase();
+    let max_rows = limit.clamp(1, 500);
+
+    let mut all = read_all_conntrack_flows().await;
     let total_flows = all.len();
     if !needle.is_empty() {
         all.retain(|f| {
@@ -327,6 +336,15 @@ mod tests {
         assert_eq!(u.protocol, "udp");
         assert!(!u.nat_active);
         assert_eq!(u.dst_port, Some(53));
+
+        let icmp_line = "ipv4     2 icmp     1 29 src=10.88.0.3 dst=10.88.0.4 type=8 code=0 id=575 src=10.88.0.4 dst=10.88.0.3 type=0 code=0 id=575 mark=0 zone=0 use=2";
+        let ic = parse_nf_conntrack_line(icmp_line).expect("parse icmp");
+        assert_eq!(ic.protocol, "icmp");
+        assert_eq!(ic.src_ip, "10.88.0.3");
+        assert_eq!(ic.dst_ip, "10.88.0.4");
+        assert_eq!(ic.src_port, None);
+        assert_eq!(ic.dst_port, None);
+        assert!(!ic.nat_active);
     }
 
     #[test]

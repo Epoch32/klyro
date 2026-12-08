@@ -127,7 +127,7 @@ export function FirewallTab() {
       <section class="panel">
         <div class="panel-header">
           <div class="row" style="gap: 10px">
-            <div class="panel-title">Host Firewall &amp; NAT Port Forwarding (nftables)</div>
+            <div class="panel-title">Host Firewall &amp; Port Forwarding</div>
             <span
               class={() =>
                 cfg()?.enabled
@@ -151,7 +151,7 @@ export function FirewallTab() {
                   !st()
                     ? "Checking…"
                     : !st()!.nft_installed
-                      ? "nftables Not Installed"
+                      ? "Firewall Tools Missing"
                       : cfg()?.enabled
                         ? "Active"
                         : "Disabled"
@@ -222,17 +222,13 @@ export function FirewallTab() {
                 disabled={() => !isAdmin() || busy()}
                 onClick={() => void setPolicy("drop")}
               >
-                Drop (Lockout-Safe)
+                Drop (Keep Admin Access)
               </button>
             </div>
           </div>
           <div class="kv-item">
-            <span class="kv-key">Protected Ports (Always Open)</span>
+            <span class="kv-key">Always Allowed</span>
             <span class="kv-val mono">22, 80, 443, 50051, nxbr0</span>
-          </div>
-          <div class="kv-item">
-            <span class="kv-key">Managed nftables</span>
-            <span class="kv-val mono">inet klyro_fw, ip klyro_nat</span>
           </div>
         </div>
 
@@ -261,7 +257,7 @@ export function FirewallTab() {
 
       <section class="table-shell">
         <div class="table-bar">
-          <div class="panel-title">Port Forwards (WAN to SDN)</div>
+          <div class="panel-title">Port Forwards</div>
           <Show when={isAdmin}>
             {() => (
               <button

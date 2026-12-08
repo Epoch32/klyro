@@ -30,7 +30,7 @@ function ifaceTypeBadge(kind: "bridge" | "tap" | "loopback" | "physical"): {
 
 
 export function InterfacesTab() {
-  const ifaceFilter = signal<"all" | "physical" | "bridge" | "tap">("all");
+  const ifaceFilter = signal<"ports" | "physical" | "bridge" | "tap" | "all">("ports");
   const ifaceSearch = signal("");
 
   const filteredInterfaces = computed<HostInterfaceInfo[]>(() => {
@@ -38,7 +38,8 @@ export function InterfacesTab() {
     const q = ifaceSearch().trim().toLowerCase();
     return networks().interfaces.filter((i) => {
       const kind = classifyInterface(i);
-      if (f !== "all" && kind !== f) return false;
+      if (f === "ports" && (kind === "tap" || kind === "loopback")) return false;
+      if (f !== "all" && f !== "ports" && kind !== f) return false;
       if (!q) return true;
       return (
         i.name.toLowerCase().includes(q) ||
@@ -51,23 +52,26 @@ export function InterfacesTab() {
 
   return (
               <section class="table-shell">
-                <div class="table-bar">
-                  <input
-                    class="input"
-                    style="max-width: 300px"
-                    placeholder="Filter by name, MAC, or IPv4…"
-                    value={ifaceSearch}
-                    onInput={(e: Event) =>
-                      ifaceSearch.set((e.target as HTMLInputElement).value)
-                    }
-                  />
+                <div class="table-bar" style="flex-wrap: wrap; gap: 10px">
+                  <div class="row" style="gap: 10px; flex-wrap: wrap">
+                    <div class="panel-title">Host Ports &amp; Bridges</div>
+                    <input
+                      class="input"
+                      style="max-width: 240px"
+                      placeholder="Filter port, MAC, or IP…"
+                      value={ifaceSearch}
+                      onInput={(e: Event) =>
+                        ifaceSearch.set((e.target as HTMLInputElement).value)
+                      }
+                    />
+                  </div>
                   <div class="pills">
                     <button
                       type="button"
-                      class={() => (ifaceFilter() === "all" ? "pill active" : "pill")}
-                      onClick={() => ifaceFilter.set("all")}
+                      class={() => (ifaceFilter() === "ports" ? "pill active" : "pill")}
+                      onClick={() => ifaceFilter.set("ports")}
                     >
-                      All
+                      NICs &amp; Bridges
                     </button>
                     <button
                       type="button"
@@ -88,7 +92,14 @@ export function InterfacesTab() {
                       class={() => (ifaceFilter() === "tap" ? "pill active" : "pill")}
                       onClick={() => ifaceFilter.set("tap")}
                     >
-                      VM TAPs
+                      VM Ports
+                    </button>
+                    <button
+                      type="button"
+                      class={() => (ifaceFilter() === "all" ? "pill active" : "pill")}
+                      onClick={() => ifaceFilter.set("all")}
+                    >
+                      All
                     </button>
                   </div>
                 </div>

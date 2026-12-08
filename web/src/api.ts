@@ -468,6 +468,8 @@ export const api = {
     protect_sso?: boolean;
     tls_internal?: boolean;
     enabled?: boolean;
+    wake_on_http?: boolean;
+    idle_sleep_mins?: number | null;
   }) =>
     apiFetch<{ route: PublishedRoute; status: CaddyRoutesStatus }>("/v1/routes", {
       method: "POST",
@@ -484,6 +486,8 @@ export const api = {
       protect_sso: boolean;
       tls_internal: boolean;
       enabled: boolean;
+      wake_on_http: boolean;
+      idle_sleep_mins: number | null;
     }>
   ) =>
     apiFetch<{ route: PublishedRoute; status: CaddyRoutesStatus }>(

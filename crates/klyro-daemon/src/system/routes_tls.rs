@@ -1,6 +1,7 @@
 use super::routes::{PublishedRoute, validate_hostname};
 use klyro_auth::is_local_domain;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -162,7 +163,13 @@ pub fn matches_wildcard_domain(hostname: &str, wildcard_domain: &str) -> bool {
     }
 }
 
-fn render_route_body(out: &mut String, r: &PublishedRoute, indent: &str) {
+fn render_route_body(
+    out: &mut String,
+    r: &PublishedRoute,
+    indent: &str,
+    route_idx: usize,
+    sleeping_workloads: &BTreeSet<String>,
+) {
     out.push_str(&format!("{indent}encode zstd gzip\n"));
     out.push_str(&format!("{indent}header {{\n"));
     out.push_str(&format!("{indent}    X-Content-Type-Options \"nosniff\"\n"));
@@ -176,6 +183,23 @@ fn render_route_body(out: &mut String, r: &PublishedRoute, indent: &str) {
             "{indent}    copy_headers Remote-User Remote-Groups Remote-Email Remote-Name\n"
         ));
         out.push_str(&format!("{indent}}}\n"));
+    }
+
+    let is_sleeping = r.wake_on_http
+        && r.workload_id
+            .as_deref()
+            .is_some_and(|wid| sleeping_workloads.contains(wid));
+
+    if is_sleeping {
+        let matcher = format!("@klyro_wake_{route_idx}");
+        out.push_str(&format!("{indent}{matcher} not path /_klyro/wake-status\n"));
+        out.push_str(&format!("{indent}rewrite {matcher} /_klyro/wake\n"));
+        out.push_str(&format!("{indent}reverse_proxy 127.0.0.1:8080 {{\n"));
+        out.push_str(&format!(
+            "{indent}    header_up X-Klyro-Target-Host {{http.request.host}}\n"
+        ));
+        out.push_str(&format!("{indent}}}\n"));
+        return;
     }
 
     let target = if r.upstream_scheme == "https" {
@@ -195,8 +219,13 @@ fn render_route_body(out: &mut String, r: &PublishedRoute, indent: &str) {
 }
 
 /// Renders all enabled published routes, grouping matching subdomains into a single
-/// `*.<wildcard_domain>` Cloudflare DNS-01 wildcard block when configured.
-pub fn render_caddy_routes_snippet(enabled: &[&PublishedRoute], tls: &Dns01TlsConfig) -> String {
+/// `*.<wildcard_domain>` Cloudflare DNS-01 wildcard block when configured, and redirecting
+/// sleeping `wake_on_http` workloads to `klyrod`'s wake proxy (`/_klyro/wake`).
+pub fn render_caddy_routes_snippet_with_sleep(
+    enabled: &[&PublishedRoute],
+    tls: &Dns01TlsConfig,
+    sleeping_workloads: &BTreeSet<String>,
+) -> String {
     let mut out = String::from("# Managed by Klyro Published Routes — do not edit manually\n");
     if enabled.is_empty() {
         out.push_str("# (No active published routes)\n");
@@ -225,6 +254,7 @@ pub fn render_caddy_routes_snippet(enabled: &[&PublishedRoute], tls: &Dns01TlsCo
         }
     }
 
+    let mut route_seq = 0usize;
     if let Some(ref dom) = wildcard_dom
         && !wildcard_routes.is_empty()
     {
@@ -236,7 +266,8 @@ pub fn render_caddy_routes_snippet(enabled: &[&PublishedRoute], tls: &Dns01TlsCo
             let matcher = format!("@klyro_{idx}");
             out.push_str(&format!("    {matcher} host {}\n", r.hostname));
             out.push_str(&format!("    handle {matcher} {{\n"));
-            render_route_body(&mut out, r, "        ");
+            render_route_body(&mut out, r, "        ", route_seq, sleeping_workloads);
+            route_seq += 1;
             out.push_str("    }\n");
         }
         out.push_str("}\n");
@@ -252,7 +283,8 @@ pub fn render_caddy_routes_snippet(enabled: &[&PublishedRoute], tls: &Dns01TlsCo
             out.push_str("        dns cloudflare {env.CLOUDFLARE_API_TOKEN}\n");
             out.push_str("    }\n");
         }
-        render_route_body(&mut out, r, "    ");
+        render_route_body(&mut out, r, "    ", route_seq, sleeping_workloads);
+        route_seq += 1;
         out.push_str("}\n");
     }
 
@@ -274,8 +306,31 @@ mod tests {
             protect_sso: false,
             tls_internal: internal,
             enabled: true,
+            wake_on_http: false,
+            idle_sleep_mins: None,
             created_at_ms: 0,
         }
+    }
+
+    #[test]
+    fn renders_wake_proxy_for_sleeping_wake_on_http_routes() {
+        let mut r1 = route("sleepy.example.com", 3000, false);
+        r1.workload_id = Some("web_vm".into());
+        r1.wake_on_http = true;
+        let mut r2 = route("awake.example.com", 3001, false);
+        r2.workload_id = Some("other_vm".into());
+        r2.wake_on_http = true;
+        let mut sleeping = BTreeSet::new();
+        sleeping.insert("web_vm".into());
+        let tls = Dns01TlsConfig {
+            provider: Some("cloudflare".into()),
+            wildcard_domain: Some("example.com".into()),
+            vault_path: Some(CLOUDFLARE_VAULT_PATH.into()),
+        };
+        let snippet = render_caddy_routes_snippet_with_sleep(&[&r1, &r2], &tls, &sleeping);
+        assert!(snippet.contains("rewrite @klyro_wake_0 /_klyro/wake"));
+        assert!(snippet.contains("reverse_proxy 127.0.0.1:8080"));
+        assert!(snippet.contains("reverse_proxy 10.88.0.2:3001"));
     }
 
     #[test]
@@ -288,7 +343,7 @@ mod tests {
             wildcard_domain: Some("example.com".into()),
             vault_path: Some(CLOUDFLARE_VAULT_PATH.into()),
         };
-        let snippet = render_caddy_routes_snippet(&[&r1, &r2, &r3], &tls);
+        let snippet = render_caddy_routes_snippet_with_sleep(&[&r1, &r2, &r3], &tls, &BTreeSet::new());
         assert!(snippet.contains("*.example.com {"));
         assert!(snippet.contains("dns cloudflare {env.CLOUDFLARE_API_TOKEN}"));
         assert!(snippet.contains("@klyro_0 host media.example.com"));

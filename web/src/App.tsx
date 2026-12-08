@@ -73,14 +73,13 @@ import {
   nodes,
   paletteOpen,
   pinnedNodes,
-  refreshHost,
   runningTasksCount,
-  sampleTelemetry,
   shortcutsOpen,
   status,
   taskDrawerOpen,
   workloads
 } from "./store";
+import { subscribeTelemetryChannel } from "./telemetryWs";
 
 function isTypingTarget(el: EventTarget | null): boolean {
   if (!(el instanceof HTMLElement)) return false;
@@ -91,6 +90,7 @@ function isTypingTarget(el: EventTarget | null): boolean {
 
 function Shell() {
   const navigate = useNavigate();
+  onCleanup(subscribeTelemetryChannel("host", (snap) => host.set(snap)));
 
   // Global keyboard navigation chords (`g` + key) & `?` shortcut help
   let chordPending = false;
@@ -487,25 +487,6 @@ function Shell() {
 
 export function App() {
   void bootstrapApp();
-
-  const pollTimer = setInterval(() => {
-    if (
-      auth()?.authenticated &&
-      !document.hidden &&
-      (window.location.pathname === "/" || window.location.pathname === "/overview")
-    ) {
-      void sampleTelemetry();
-    }
-  }, 2500);
-  const hostTimer = setInterval(() => {
-    if (auth()?.authenticated && !document.hidden) {
-      void refreshHost();
-    }
-  }, 15000);
-  onCleanup(() => {
-    clearInterval(pollTimer);
-    clearInterval(hostTimer);
-  });
 
   const authLoaded = computed(() => auth() !== null);
   const isAuthenticated = computed(() => Boolean(auth()?.authenticated));

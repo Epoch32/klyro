@@ -16,6 +16,7 @@ pub struct HostServiceInfo {
     pub state: String, // "active" | "inactive" | "available" | "missing"
     pub detail: String,
     pub installable: bool,
+    pub optional: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -260,6 +261,26 @@ pub(crate) fn binary_exists(bin: &str) -> bool {
     resolve_binary(bin).is_some()
 }
 
+fn push_bin_service(
+    list: &mut Vec<HostServiceInfo>,
+    name: &str,
+    label: &str,
+    bins: &[&str],
+    ready_detail: &str,
+    missing_detail: &str,
+    optional: bool,
+) {
+    let ok = bins.iter().any(|b| binary_exists(b));
+    list.push(HostServiceInfo {
+        name: name.into(),
+        label: label.into(),
+        state: if ok { "available".into() } else { "missing".into() },
+        detail: if ok { ready_detail.into() } else { missing_detail.into() },
+        installable: true,
+        optional,
+    });
+}
+
 fn probe_host_services(kvm_available: bool) -> Vec<HostServiceInfo> {
     let mut list = vec![HostServiceInfo {
         name: "klyrod".into(),
@@ -267,6 +288,7 @@ fn probe_host_services(kvm_available: bool) -> Vec<HostServiceInfo> {
         state: "active".into(),
         detail: format!("pid {}", std::process::id()),
         installable: false,
+        optional: false,
     }];
 
     list.push(HostServiceInfo {
@@ -283,6 +305,7 @@ fn probe_host_services(kvm_available: bool) -> Vec<HostServiceInfo> {
             "nested/no /dev/kvm".into()
         },
         installable: false,
+        optional: false,
     });
 
     // Hypervisor & container runtimes (binary-based availability)
@@ -306,24 +329,18 @@ fn probe_host_services(kvm_available: bool) -> Vec<HostServiceInfo> {
             "not installed".into()
         },
         installable: true,
+        optional: false,
     });
 
-    let qemu_present = binary_exists("qemu-system-x86_64") || binary_exists("qemu-system-aarch64");
-    list.push(HostServiceInfo {
-        name: "qemu".into(),
-        label: "QEMU / KVM VMM".into(),
-        state: if qemu_present {
-            "available".into()
-        } else {
-            "missing".into()
-        },
-        detail: if qemu_present {
-            "qemu-system binary ready".into()
-        } else {
-            "not installed".into()
-        },
-        installable: true,
-    });
+    push_bin_service(
+        &mut list,
+        "qemu",
+        "QEMU / KVM VMM",
+        &["qemu-system-x86_64", "qemu-system-aarch64"],
+        "qemu-system binary ready",
+        "not installed",
+        false,
+    );
 
     let virtiofsd_present = binary_exists("virtiofsd")
         || [
@@ -347,29 +364,23 @@ fn probe_host_services(kvm_available: bool) -> Vec<HostServiceInfo> {
             "not installed (needed for Cloud Hypervisor host mounts)".into()
         },
         installable: true,
+        optional: false,
     });
 
-    let lxc_present = binary_exists("lxc-start");
-    list.push(HostServiceInfo {
-        name: "lxc".into(),
-        label: "LXC 5 Containers".into(),
-        state: if lxc_present {
-            "available".into()
-        } else {
-            "missing".into()
-        },
-        detail: if lxc_present {
-            "lxc-start ready".into()
-        } else {
-            "not installed".into()
-        },
-        installable: true,
-    });
+    push_bin_service(
+        &mut list,
+        "lxc",
+        "LXC 5 Containers",
+        &["lxc-start"],
+        "lxc-start ready",
+        "not installed",
+        false,
+    );
 
     let dnsmasq_present = klyro_sdn::find_dnsmasq_binary().is_some();
     list.push(HostServiceInfo {
         name: "dnsmasq".into(),
-        label: "dnsmasq SDN DNS & DHCP".into(),
+        label: "Internal DNS & DHCP (dnsmasq)".into(),
         state: if dnsmasq_present {
             "available".into()
         } else {
@@ -381,18 +392,46 @@ fn probe_host_services(kvm_available: bool) -> Vec<HostServiceInfo> {
             "not installed (install dnsmasq-base)".into()
         },
         installable: true,
+        optional: false,
     });
 
-    const SYSTEMD_UNITS: &[(&str, &str, &str)] = &[
-        ("containerd", "containerd OCI", "containerd"),
-        ("caddy", "Caddy HTTPS Proxy", "caddy"),
-        ("authelia", "Authelia OIDC", "authelia"),
-        ("lldap", "LLDAP Directory", "lldap"),
-        ("avahi-daemon", "Avahi mDNS (.local)", "avahi-daemon"),
+    // Optional binary-only add-ons across Compute/Media, Networking, Storage, and Monitoring
+    const OPTIONAL_BINS: &[(&str, &str, &[&str], &str)] = &[
+        ("ffmpeg", "FFmpeg Media Transcoder", &["ffmpeg"], "ffmpeg ready"),
+        ("nftables", "nftables Firewall", &["nft"], "nft ready"),
+        ("wireguard", "WireGuard VPN Tools", &["wg"], "wg + qrencode ready"),
+        ("tcpdump", "tcpdump Packet Capture", &["tcpdump"], "tcpdump ready"),
+        ("conntrack", "conntrack Flow CLI", &["conntrack"], "conntrack CLI ready"),
+        ("zfs", "OpenZFS Utilities", &["zpool"], "zpool/zfs ready"),
+        ("mergerfs", "MergerFS Drive Pooling", &["mergerfs"], "mergerfs ready"),
+        ("snapraid", "SnapRAID Parity Sync", &["snapraid"], "snapraid ready"),
+        ("rsync", "Rsync Transfer Engine", &["rsync"], "rsync + ssh ready"),
+        ("rclone", "Rclone Cloud Mounts", &["rclone"], "rclone + fuse3 ready"),
+        ("disk-tools", "NVMe & SMART Disk Tools", &["nvme", "smartctl"], "nvme / smartctl ready"),
+        ("cryptsetup", "LUKS & Filesystem Tools", &["cryptsetup"], "cryptsetup + fsck tools ready"),
+        ("nut", "NUT UPS Monitoring", &["upsc", "upsd"], "nut client/server ready"),
+        ("lm-sensors", "Hardware Sensors (lm-sensors)", &["sensors"], "sensors ready"),
+    ];
+    for &(name, label, bins, ready_detail) in OPTIONAL_BINS {
+        push_bin_service(&mut list, name, label, bins, ready_detail, "not installed", true);
+    }
+
+    // (component_name, systemd_unit, display_label, binary_hint, optional)
+    const SYSTEMD_UNITS: &[(&str, &str, &str, &str, bool)] = &[
+        ("containerd", "containerd", "containerd OCI", "containerd", false),
+        ("caddy", "caddy", "Caddy HTTPS Proxy", "caddy", false),
+        ("authelia", "authelia", "Authelia OIDC", "authelia", false),
+        ("lldap", "lldap", "LLDAP Directory", "lldap", false),
+        ("avahi-daemon", "avahi-daemon", "Avahi mDNS (.local)", "avahi-daemon", false),
+        ("tailscale", "tailscaled", "Tailscale / Headscale", "tailscale", true),
+        ("cloudflared", "klyro-cloudflared", "Cloudflare Tunnel", "cloudflared", true),
+        ("samba", "smbd", "Samba SMB File Server", "smbd", true),
+        ("nfs", "nfs-server", "NFS Kernel File Server", "exportfs", true),
+        ("targetcli", "rtslib-fb-targetctl", "iSCSI Target (targetcli)", "targetcli", true),
     ];
     let unit_states: Vec<Option<String>> = Command::new("systemctl")
         .arg("is-active")
-        .args(SYSTEMD_UNITS.iter().map(|(u, _, _)| *u))
+        .args(SYSTEMD_UNITS.iter().map(|(_, u, _, _, _)| *u))
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
@@ -412,47 +451,69 @@ fn probe_host_services(kvm_available: bool) -> Vec<HostServiceInfo> {
         })
         .unwrap_or_default();
 
-    for (idx, &(unit, label, bin_hint)) in SYSTEMD_UNITS.iter().enumerate() {
+    for (idx, &(comp, unit, label, bin_hint, optional)) in SYSTEMD_UNITS.iter().enumerate() {
         let bin_ok = binary_exists(bin_hint);
         let active_state = unit_states
             .get(idx)
             .cloned()
             .flatten()
             .or_else(|| if unit_states.is_empty() { systemd_active(unit) } else { None });
-        let (state, detail) = match active_state {
-            Some(s) if s == "active" => ("active".into(), "systemd unit active".into()),
-            Some(s) if s != "unknown" => {
-                if bin_ok {
-                    let hint = if matches!(s.as_str(), "activating" | "failed") {
-                        systemd_last_log(unit)
-                            .map(|l| format!("systemd: {s} — {l}"))
-                            .unwrap_or_else(|| format!("installed (systemd: {s})"))
+        let (state, detail) = if comp == "cloudflared"
+            && bin_ok
+            && !Path::new("/etc/systemd/system/klyro-cloudflared.service").exists()
+        {
+            (
+                "available".into(),
+                "binary ready (add token in Networking → Apps & Domains)".into(),
+            )
+        } else {
+            match active_state {
+                Some(s) if s == "active" => ("active".into(), "systemd unit active".into()),
+                Some(s) if s != "unknown" => {
+                    if bin_ok {
+                        let hint = if matches!(s.as_str(), "activating" | "failed") {
+                            systemd_last_log(unit)
+                                .map(|l| format!("systemd: {s} — {l}"))
+                                .unwrap_or_else(|| format!("installed (systemd: {s})"))
+                        } else {
+                            format!("installed (systemd: {s})")
+                        };
+                        ("inactive".into(), hint)
                     } else {
-                        format!("installed (systemd: {s})")
-                    };
-                    ("inactive".into(), hint)
-                } else {
-                    ("missing".into(), "not installed".into())
+                        ("missing".into(), "not installed".into())
+                    }
                 }
-            }
-            _ => {
-                if bin_ok {
-                    ("inactive".into(), "installed, not running".into())
-                } else {
-                    ("missing".into(), "not installed".into())
+                _ => {
+                    if bin_ok {
+                        ("inactive".into(), "installed, not running".into())
+                    } else {
+                        ("missing".into(), "not installed".into())
+                    }
                 }
             }
         };
         list.push(HostServiceInfo {
-            name: unit.into(),
+            name: comp.into(),
             label: label.into(),
             state,
             detail,
             installable: true,
+            optional,
         });
     }
 
     list
+}
+
+/// Returns names of all currently missing (or missing-firmware) installable components.
+pub(crate) fn missing_installable_components() -> Vec<String> {
+    probe_host_services(Path::new("/dev/kvm").exists())
+        .into_iter()
+        .filter(|s| {
+            s.installable && (s.state == "missing" || (s.name == "cloud-hypervisor" && s.state == "inactive"))
+        })
+        .map(|s| s.name)
+        .collect()
 }
 
 

@@ -80,6 +80,72 @@ pub(crate) async fn http_resume_workload(
     Ok(Json(serde_json::json!({ "ok": true, "paused": false, "message": msg })))
 }
 
+pub(crate) async fn http_sleep_workload(
+    State(svc): State<ControlService>,
+    Path(id): Path<String>,
+    _auth: super::RequireOperator,
+) -> Result<Json<super::workloads::HttpWorkload>, ApiErr> {
+    let summary = svc.sleep_workload_op(&id).await.map_err(|err| match err {
+        crate::service::WorkloadOpErr::NotFound(m) => api_err(StatusCode::NOT_FOUND, m),
+        crate::service::WorkloadOpErr::Failed(m) => api_err(StatusCode::PRECONDITION_FAILED, m),
+    })?;
+    Ok(Json(super::workloads::to_http_workload(summary)))
+}
+
+pub(crate) async fn http_wake_workload(
+    State(svc): State<ControlService>,
+    Path(id): Path<String>,
+    _auth: super::RequireOperator,
+) -> Result<Json<super::workloads::HttpWorkload>, ApiErr> {
+    let summary = svc.wake_workload_op(&id).await.map_err(|err| match err {
+        crate::service::WorkloadOpErr::NotFound(m) => api_err(StatusCode::NOT_FOUND, m),
+        crate::service::WorkloadOpErr::Failed(m) => api_err(StatusCode::PRECONDITION_FAILED, m),
+    })?;
+    Ok(Json(super::workloads::to_http_workload(summary)))
+}
+
+pub(crate) async fn http_get_sleep_policy(
+    State(svc): State<ControlService>,
+    Path(id): Path<String>,
+    _auth: super::RequireViewer,
+) -> Result<Json<crate::workloads::sleep::SleepPolicy>, ApiErr> {
+    if !svc.raft.state().workloads.contains_key(&id) {
+        return Err(api_err(StatusCode::NOT_FOUND, format!("workload '{id}' not found")));
+    }
+    Ok(Json(svc.workloads.sleep_policy(&id)))
+}
+
+pub(crate) async fn http_update_sleep_policy(
+    State(svc): State<ControlService>,
+    Path(id): Path<String>,
+    _auth: super::RequireOperator,
+    Json(body): Json<crate::workloads::sleep::SleepPolicy>,
+) -> Result<Json<crate::workloads::sleep::SleepPolicy>, ApiErr> {
+    if !svc.raft.state().workloads.contains_key(&id) {
+        return Err(api_err(StatusCode::NOT_FOUND, format!("workload '{id}' not found")));
+    }
+    let saved = svc
+        .workloads
+        .set_sleep_policy(&id, body)
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    svc.tasks.record_instant(
+        "workload.sleep_policy",
+        format!("Update sleep policy for '{id}'"),
+        &id,
+        true,
+        format!(
+            "Wake-on-packet: {}, idle auto-sleep: {}",
+            if saved.wake_on_packet { "on" } else { "off" },
+            saved
+                .idle_sleep_mins
+                .map(|m| format!("{m}m"))
+                .unwrap_or_else(|| "off".into())
+        ),
+    );
+    svc.tasks.notify_state_changed("workloads");
+    Ok(Json(saved))
+}
+
 pub(crate) async fn http_list_checkpoints(
     State(svc): State<ControlService>,
     Path(id): Path<String>,

@@ -31,13 +31,15 @@ mod router_pbr;
 mod router_diagnostics;
 mod routes;
 mod sandboxes;
+mod telemetry_ws;
+mod wake;
 mod wasm_functions;
 mod wireguard;
 mod workload_actions;
 mod workload_clone;
 mod workload_edit;
 mod workload_files;
-mod workload_ops;
+pub(crate) mod workload_ops;
 mod workload_state;
 mod workload_storage;
 mod workloads;
@@ -62,6 +64,7 @@ use self::router::*;
 use self::router_pbr::*;
 use self::router_diagnostics::*;
 use self::routes::*;
+use self::telemetry_ws::*;
 use self::wasm_functions::*;
 use self::wireguard::*;
 use self::workload_actions::*;
@@ -70,6 +73,7 @@ use self::workload_edit::*;
 use self::workload_files::*;
 use self::workload_ops::*;
 use self::workload_state::*;
+use self::wake::*;
 use self::workload_storage::*;
 use self::workloads::*;
 
@@ -239,6 +243,7 @@ pub fn build_http_router(svc: ControlService) -> Router {
     let api_routes = Router::new()
         .route("/healthz", get(http_health))
         .route("/v1/status", get(http_status))
+        .route("/v1/telemetry/ws", get(http_telemetry_ws))
         .route("/v1/host", get(http_host))
         .route("/v1/host/components/install", post(http_install_component))
         .route("/v1/host/services/{name}/{action}", post(http_control_service))
@@ -433,6 +438,14 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/workloads/{id}/restart", post(http_restart_workload))
         .route("/v1/workloads/{id}/pause", post(http_pause_workload))
         .route("/v1/workloads/{id}/resume", post(http_resume_workload))
+        .route("/v1/workloads/{id}/sleep", post(http_sleep_workload))
+        .route("/v1/workloads/{id}/wake", post(http_wake_workload))
+        .route(
+            "/v1/workloads/{id}/sleep-policy",
+            get(http_get_sleep_policy).put(http_update_sleep_policy),
+        )
+        .route("/_klyro/wake", any(http_wake_proxy_entry))
+        .route("/_klyro/wake-status", get(http_wake_status))
         .route(
             "/v1/workloads/{id}/checkpoints",
             get(http_list_checkpoints).post(http_create_checkpoint),

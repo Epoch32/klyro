@@ -17,9 +17,9 @@ export function VpnGatewayModal(props: {
         <form class="dialog-form" onSubmit={props.onSubmit}>
           <div class="dialog-head">
             <div>
-              <h2 class="panel-title">Add Outbound WireGuard Exit Gateway</h2>
+              <h2 class="panel-title">Add Outbound VPN Gateway</h2>
               <p class="panel-sub">
-                Isolated in routing table 100–249 (host-wide routing overrides are stripped).
+                Imports a WireGuard tunnel into an isolated routing table so only selected traffic uses it.
               </p>
             </div>
             <button
@@ -104,7 +104,7 @@ export function PolicyRouteModal(props: {
       {() => (
         <form class="dialog-form" onSubmit={props.onSubmit}>
           <div class="dialog-head">
-            <h2 class="panel-title">Add Policy-Based Route (PBR)</h2>
+            <h2 class="panel-title">Add VPN Traffic Rule</h2>
             <button
               type="button"
               class="btn btn-ghost btn-sm"
@@ -246,7 +246,7 @@ export function StaticRouteModal(props: {
       {() => (
         <form class="dialog-form" onSubmit={props.onSubmit}>
           <div class="dialog-head">
-            <h2 class="panel-title">Add Static IPv4 Route</h2>
+            <h2 class="panel-title">Add Static Route</h2>
             <button
               type="button"
               class="btn btn-ghost btn-sm"
@@ -338,8 +338,8 @@ export function KernelTablesPanel(props: {
       <section class="panel">
         <div class="panel-header">
           <div>
-            <div class="panel-title">Live Kernel IPv4 Routes</div>
-            <div class="panel-sub">ip -4 route show</div>
+            <div class="panel-title">System Routes</div>
+            <div class="panel-sub">Active IPv4 routing table</div>
           </div>
         </div>
         <pre
@@ -357,8 +357,8 @@ export function KernelTablesPanel(props: {
       <section class="panel">
         <div class="panel-header">
           <div>
-            <div class="panel-title">Live Policy Rules (PBR)</div>
-            <div class="panel-sub">ip -4 rule show (pref 500 preserves LAN/VLANs)</div>
+            <div class="panel-title">Traffic Routing Rules</div>
+            <div class="panel-sub">Policy-based routing rules (LAN/VLANs keep priority)</div>
           </div>
         </div>
         <pre

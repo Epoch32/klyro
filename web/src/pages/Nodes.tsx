@@ -4,6 +4,7 @@ import { toast } from "@epoch32/visage/ui";
 import { Modal } from "../components/Modal";
 import { CopyChip } from "../components/CopyChip";
 import { KeyRound, Plus, Server } from "lucide-react";
+import { WolDevicesPanel } from "./nodes/WolDevicesPanel";
 import { api, type ClusterNode, type JoinTokenResponse } from "../api";
 import {
   fmtMem,
@@ -318,6 +319,8 @@ export function NodesPage() {
           )}
         </Show>
       </section>
+
+      <WolDevicesPanel />
 
       {/* Guided Add Machine Dialog (Tailscale-style) */}
       <Modal open={joinOpen} onOpenChange={(v) => joinOpen.set(v)}>

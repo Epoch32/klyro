@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Download,
   ExternalLink,
+  Moon,
   Plus,
   RotateCw,
   Settings,
@@ -49,6 +50,8 @@ export function PublishedRoutesTab() {
     skipTlsVerify: signal(false),
     protectSso: signal(true),
     tlsInternal: signal(false),
+    wakeOnHttp: signal(false),
+    idleSleepMins: signal("0"),
     busy: signal(false)
   };
 
@@ -90,6 +93,8 @@ export function PublishedRoutesTab() {
     draft.upstreamScheme.set("http");
     draft.skipTlsVerify.set(false);
     draft.protectSso.set(status().authelia_active);
+    draft.wakeOnHttp.set(false);
+    draft.idleSleepMins.set("0");
     if (prefillWorkloadId) {
       const wk = workloads().find((w) => w.id === prefillWorkloadId);
       draft.selectedWorkload.set(prefillWorkloadId);
@@ -116,6 +121,8 @@ export function PublishedRoutesTab() {
     draft.skipTlsVerify.set(Boolean(r.tls_insecure_skip_verify));
     draft.protectSso.set(Boolean(r.protect_sso));
     draft.tlsInternal.set(Boolean(r.tls_internal));
+    draft.wakeOnHttp.set(Boolean(r.wake_on_http));
+    draft.idleSleepMins.set(String(r.idle_sleep_mins ?? 0));
     draft.open.set(true);
   }
 
@@ -195,7 +202,7 @@ export function PublishedRoutesTab() {
         <div class="panel-header">
           <div>
             <div class="row" style="gap: 10px">
-              <div class="panel-title">Caddy HTTPS Ingress &amp; Authelia SSO</div>
+              <div class="panel-title">Web Ingress &amp; HTTPS</div>
               <span
                 class={() =>
                   status().caddy_active
@@ -217,10 +224,10 @@ export function PublishedRoutesTab() {
                 <span>
                   {() =>
                     status().caddy_active
-                      ? "Caddy active"
+                      ? "Active"
                       : status().caddy_installed
-                        ? "Caddy stopped"
-                        : "Caddy not installed"
+                        ? "Stopped"
+                        : "Not installed"
                   }
                 </span>
               </span>
@@ -228,7 +235,7 @@ export function PublishedRoutesTab() {
                 {() => (
                   <span class="badge badge-accent">
                     <ShieldCheck size={12} />
-                    <span>Authelia SSO ready</span>
+                    <span>SSO Enabled</span>
                   </span>
                 )}
               </Show>
@@ -246,7 +253,7 @@ export function PublishedRoutesTab() {
                       onClick={() => void installHostComponent("caddy")}
                     >
                       <Download size={13} />
-                      <span>Install Caddy</span>
+                      <span>Install Web Ingress</span>
                     </button>
                   )}
                 </Show>
@@ -259,7 +266,7 @@ export function PublishedRoutesTab() {
                       onClick={() => void handleReload()}
                     >
                       <RotateCw size={13} />
-                      <span>{() => (reloadBusy() ? "Reloading…" : "Reload Caddy")}</span>
+                      <span>{() => (reloadBusy() ? "Reloading…" : "Reload")}</span>
                     </button>
                   )}
                 </Show>
@@ -273,7 +280,7 @@ export function PublishedRoutesTab() {
                   onClick={() => openNewModal()}
                 >
                   <Plus size={13} />
-                  <span>Publish Service</span>
+                  <span>Publish App</span>
                 </button>
               </div>
             )}
@@ -282,17 +289,13 @@ export function PublishedRoutesTab() {
 
         <div class="kv-grid">
           <div class="kv-item">
-            <span class="kv-key">Caddy Routes File</span>
-            <span class="kv-val mono">{() => status().routes_file}</span>
-          </div>
-          <div class="kv-item">
-            <span class="kv-key">Workload Base Domain</span>
+            <span class="kv-key">Default Domain</span>
             <span class="kv-val mono">
               {() => (status().base_domain ? `*.${status().base_domain}` : "—")}
             </span>
           </div>
           <div class="kv-item">
-            <span class="kv-key">SSO Cookie Scope</span>
+            <span class="kv-key">Login Session Scope</span>
             <span class="kv-val mono">{() => status().cookie_domain || "—"}</span>
           </div>
         </div>
@@ -356,9 +359,12 @@ export function PublishedRoutesTab() {
           <tbody>
             <For<PublishedRoute>
               each={filtered}
-              by={(r) =>
-                `${r.hostname}:${r.enabled}:${r.protect_sso}:${r.workload_id ?? ""}:${r.upstream_scheme}:${r.upstream_host}:${r.upstream_port}:${r.tls_internal}:${r.tls_insecure_skip_verify}:${status().klyro_domain ?? ""}:${(status().cookie_domains ?? []).join(",")}:${isAdmin()}`
-              }
+              by={(r) => {
+                const wkState = r.workload_id
+                  ? workloads().find((w) => w.id === r.workload_id)?.state ?? ""
+                  : "";
+                return `${r.hostname}:${r.enabled}:${r.protect_sso}:${r.workload_id ?? ""}:${r.upstream_scheme}:${r.upstream_host}:${r.upstream_port}:${r.tls_internal}:${r.tls_insecure_skip_verify}:${Boolean(r.wake_on_http)}:${r.idle_sleep_mins ?? 0}:${wkState}:${status().klyro_domain ?? ""}:${(status().cookie_domains ?? []).join(",")}:${isAdmin()}`;
+              }}
               fallback={
                 <tr>
                   <td colSpan={6}>
@@ -432,10 +438,27 @@ export function PublishedRoutesTab() {
                     </div>
                   </td>
                   <td>
-                    <span class={r.enabled ? "badge badge-sage" : "badge badge-muted"}>
-                      <span class={r.enabled ? "dot dot-sage" : "dot dot-dim"} />
-                      <span>{r.enabled ? "Active" : "Paused"}</span>
-                    </span>
+                    <div class="row" style="gap: 6px; flex-wrap: wrap">
+                      <span class={r.enabled ? "badge badge-sage" : "badge badge-muted"}>
+                        <span class={r.enabled ? "dot dot-sage" : "dot dot-dim"} />
+                        <span>{r.enabled ? "Active" : "Paused"}</span>
+                      </span>
+                      {r.wake_on_http ? (
+                        <span
+                          class="badge badge-accent"
+                          title="Auto-wakes linked workload on HTTP request"
+                        >
+                          <Moon size={11} />
+                          <span>
+                            {r.idle_sleep_mins ? `Sleepy (${r.idle_sleep_mins}m)` : "Wake-on-HTTP"}
+                          </span>
+                        </span>
+                      ) : null}
+                      {r.workload_id &&
+                      workloads().find((w) => w.id === r.workload_id)?.state === "sleeping" ? (
+                        <span class="badge badge-peach">Sleeping</span>
+                      ) : null}
+                    </div>
                   </td>
                   <td>
                     <Show when={isAdmin}>

@@ -15,10 +15,10 @@ import { MicrosegGraph } from "./MicrosegGraph";
 import { MicrosegObservedPanel, MicrosegViolationsPanel } from "./MicrosegTables";
 
 const MODES: Array<{ value: MicrosegMode; label: string; hint: string }> = [
-  { value: "off", label: "Off", hint: "No east-west learning or enforcement" },
-  { value: "learning", label: "Learn Mode", hint: "Passively maps live workload flows" },
-  { value: "audit", label: "Audit", hint: "Alerts on unexpected flows without dropping" },
-  { value: "enforce", label: "Enforce", hint: "Default-deny east-west via identity nftables" }
+  { value: "off", label: "Off", hint: "No workload-to-workload learning or blocking" },
+  { value: "learning", label: "Learn", hint: "Passively discover workload connections" },
+  { value: "audit", label: "Monitor", hint: "Alert on unexpected connections without blocking" },
+  { value: "enforce", label: "Enforce", hint: "Block unapproved workload-to-workload connections" }
 ];
 
 export function MicrosegTab() {
@@ -122,11 +122,11 @@ export function MicrosegTab() {
       data.set(res.overview);
       toast.info(
         res.new_violations > 0
-          ? `Scan complete: ${res.new_violations} unexpected flow(s) detected`
-          : `Scan complete: ${res.overview.stats.observed_flows} east-west flow(s) mapped`
+          ? `Scan complete: ${res.new_violations} unexpected connection(s) detected`
+          : `Scan complete: ${res.overview.stats.observed_flows} workload connection(s) mapped`
       );
     } catch (err: any) {
-      toast.error(err?.message || "Conntrack scan failed");
+      toast.error(err?.message || "Traffic scan failed");
     } finally {
       busy.set(false);
     }
@@ -225,7 +225,7 @@ export function MicrosegTab() {
           <div>
             <div class="row" style="gap: 8px; align-items: center">
               <ShieldCheck size={16} color="#9ed1b2" />
-              <span class="panel-title">Learning-Mode Zero-Trust Microsegmentation</span>
+              <span class="panel-title">Workload Isolation</span>
               <span
                 class={() => {
                   const m = data()?.config.mode ?? "off";
@@ -239,8 +239,8 @@ export function MicrosegTab() {
               </span>
             </div>
             <div class="panel-sub">
-              Observe live east-west workload flows via kernel conntrack, then lock down to
-              identity-based nftables rules that stay synced automatically as IPs change.
+              Observe live workload-to-workload connections, then lock down to explicit allow rules
+              that follow workloads automatically when IPs change.
             </div>
           </div>
 
@@ -254,7 +254,7 @@ export function MicrosegTab() {
                   onClick={() => void scanNow()}
                 >
                   <RefreshCw size={13} />
-                  <span>Scan Conntrack</span>
+                  <span>Scan Traffic</span>
                 </button>
               )}
             </Show>
@@ -267,7 +267,7 @@ export function MicrosegTab() {
                   onClick={() => void runLockdown(true)}
                 >
                   <Lock size={13} />
-                  <span>Lock Down Observed Flows</span>
+                  <span>Lock Down Observed</span>
                 </button>
               )}
             </Show>
@@ -298,7 +298,7 @@ export function MicrosegTab() {
                 void toggleAlerts((e.target as HTMLInputElement).checked)
               }
             />
-            <span class="panel-sub">Push unexpected lateral flows to Alert Hub</span>
+            <span class="panel-sub">Send alerts for unexpected traffic</span>
           </label>
         </div>
 
@@ -314,29 +314,29 @@ export function MicrosegTab() {
       {/* Summary Stat Strip */}
       <section class="stat-strip">
         <div class="stat-tile">
-          <span class="stat-label">Managed Endpoints</span>
+          <span class="stat-label">Workloads</span>
           <span class="stat-val mono">{() => data()?.stats.total_endpoints ?? 0}</span>
-          <span class="stat-hint">SDN workloads</span>
+          <span class="stat-hint">Protected endpoints</span>
         </div>
         <div class="stat-tile">
-          <span class="stat-label">Identity Allow Rules</span>
+          <span class="stat-label">Allow Rules</span>
           <span class="stat-val mono">{() => data()?.stats.allowed_rules ?? 0}</span>
-          <span class="stat-hint">Active east-west permits</span>
+          <span class="stat-hint">Active workload permits</span>
         </div>
         <div class="stat-tile">
-          <span class="stat-label">Observed Flows</span>
+          <span class="stat-label">Observed Traffic</span>
           <span class="stat-val mono">{() => data()?.stats.observed_flows ?? 0}</span>
-          <span class="stat-hint">Mapped from conntrack</span>
+          <span class="stat-hint">Active connections</span>
         </div>
         <div class="stat-tile">
-          <span class="stat-label">Violations / Quarantined</span>
+          <span class="stat-label">Alerts / Quarantined</span>
           <span class="stat-val mono">
             {() =>
               `${data()?.stats.active_violations ?? 0} / ${data()?.stats.quarantined_count ?? 0}`
             }
           </span>
           <span class="stat-hint">
-            {() => (data()?.applied ? "nftables enforced" : "Monitor / standby")}
+            {() => (data()?.applied ? "Rules enforced" : "Monitor / standby")}
           </span>
         </div>
       </section>
@@ -360,9 +360,9 @@ export function MicrosegTab() {
       <section class="panel">
         <div class="panel-header">
           <div>
-            <div class="panel-title">Identity Allow Rules</div>
+            <div class="panel-title">Allow Rules</div>
             <div class="panel-sub">
-              Rules bind to workload names (or `*` wildcard) and auto-recompile when SDN IPs change.
+              Rules bind to workload names (or `*` for any) and update automatically when IPs change.
             </div>
           </div>
         </div>
@@ -516,14 +516,14 @@ export function MicrosegTab() {
         <div class="panel-header" style="margin-bottom: 0">
           <div class="row" style="gap: 8px; align-items: center">
             <Code2 size={15} color="#b4a7e8" />
-            <span class="panel-title">Compiled Identity `nftables` Preview</span>
+            <span class="panel-title">Inspect Kernel Rules</span>
           </div>
           <button
             type="button"
             class="btn btn-ghost btn-sm"
             onClick={() => showNft.update((v) => !v)}
           >
-            {() => (showNft() ? "Hide Ruleset" : "Inspect Ruleset")}
+            {() => (showNft() ? "Hide Rules" : "Show Rules")}
           </button>
         </div>
         <Show when={showNft}>

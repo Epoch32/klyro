@@ -1,9 +1,10 @@
-import { computed, For, onCleanup, Show, signal } from "@epoch32/visage";
+import { computed, effect, For, onCleanup, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import { RefreshCw, Square, Trash2 } from "lucide-react";
 import { api, type HostProcessInfo } from "../../api";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { fmtMem, isAdmin } from "../../store";
+import { subscribeTelemetryChannel } from "../../telemetryWs";
 
 export function NodeProcessesTab() {
   const processes = signal<HostProcessInfo[]>([]);
@@ -56,11 +57,23 @@ export function NodeProcessesTab() {
     });
   });
 
-  void refresh();
-  const timer = setInterval(() => {
-    if (autoRefresh() && !document.hidden) void refresh();
-  }, 5000);
-  onCleanup(() => clearInterval(timer));
+  let unsub: (() => void) | null = null;
+  effect(() => {
+    const live = autoRefresh();
+    if (unsub) {
+      unsub();
+      unsub = null;
+    }
+    if (live) {
+      unsub = subscribeTelemetryChannel<{ processes: HostProcessInfo[] }>("processes", (res) => {
+        processes.set(res?.processes ?? []);
+        loading.set(false);
+      });
+    }
+  });
+  onCleanup(() => {
+    if (unsub) unsub();
+  });
 
   return (
     <section class="table-shell">

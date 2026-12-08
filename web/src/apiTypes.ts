@@ -55,7 +55,7 @@ export interface ClusterNode {
 export interface WorkloadItem {
   id: string;
   kind: string;
-  state: "running" | "stopped" | "failed";
+  state: "running" | "stopped" | "sleeping" | "failed";
   pid: number;
   ip: string;
   dhcp_ip?: string | null;
@@ -65,6 +65,8 @@ export interface WorkloadItem {
   command_line: string;
   log_path: string;
   message: string;
+  sleeping?: boolean;
+  slept_at_ms?: number | null;
   target_node?: number | null;
   cpu_pct?: number | null;
   rss_bytes?: number | null;
@@ -257,6 +259,7 @@ export interface HostServiceInfo {
   state: "active" | "inactive" | "available" | "missing" | string;
   detail: string;
   installable: boolean;
+  optional?: boolean;
 }
 
 export interface HostInterfaceInfo {
@@ -408,6 +411,8 @@ export interface PublishedRoute {
   protect_sso: boolean;
   tls_internal: boolean;
   enabled: boolean;
+  wake_on_http?: boolean;
+  idle_sleep_mins?: number | null;
   created_at_ms: number;
 }
 

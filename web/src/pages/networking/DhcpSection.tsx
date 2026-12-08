@@ -33,15 +33,29 @@ export function DhcpSection() {
   const reservations = computed(() => routerSnap()?.dhcp_reservations ?? []);
   const dnsmasq = computed(() => networks().dnsmasq ?? null);
 
+  async function toggleDefaultDhcp(nextEnabled: boolean) {
+    busy.set(true);
+    try {
+      await api.updateDnsConfig({ enable_dhcp: nextEnabled });
+      await refreshNetworking();
+      await refreshLeases();
+      toast.success(nextEnabled ? "Default network DHCP enabled" : "Default network DHCP disabled");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to update DHCP setting");
+    } finally {
+      busy.set(false);
+    }
+  }
+
   async function handleStartReloadDhcp() {
     busy.set(true);
     try {
       await api.reloadDns();
       await refreshNetworking();
       await refreshLeases();
-      toast.success("DHCP & DNS service reloaded");
+      toast.success("DHCP service reloaded");
     } catch (err: any) {
-      toast.error(err?.message || "Failed to start/reload dnsmasq");
+      toast.error(err?.message || "Failed to reload DHCP service");
     } finally {
       busy.set(false);
     }
@@ -83,7 +97,7 @@ export function DhcpSection() {
       modalOpen.set(false);
       await refreshNetworking();
       await refreshLeases();
-      toast.success(`Reserved ${ip().trim()} for ${mac().trim()} (synced to dnsmasq)`);
+      toast.success(`Reserved ${ip().trim()} for ${mac().trim()}`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to save DHCP reservation");
       await refreshRouter();
@@ -114,7 +128,7 @@ export function DhcpSection() {
       <section class="panel" style="padding: 12px 16px">
         <div class="row" style="justify-content: space-between; flex-wrap: wrap; gap: 10px">
           <div class="row" style="gap: 10px; flex-wrap: wrap">
-            <span style="font-weight: 600; font-size: 13px">DHCP &amp; DNS Engine (dnsmasq)</span>
+            <span style="font-weight: 600; font-size: 13px">DHCP Server</span>
             <span
               class={() => {
                 const d = dnsmasq();
@@ -125,11 +139,26 @@ export function DhcpSection() {
             >
               {() => {
                 const d = dnsmasq();
-                if (d?.running) return `Running (PID ${d.pid ?? "—"})`;
+                if (d?.running) return "Active";
                 if (d && !d.installed) return "Not installed";
                 return "Stopped";
               }}
             </span>
+            <Show when={() => Boolean(dnsmasq())}>
+              {() => (
+                <label class="row" style="gap: 6px; cursor: pointer; font-size: 12.5px">
+                  <input
+                    type="checkbox"
+                    disabled={() => !isAdmin() || busy()}
+                    checked={() => dnsmasq()?.dhcp_enabled ?? false}
+                    onChange={(e: Event) =>
+                      void toggleDefaultDhcp((e.target as HTMLInputElement).checked)
+                    }
+                  />
+                  <span class="panel-sub">Serve DHCP on default bridge (nxbr0)</span>
+                </label>
+              )}
+            </Show>
             <Show when={() => Boolean(dnsmasq()?.last_error)}>
               {() => (
                 <span class="mono" style="font-size: 11px; color: var(--err)">
@@ -162,7 +191,7 @@ export function DhcpSection() {
                       onClick={() => void installHostComponent("dnsmasq")}
                     >
                       <Download size={12} />
-                      <span>Install dnsmasq-base</span>
+                      <span>Install DHCP Service</span>
                     </button>
                   )}
                 </Show>

@@ -22,6 +22,7 @@ import {
   fmtMem,
   isAdmin,
   refreshCore,
+  refreshSandboxes,
   runWorkloadAction,
   setWorkloadBusy,
   workloadBusy,
@@ -30,6 +31,7 @@ import {
 import { CreateWorkloadDialog } from "./workloads/CreateWorkloadDialog";
 import { ForkSandboxModal } from "./workloads/ForkSandboxModal";
 import { SandboxStrip } from "./workloads/SandboxBanner";
+import { isSleepBlockedByMemory } from "./workloads/WorkloadSleepButton";
 import { stateBadge, stateDot } from "./workloads/stateHelpers";
 
 const SAMPLE_COMPOSE = `services:
@@ -46,7 +48,6 @@ export function WorkloadsPage() {
   const createOpen = signal(false);
   const submitting = signal(false);
   const sandboxTarget = signal<string | null>(null);
-  const sandboxRefresh = signal(0);
 
   // Honor ⌘K "Deploy New Workload" trigger both on page open and while already on /workloads
   effect(() => {
@@ -165,7 +166,7 @@ export function WorkloadsPage() {
         </Show>
       </header>
 
-      <SandboxStrip refreshTick={sandboxRefresh} />
+      <SandboxStrip />
 
       {/* Multi-Select Batch Action Bar */}
       <Show when={() => canOperate() && selectedIds().length > 0}>
@@ -422,6 +423,23 @@ export function WorkloadsPage() {
                             disabled: !canOperate(),
                             onSelect: () => sandboxTarget.set(w.id)
                           },
+                          ...(w.state === "running" && !isSleepBlockedByMemory(w.kind, w.memory_bytes)
+                            ? [
+                                {
+                                  label: "Put to Sleep (Save RAM)",
+                                  disabled: !canOperate(),
+                                  onSelect: () => void runWorkloadAction(w.id, "sleep")
+                                }
+                              ]
+                            : w.state === "sleeping"
+                              ? [
+                                  {
+                                    label: "Wake from Sleep",
+                                    disabled: !canOperate(),
+                                    onSelect: () => void runWorkloadAction(w.id, "wake")
+                                  }
+                                ]
+                              : []),
                           {
                             label: "Restart",
                             disabled: !canOperate(),
@@ -448,7 +466,7 @@ export function WorkloadsPage() {
       <ForkSandboxModal
         sourceId={sandboxTarget}
         onClose={() => sandboxTarget.set(null)}
-        onForked={() => sandboxRefresh.update((n) => n + 1)}
+        onForked={() => void refreshSandboxes(true)}
       />
 
       {/* Import Docker Compose Dialog */}

@@ -6,6 +6,7 @@ import {
   computed,
   For,
   Line,
+  onCleanup,
   Show,
   signal,
   XAxis,
@@ -33,6 +34,7 @@ import {
 } from "lucide-react";
 import type { HostServiceInfo, TaskRecord, WorkloadItem } from "../api";
 import {
+  applyTelemetrySample,
   canOperate,
   fmtAgo,
   fmtMem,
@@ -58,8 +60,10 @@ import {
   workloadBusy,
   workloads
 } from "../store";
+import { subscribeTelemetryChannel } from "../telemetryWs";
 
 export function OverviewPage() {
+  onCleanup(subscribeTelemetryChannel("telemetry", applyTelemetrySample));
   const sideMode = signal<"workloads" | "activity">("workloads");
   const showServices = signal(false);
 
@@ -426,7 +430,11 @@ export function OverviewPage() {
               {() => (
                 <div class="service-pills">
                   <For<HostServiceInfo>
-                    each={() => host()!.services}
+                    each={() =>
+                      host()!.services.filter(
+                        (s) => !s.optional || s.state === "active" || s.state === "available"
+                      )
+                    }
                     by={(s) => `${s.name}:${s.state}:${s.detail}`}
                   >
                     {(s) => (

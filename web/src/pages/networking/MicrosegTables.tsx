@@ -36,7 +36,7 @@ export function MicrosegViolationsPanel(props: {
             <div class="panel-header">
               <div class="row" style="gap: 8px; align-items: center">
                 <ShieldAlert size={15} color="#e0859a" />
-                <span class="panel-title">Unexpected Lateral Flows</span>
+                <span class="panel-title">Unexpected Connections</span>
                 <span class="badge badge-rose">{() => activeViolations().length}</span>
               </div>
               <Show when={isAdmin}>
@@ -135,8 +135,8 @@ export function MicrosegObservedPanel(props: {
       <section class="panel">
         <div class="panel-header">
           <div>
-            <div class="panel-title">Observed East-West Flows</div>
-            <div class="panel-sub">Live workload-to-workload connections discovered by conntrack.</div>
+            <div class="panel-title">Observed Workload Traffic</div>
+            <div class="panel-sub">Connections detected between workloads.</div>
           </div>
           <Show when={() => isAdmin() && (data()?.config.observed.length ?? 0) > 0}>
             {() => (
@@ -175,7 +175,7 @@ export function MicrosegObservedPanel(props: {
                   <tr>
                     <td colSpan={7}>
                       <div class="empty">
-                        No east-west flows observed yet. Enable Learn Mode and click Scan Conntrack.
+                        No workload-to-workload traffic observed yet. Enable Learn and click Scan Traffic.
                       </div>
                     </td>
                   </tr>

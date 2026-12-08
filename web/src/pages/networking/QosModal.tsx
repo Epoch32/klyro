@@ -22,7 +22,7 @@ export function QosShaperModal(props: {
       {() => (
         <form class="dialog-form" onSubmit={props.onSubmit}>
           <div class="dialog-head">
-            <h2 class="panel-title">Add CAKE QoS Shaper</h2>
+            <h2 class="panel-title">Add Bandwidth Shaper</h2>
             <button
               type="button"
               class="btn btn-ghost btn-sm"
@@ -84,7 +84,7 @@ export function QosShaperModal(props: {
 
           <div class="grid-2">
             <div class="field">
-              <label class="field-label">DiffServ Priority Mode</label>
+              <label class="field-label">Traffic Priority Mode</label>
               <select
                 class="input"
                 value={props.diffserv}
@@ -119,7 +119,7 @@ export function QosShaperModal(props: {
                 props.natAware.set((e.target as HTMLInputElement).checked)
               }
             />
-            <span>NAT-aware host fairness (`nat` — prevents one LAN host from starving others)</span>
+            <span>Per-device host fairness (prevents one device from starving others)</span>
           </label>
 
           <label class="row" style="gap: 8px; cursor: pointer; font-size: 13px">
@@ -130,7 +130,7 @@ export function QosShaperModal(props: {
                 props.ackFilter.set((e.target as HTMLInputElement).checked)
               }
             />
-            <span>TCP ACK filter (`ack-filter` — helps asymmetric cable/DSL uplinks)</span>
+            <span>Optimize TCP ACKs (helps asymmetric cable/DSL uploads)</span>
           </label>
 
           <label class="row" style="gap: 8px; cursor: pointer; font-size: 13px">
@@ -141,7 +141,7 @@ export function QosShaperModal(props: {
                 props.wash.set((e.target as HTMLInputElement).checked)
               }
             />
-            <span>Clear DSCP marks on egress (`wash`)</span>
+            <span>Reset DSCP priority marks on outbound traffic</span>
           </label>
 
           <div class="dialog-foot">
@@ -149,7 +149,7 @@ export function QosShaperModal(props: {
               Cancel
             </button>
             <button type="submit" class="btn btn-primary" disabled={props.busy}>
-              {() => (props.busy() ? "Applying…" : "Apply CAKE QoS")}
+              {() => (props.busy() ? "Applying…" : "Apply Shaper")}
             </button>
           </div>
         </form>

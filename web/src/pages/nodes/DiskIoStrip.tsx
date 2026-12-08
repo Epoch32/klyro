@@ -4,25 +4,18 @@ import { Activity, Download, Lock, Unlock } from "lucide-react";
 import {
   diskOpsApi,
   type DiskIoEntry,
+  type DiskIoSnapshot,
   type LuksStatusSnapshot,
   type LuksVolumeInfo
 } from "../../api/diskOps";
 import { installHostComponent, isAdmin, refreshStorage } from "../../store";
+import { subscribeTelemetryChannel } from "../../telemetryWs";
 import { fmtRate } from "../../utils/format";
 
 export function DiskIoStrip(props: { onChanged?: () => void }) {
   const ioRows = signal<DiskIoEntry[]>([]);
   const luks = signal<LuksStatusSnapshot | null>(null);
   const busy = signal(false);
-
-  async function pollIo() {
-    try {
-      const snap = await diskOpsApi.diskIo();
-      ioRows.set(snap.disks);
-    } catch {
-      /* ignore transient poll error */
-    }
-  }
 
   async function refreshLuks() {
     try {
@@ -71,12 +64,12 @@ export function DiskIoStrip(props: { onChanged?: () => void }) {
     }
   }
 
-  void pollIo();
   void refreshLuks();
-  const timer = window.setInterval(() => {
-    if (!document.hidden) void pollIo();
-  }, 2000);
-  onCleanup(() => clearInterval(timer));
+  onCleanup(
+    subscribeTelemetryChannel<DiskIoSnapshot>("disk_io", (snap) => {
+      ioRows.set(snap?.disks ?? []);
+    })
+  );
 
   return (
     <div style="display: flex; flex-direction: column; gap: 14px">

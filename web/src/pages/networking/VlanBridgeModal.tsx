@@ -58,7 +58,7 @@ export function VlanBridgeModal(props: {
                   }
                   onClick={() => props.onSwitchMode("vlan")}
                 >
-                  802.1Q Tagged VLAN
+                  Tagged VLAN
                 </button>
                 <button
                   type="button"
@@ -67,7 +67,7 @@ export function VlanBridgeModal(props: {
                   }
                   onClick={() => props.onSwitchMode("isolated")}
                 >
-                  Isolated Internal Bridge
+                  Isolated Bridge
                 </button>
               </div>
             )}
@@ -103,7 +103,7 @@ export function VlanBridgeModal(props: {
             {() => (
               <div class="grid-2">
                 <div class="field">
-                  <label class="field-label">Parent Physical NIC</label>
+                  <label class="field-label">Physical Port</label>
                   <select
                     class="input mono"
                     ref={bindSelectValue(props.parentIface, props.physicalNics)}
@@ -112,21 +112,21 @@ export function VlanBridgeModal(props: {
                       props.parentIface.set((e.target as HTMLSelectElement).value)
                     }
                   >
-                    <option value="">Select NIC…</option>
+                    <option value="">Select port…</option>
                     <For<HostInterfaceInfo>
                       each={props.physicalNics}
-                      by={(i) => `${i.name}:${i.state}`}
+                      by={(i) => `${i.name}:${i.state}:${i.ipv4[0] ?? ""}`}
                     >
                       {(i) => (
                         <option value={i.name}>
-                          {`${i.name} (${i.state})`}
+                          {i.ipv4.length > 0 ? `${i.name} (${i.state} · ${i.ipv4[0]})` : `${i.name} (${i.state})`}
                         </option>
                       )}
                     </For>
                   </select>
                 </div>
                 <div class="field">
-                  <label class="field-label">802.1Q VLAN ID (1–4094)</label>
+                  <label class="field-label">VLAN ID (1–4094)</label>
                   <input
                     class="input mono"
                     type="number"
@@ -185,7 +185,7 @@ export function VlanBridgeModal(props: {
                 props.natMasquerade.set((e.target as HTMLInputElement).checked)
               }
             />
-            <span>Enable outbound WAN NAT masquerade for this subnet</span>
+            <span>Enable outbound internet access (NAT) for this subnet</span>
           </label>
 
           <label class="row" style="gap: 8px; cursor: pointer; font-size: 13px">
@@ -196,7 +196,7 @@ export function VlanBridgeModal(props: {
                 props.dhcpEnabled.set((e.target as HTMLInputElement).checked)
               }
             />
-            <span>Serve DHCP &amp; internal DNS on this bridge (via Klyro dnsmasq)</span>
+            <span>Enable DHCP &amp; local DNS on this bridge</span>
           </label>
 
           <Show when={props.dhcpEnabled}>

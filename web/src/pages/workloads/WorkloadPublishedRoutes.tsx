@@ -1,6 +1,6 @@
 import { computed, For, Show } from "@epoch32/visage";
 import { useNavigate } from "@epoch32/visage/router";
-import { ExternalLink, Globe, ShieldCheck } from "lucide-react";
+import { ExternalLink, Globe, Moon, ShieldCheck } from "lucide-react";
 import type { PublishedRoute } from "../../api";
 import { isAdmin, publishedRoutes, publishRouteWorkloadId } from "../../store";
 
@@ -19,7 +19,7 @@ export function WorkloadPublishedRoutes(props: {
 
   function openPublishRoute() {
     publishRouteWorkloadId.set(props.workloadId);
-    navigate("/networking?tab=routes");
+    navigate("/networking?tab=domains");
   }
 
   return (
@@ -56,7 +56,7 @@ export function WorkloadPublishedRoutes(props: {
                 <For<PublishedRoute>
                   each={workloadRoutes}
                   by={(r) =>
-                    `${r.hostname}:${r.upstream_scheme}:${r.upstream_port}:${r.protect_sso}`
+                    `${r.hostname}:${r.upstream_scheme}:${r.upstream_port}:${r.protect_sso}:${Boolean(r.wake_on_http)}:${r.idle_sleep_mins ?? 0}`
                   }
                 >
                   {(r) => (
@@ -75,10 +75,20 @@ export function WorkloadPublishedRoutes(props: {
                       </td>
                       <td class="mono">{`${r.upstream_scheme}://:${r.upstream_port}`}</td>
                       <td>
-                        <span class={r.protect_sso ? "badge badge-accent" : "badge badge-sage"}>
-                          {r.protect_sso ? <ShieldCheck size={12} /> : null}
-                          <span>{r.protect_sso ? "Authelia SSO" : "Public"}</span>
-                        </span>
+                        <div class="row" style="gap: 6px">
+                          <span class={r.protect_sso ? "badge badge-accent" : "badge badge-sage"}>
+                            {r.protect_sso ? <ShieldCheck size={12} /> : null}
+                            <span>{r.protect_sso ? "Authelia SSO" : "Public"}</span>
+                          </span>
+                          {r.wake_on_http ? (
+                            <span class="badge badge-accent">
+                              <Moon size={11} />
+                              <span>
+                                {r.idle_sleep_mins ? `Auto-sleep ${r.idle_sleep_mins}m` : "Wake-on-HTTP"}
+                              </span>
+                            </span>
+                          ) : null}
+                        </div>
                       </td>
                     </tr>
                   )}

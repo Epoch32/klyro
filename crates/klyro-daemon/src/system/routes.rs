@@ -1,12 +1,12 @@
 use super::host::{binary_exists, systemd_active};
 use super::now_unix_ms;
 use super::routes_tls::{
-    Dns01TlsConfig, Dns01TlsStatus, render_caddy_routes_snippet, resolve_cf_env_path,
+    Dns01TlsConfig, Dns01TlsStatus, render_caddy_routes_snippet_with_sleep, resolve_cf_env_path,
     write_cloudflare_env_file,
 };
 use klyro_auth::session_cookie_domain;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
@@ -35,6 +35,10 @@ pub struct PublishedRoute {
     pub tls_internal: bool,
     #[serde(default = "klyro_core::default_true")]
     pub enabled: bool,
+    #[serde(default)]
+    pub wake_on_http: bool,
+    #[serde(default)]
+    pub idle_sleep_mins: Option<u32>,
     #[serde(default)]
     pub created_at_ms: u64,
 }
@@ -77,6 +81,7 @@ pub struct PublishedRoutesManager {
     caddyfile_path: PathBuf,
     routes: Arc<RwLock<BTreeMap<String, PublishedRoute>>>,
     config: Arc<RwLock<RoutesConfig>>,
+    sleeping_workloads: Arc<RwLock<BTreeSet<String>>>,
     last_error: Arc<RwLock<Option<String>>>,
 }
 
@@ -108,8 +113,44 @@ impl PublishedRoutesManager {
             caddyfile_path: PathBuf::from(CADDYFILE_PATH),
             routes: Arc::new(RwLock::new(loaded)),
             config: Arc::new(RwLock::new(cfg)),
+            sleeping_workloads: Arc::new(RwLock::new(BTreeSet::new())),
             last_error: Arc::new(RwLock::new(None)),
         }
+    }
+
+    /// Updates the set of sleeping workload IDs and returns true if any enabled
+    /// `wake_on_http` route changed sleep routing state.
+    pub fn set_sleeping_workloads(&self, next: BTreeSet<String>) -> bool {
+        let mut guard = self.sleeping_workloads.write().expect("sleeping lock");
+        if *guard == next {
+            return false;
+        }
+        let routes = self.routes.read().expect("routes lock");
+        let affects_caddy = routes.values().any(|r| {
+            r.enabled
+                && r.wake_on_http
+                && r.workload_id
+                    .as_deref()
+                    .is_some_and(|id| guard.contains(id) != next.contains(id))
+        });
+        *guard = next;
+        affects_caddy
+    }
+
+    pub fn is_workload_sleeping(&self, workload_id: &str) -> bool {
+        self.sleeping_workloads
+            .read()
+            .expect("sleeping lock")
+            .contains(workload_id)
+    }
+
+    pub fn is_route_sleeping(&self, route: &PublishedRoute) -> bool {
+        route.enabled
+            && route.wake_on_http
+            && route
+                .workload_id
+                .as_deref()
+                .is_some_and(|id| self.is_workload_sleeping(id))
     }
 
     pub fn default_base_domain(&self) -> Option<String> {
@@ -237,8 +278,9 @@ impl PublishedRoutesManager {
     pub fn render_caddy_snippet(&self) -> String {
         let map = self.routes.read().expect("routes lock");
         let tls = self.config.read().expect("routes config lock").dns01.clone();
+        let sleeping = self.sleeping_workloads.read().expect("sleeping lock").clone();
         let enabled: Vec<&PublishedRoute> = map.values().filter(|r| r.enabled).collect();
-        render_caddy_routes_snippet(&enabled, &tls)
+        render_caddy_routes_snippet_with_sleep(&enabled, &tls, &sleeping)
     }
 
     /// Writes `klyro-routes.caddy`, ensures `/etc/caddy/Caddyfile` imports it, validates
@@ -513,6 +555,8 @@ mod tests {
                 protect_sso: true,
                 tls_internal: false,
                 enabled: true,
+                wake_on_http: false,
+                idle_sleep_mins: None,
                 created_at_ms: 0,
             })
             .await
@@ -528,6 +572,8 @@ mod tests {
                 protect_sso: false,
                 tls_internal: true,
                 enabled: true,
+                wake_on_http: false,
+                idle_sleep_mins: None,
                 created_at_ms: 0,
             })
             .await

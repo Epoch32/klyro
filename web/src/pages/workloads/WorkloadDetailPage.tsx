@@ -35,6 +35,7 @@ import { WorkloadMetricsStrip } from "./WorkloadMetricsStrip";
 import { WorkloadMigrateModal } from "./WorkloadMigrateModal";
 import { WorkloadNicsTable } from "./WorkloadNicsTable";
 import { WorkloadPublishedRoutes } from "./WorkloadPublishedRoutes";
+import { WorkloadSleepButton } from "./WorkloadSleepButton";
 import { WorkloadSandboxBanner } from "./SandboxBanner";
 import { WorkloadSnapshotsTab } from "./WorkloadSnapshotsTab";
 
@@ -251,6 +252,13 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
                 }
                 <span>{() => (workloadBusy()[id] === "stop" ? "Stopping…" : "Stop")}</span>
               </button>
+              <WorkloadSleepButton
+                workloadId={id}
+                state={() => inspected()?.workload.state}
+                kind={() => inspected()?.workload.kind}
+                memoryBytes={() => inspected()?.workload.memory_bytes}
+                onDone={loadDetail}
+              />
               <Show when={() => inspected()?.workload.kind === "oci"}>
                 {() => (
                   <button

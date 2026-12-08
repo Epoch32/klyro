@@ -284,11 +284,17 @@ impl ControlService {
         dry_run: bool,
     ) -> Result<WorkloadSummary, WorkloadOpErr> {
         let wk = self.get_workload_or_err(id)?;
+        if !dry_run && self.workloads.read_sleep_meta(id).is_some_and(|m| m.sleeping) {
+            return self.wake_workload_op(id).await;
+        }
         if !dry_run {
             let _ = self.sync_dnsmasq().await;
         }
         match self.workloads.start(id, &wk, &self.dns_zone, dry_run).await {
             Ok(s) => {
+                if !dry_run {
+                    self.sync_sleeping_routes().await;
+                }
                 let detail = if s.message.is_empty() {
                     format!("State: {} (IP {})", s.state.as_str(), s.ip)
                 } else {
@@ -318,6 +324,7 @@ impl ControlService {
             .stop(id, &wk, force)
             .await
             .map_err(WorkloadOpErr::Failed)?;
+        self.sync_sleeping_routes().await;
         self.tasks.record_instant(
             "workload.stop",
             format!("Stop workload '{id}'"),
@@ -341,6 +348,7 @@ impl ControlService {
             .start(id, &wk, &self.dns_zone, false)
             .await
             .map_err(WorkloadOpErr::Failed)?;
+        self.sync_sleeping_routes().await;
         self.tasks.record_instant(
             "workload.restart",
             format!("Restart workload '{id}'"),
@@ -364,6 +372,7 @@ pub(crate) enum ManifestApplyErr {
     Internal(String),
 }
 
+#[derive(Debug)]
 pub(crate) enum WorkloadOpErr {
     NotFound(String),
     Failed(String),

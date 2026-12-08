@@ -31,9 +31,11 @@ impl DnsmasqManager {
             return self.status_with_pid(None);
         };
 
+        let blocklist_sig = file_sig(&self.run_dir.join("blocklist.conf")).await;
+        let applied_stamp = format!("{conf_body}\n# blocklist_sig={blocklist_sig}\n");
         let applied_path = self.run_dir.join("dnsmasq.conf.applied");
         let prev_applied = tokio::fs::read_to_string(&applied_path).await.ok();
-        let conf_changed = prev_applied.as_deref() != Some(conf_body.as_str());
+        let conf_changed = prev_applied.as_deref() != Some(applied_stamp.as_str());
         if let Err(e) = write_atomic_async(&self.conf_path(), &conf_body).await {
             self.set_error(Some(format!("failed to write dnsmasq.conf: {e}")));
             return self.status_with_pid(None);
@@ -99,7 +101,7 @@ impl DnsmasqManager {
             Ok(out) if out.status.success() => {
                 tokio::time::sleep(std::time::Duration::from_millis(120)).await;
                 if let Some(pid) = self.running_pid_async().await {
-                    let _ = write_atomic_async(&applied_path, &conf_body).await;
+                    let _ = write_atomic_async(&applied_path, &applied_stamp).await;
                     info!(
                         "Klyro SDN dnsmasq active (pid {pid}) on {}:53 (interface {})",
                         self.gateway, self.bridge
@@ -280,6 +282,18 @@ fn process_is_dnsmasq(pid: u32) -> bool {
         return comm.trim() == "dnsmasq";
     }
     false
+}
+
+async fn file_sig(path: &Path) -> String {
+    let Ok(bytes) = tokio::fs::read(path).await else {
+        return "missing".into();
+    };
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in &bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{}:{hash:016x}", bytes.len())
 }
 
 async fn write_atomic_async(path: &Path, contents: &str) -> std::io::Result<()> {

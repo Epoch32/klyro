@@ -348,6 +348,8 @@ pub async fn fork_workload_sandbox(
                     .map(|pr| pr.tls_internal)
                     .unwrap_or(false),
                 enabled: true,
+                wake_on_http: false,
+                idle_sleep_mins: None,
                 created_at_ms: now,
             };
             match svc.routes.upsert(new_route).await {

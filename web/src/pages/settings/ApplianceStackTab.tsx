@@ -1,9 +1,11 @@
 import { computed, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import {
+  Activity,
   ArrowRight,
   Box,
   Download,
+  HardDrive,
   Network,
   Play,
   RefreshCw,
@@ -11,8 +13,10 @@ import {
   ShieldCheck
 } from "lucide-react";
 import { api, type HostServiceInfo } from "../../api";
+import { askConfirm } from "../../components/ConfirmDialog";
 import { Modal } from "../../components/Modal";
 import {
+  allMissingComponents,
   host,
   installHostComponent,
   isAdmin,
@@ -23,55 +27,7 @@ import {
   taskDrawerOpen
 } from "../../store";
 
-interface ServiceMeta {
-  group: "compute" | "network" | "identity";
-  summary: string;
-  isDaemon?: boolean;
-}
-
-const SERVICE_META: Record<string, ServiceMeta> = {
-  "cloud-hypervisor": {
-    group: "compute",
-    summary: "Lightweight microVMs with EDK2 UEFI"
-  },
-  qemu: {
-    group: "compute",
-    summary: "Full KVM virtual machines and ISO installs"
-  },
-  lxc: {
-    group: "compute",
-    summary: "Unprivileged Linux system containers"
-  },
-  containerd: {
-    group: "compute",
-    summary: "OCI container runtime (with youki)",
-    isDaemon: true
-  },
-  caddy: {
-    group: "network",
-    summary: "Automatic HTTPS reverse proxy and TLS",
-    isDaemon: true
-  },
-  dnsmasq: {
-    group: "network",
-    summary: "SDN bridge DNS and DHCP leases"
-  },
-  "avahi-daemon": {
-    group: "network",
-    summary: "Local .local mDNS host discovery",
-    isDaemon: true
-  },
-  authelia: {
-    group: "identity",
-    summary: "OIDC login portal, 2FA, and passkeys",
-    isDaemon: true
-  },
-  lldap: {
-    group: "identity",
-    summary: "Transactional LDAP user and group directory",
-    isDaemon: true
-  }
-};
+import { SERVICE_META, type StackGroup } from "./serviceMeta";
 
 function statusLabel(s: HostServiceInfo): string {
   if (s.state === "active") return "Running";
@@ -108,9 +64,19 @@ export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
   const managedServices = computed(() =>
     allServices().filter((s) => s.name !== "klyrod" && s.name !== "kvm")
   );
-  const readyCount = computed(
+  const coreServices = computed(() =>
+    managedServices().filter((s) => !s.optional)
+  );
+  const coreReadyCount = computed(
     () =>
-      managedServices().filter((s) => s.state === "active" || s.state === "available").length
+      coreServices().filter((s) => s.state === "active" || s.state === "available").length
+  );
+  const optionalServices = computed(() =>
+    managedServices().filter((s) => Boolean(s.optional))
+  );
+  const optionalReadyCount = computed(
+    () =>
+      optionalServices().filter((s) => s.state === "active" || s.state === "available").length
   );
   const ssoActive = computed(() => {
     const caddy = allServices().find((s) => s.name === "caddy");
@@ -118,14 +84,16 @@ export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
     return caddy?.state === "active" && authelia?.state === "active";
   });
 
-  const byGroup = (group: "compute" | "network" | "identity") =>
+  const byGroup = (group: StackGroup) =>
     computed(() =>
       managedServices().filter((s) => SERVICE_META[s.name]?.group === group)
     );
 
   const computeServices = byGroup("compute");
   const networkServices = byGroup("network");
+  const storageServices = byGroup("storage");
   const identityServices = byGroup("identity");
+  const monitoringServices = byGroup("monitoring");
   const otherServices = computed(() =>
     managedServices().filter((s) => !SERVICE_META[s.name])
   );
@@ -153,6 +121,16 @@ export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
   }
 
   async function handleInstall(name: string) {
+    if (name === "all-missing") {
+      const list = allMissingComponents().map((s) => s.label);
+      if (list.length === 0) return;
+      const ok = await askConfirm({
+        title: `Install all ${list.length} missing components?`,
+        description: `This will install: ${list.join(", ")}.`,
+        confirmLabel: "Install All Missing"
+      });
+      if (!ok) return;
+    }
     await installHostComponent(name);
     taskDrawerOpen.set(true);
   }
@@ -219,7 +197,12 @@ export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
                 return (
                   <tr>
                     <td>
-                      <div style="font-weight: 700">{s.label}</div>
+                      <div class="row" style="gap: 6px; align-items: center">
+                        <span style="font-weight: 700">{s.label}</span>
+                        {s.optional ? (
+                          <span class="badge badge-muted" style="font-size: 10px">Optional</span>
+                        ) : null}
+                      </div>
                       <div class="panel-sub">{meta?.summary ?? s.detail}</div>
                       {warnDetail ? (
                         <div class="mono" style="font-size: 11.5px; color: var(--peach); margin-top: 3px">
@@ -327,11 +310,23 @@ export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
               {() => (
                 <button
                   type="button"
-                  class="btn btn-primary btn-sm"
+                  class="btn btn-sm"
                   onClick={() => void handleInstall("all")}
                 >
                   <Download size={12} />
-                  <span>{() => `Install Missing (${missingComponents().length})`}</span>
+                  <span>{() => `Install Core (${missingComponents().length})`}</span>
+                </button>
+              )}
+            </Show>
+            <Show when={() => isAdmin() && allMissingComponents().length > 0}>
+              {() => (
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm"
+                  onClick={() => void handleInstall("all-missing")}
+                >
+                  <Download size={12} />
+                  <span>{() => `Install All Missing (${allMissingComponents().length})`}</span>
                 </button>
               )}
             </Show>
@@ -340,24 +335,30 @@ export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
 
         <div class="kv-grid">
           <div class="kv-item">
-            <span class="kv-key">Stack Readiness</span>
+            <span class="kv-key">Core Stack</span>
             <span class="kv-val">
               <span
                 class={() =>
-                  readyCount() === managedServices().length && managedServices().length > 0
+                  coreReadyCount() === coreServices().length && coreServices().length > 0
                     ? "badge badge-sage"
                     : "badge badge-peach"
                 }
               >
                 <span
                   class={() =>
-                    readyCount() === managedServices().length && managedServices().length > 0
+                    coreReadyCount() === coreServices().length && coreServices().length > 0
                       ? "dot dot-sage"
                       : "dot dot-peach"
                   }
                 />
-                <span>{() => `${readyCount()} / ${managedServices().length} Ready`}</span>
+                <span>{() => `${coreReadyCount()} / ${coreServices().length} Ready`}</span>
               </span>
+            </span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-key">Optional Add-ons</span>
+            <span class="kv-val mono">
+              {() => `${optionalReadyCount()} / ${optionalServices().length} Installed`}
             </span>
           </div>
           <div class="kv-item">
@@ -388,9 +389,11 @@ export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
         </div>
       </section>
 
-      {renderGroup("Compute Runtimes", <Box size={15} color="#b4a7e8" />, computeServices)}
+      {renderGroup("Compute & Media", <Box size={15} color="#b4a7e8" />, computeServices)}
 
-      {renderGroup("Networking & Edge", <Network size={15} color="#9ed1b2" />, networkServices)}
+      {renderGroup("Networking, VPN & Edge", <Network size={15} color="#9ed1b2" />, networkServices)}
+
+      {renderGroup("Storage & NAS", <HardDrive size={15} color="#e8c49e" />, storageServices)}
 
       {renderGroup(
         "Identity & Directory",
@@ -403,6 +406,8 @@ export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
           </button>
         ) : null
       )}
+
+      {renderGroup("Hardware & Power Monitoring", <Activity size={15} color="#b4a7e8" />, monitoringServices)}
 
       <Show when={() => otherServices().length > 0}>
         {() => renderGroup("Additional Components", <Box size={15} color="#a8a8b5" />, otherServices)}

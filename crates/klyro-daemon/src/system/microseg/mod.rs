@@ -14,7 +14,7 @@ use crate::service::ControlService;
 use crate::system::alerts::AlertSeverity;
 use crate::system::host::binary_exists;
 use crate::system::now_unix_ms;
-use crate::system::router::diagnostics::{ConntrackFlow, list_conntrack_flows};
+use crate::system::router::diagnostics::{ConntrackFlow, read_all_conntrack_flows};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
@@ -438,20 +438,57 @@ fn validate_protocol(raw: &str) -> Result<String, String> {
     Ok(p)
 }
 
-/// Resolves live workload ID -> SDN IP endpoints for microsegmentation.
+/// Parses `/proc/net/arp` into a lowercase `mac -> ipv4` lookup map for complete neighbor entries.
+pub(crate) fn parse_proc_net_arp(raw: &str) -> BTreeMap<String, String> {
+    let mut mac_to_ip = BTreeMap::new();
+    for line in raw.lines().skip(1) {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        // Columns: IP address | HW type | Flags | HW address | Mask | Device
+        if cols.len() < 6 {
+            continue;
+        }
+        let ip = cols[0];
+        let flags = cols[2];
+        let mac = cols[3].to_ascii_lowercase();
+        if flags == "0x0"
+            || mac == "00:00:00:00:00:00"
+            || ip.parse::<std::net::Ipv4Addr>().is_err()
+        {
+            continue;
+        }
+        mac_to_ip.entry(mac).or_insert_with(|| ip.to_string());
+    }
+    mac_to_ip
+}
+
+/// Resolves live workload ID -> SDN IP endpoints for microsegmentation,
+/// preferring active DHCP leases and kernel ARP MAC->IP entries over IPAM fallbacks.
 pub fn resolve_workload_endpoints(svc: &ControlService) -> Vec<WorkloadEndpoint> {
     let quarantined = svc.microseg.config().quarantined;
     let hosts = svc.workload_dns_hosts();
+    let leases = svc.dnsmasq.read_active_leases();
+    let arp_map = std::fs::read_to_string("/proc/net/arp")
+        .map(|raw| parse_proc_net_arp(&raw))
+        .unwrap_or_default();
     let mut seen = BTreeMap::new();
     for h in hosts {
         // Keep primary NIC per workload (extra NICs use `<id>-nic1` suffix).
         if h.id.contains("-nic") {
             continue;
         }
+        let mac_str = h.mac.as_deref().unwrap_or("");
+        let live_ip = crate::http_api::workload_ops::match_dhcp_lease(&leases, &h.id, &h.fqdn, mac_str)
+            .filter(|ip| ip.parse::<std::net::Ipv4Addr>().is_ok())
+            .or_else(|| {
+                (!mac_str.is_empty())
+                    .then(|| arp_map.get(&mac_str.to_ascii_lowercase()).cloned())
+                    .flatten()
+            })
+            .unwrap_or_else(|| h.ip.to_string());
         seen.entry(h.id.clone()).or_insert(WorkloadEndpoint {
             quarantined: quarantined.iter().any(|q| q == &h.id),
             workload_id: h.id,
-            ip: h.ip.to_string(),
+            ip: live_ip,
         });
     }
     seen.into_values().collect()
@@ -476,8 +513,8 @@ pub async fn reconcile_microseg(svc: &ControlService) -> Result<MicrosegOverview
 /// Performs one conntrack learning/audit scan tick and dispatches Alert Hub notifications.
 pub async fn scan_microseg_once(svc: &ControlService) -> Vec<MicrosegViolation> {
     let endpoints = resolve_workload_endpoints(svc);
-    let snap = list_conntrack_flows("", 500).await;
-    let violations = svc.microseg.ingest_flows(&endpoints, &snap.flows);
+    let flows = read_all_conntrack_flows().await;
+    let violations = svc.microseg.ingest_flows(&endpoints, &flows);
     let alert_enabled = svc.microseg.config().alert_on_violation;
     if alert_enabled {
         for v in &violations {
@@ -513,28 +550,38 @@ pub async fn scan_microseg_once(svc: &ControlService) -> Vec<MicrosegViolation> 
 pub fn spawn_microseg_monitor(svc: ControlService) {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(10));
-        let mut last_ip_sig = String::new();
+        let mut last_reconcile_sig: Option<String> = None;
         loop {
             interval.tick().await;
             let cfg = svc.microseg.config();
-            let active_nft = cfg.mode == MicrosegMode::Enforce || !cfg.quarantined.is_empty();
+            let active_nft = cfg.mode != MicrosegMode::Off || !cfg.quarantined.is_empty();
             if active_nft {
                 let endpoints = resolve_workload_endpoints(&svc);
-                let sig: String = endpoints
+                let ep_sig: String = endpoints
                     .iter()
                     .map(|e| format!("{}={}", e.workload_id, e.ip))
                     .collect::<Vec<_>>()
                     .join(",");
-                if sig != last_ip_sig {
-                    last_ip_sig = sig;
+                let sig = format!(
+                    "{}|{}|{}",
+                    cfg.mode.as_str(),
+                    cfg.quarantined.join(","),
+                    ep_sig
+                );
+                if last_reconcile_sig.as_deref() != Some(sig.as_str()) {
+                    last_reconcile_sig = Some(sig);
                     if let Err(err) = reconcile_microseg(&svc).await {
                         warn!("microseg nft reconcile skipped: {err}");
                     }
                 }
+            } else {
+                last_reconcile_sig = None;
             }
             if cfg.mode != MicrosegMode::Off {
+                let before_obs = cfg.observed.len();
                 let viols = scan_microseg_once(&svc).await;
-                if !viols.is_empty() {
+                let after_obs = svc.microseg.config().observed.len();
+                if !viols.is_empty() || after_obs != before_obs {
                     svc.tasks.notify_state_changed("networking");
                 }
             }

@@ -140,6 +140,32 @@ export const workloadExtrasApi = {
       { method: "POST" }
     ),
 
+  sleepWorkload: (id: string) =>
+    jsonRequest<{ id: string; state: string; sleeping: boolean; message: string }>(
+      `/v1/workloads/${encodeURIComponent(id)}/sleep`,
+      { method: "POST" }
+    ),
+
+  wakeWorkload: (id: string) =>
+    jsonRequest<{ id: string; state: string; sleeping: boolean; message: string }>(
+      `/v1/workloads/${encodeURIComponent(id)}/wake`,
+      { method: "POST" }
+    ),
+
+  getSleepPolicy: (id: string) =>
+    jsonRequest<{ wake_on_packet: boolean; idle_sleep_mins: number | null }>(
+      `/v1/workloads/${encodeURIComponent(id)}/sleep-policy`
+    ),
+
+  updateSleepPolicy: (
+    id: string,
+    payload: { wake_on_packet: boolean; idle_sleep_mins: number | null }
+  ) =>
+    jsonRequest<{ wake_on_packet: boolean; idle_sleep_mins: number | null }>(
+      `/v1/workloads/${encodeURIComponent(id)}/sleep-policy`,
+      { method: "PUT", body: JSON.stringify(payload) }
+    ),
+
   listCheckpoints: (id: string) =>
     jsonRequest<{ workload_id: string; paused: boolean; checkpoints: VmCheckpointInfo[] }>(
       `/v1/workloads/${encodeURIComponent(id)}/checkpoints`

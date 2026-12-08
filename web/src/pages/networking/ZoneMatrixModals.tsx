@@ -86,7 +86,7 @@ export function ZonePolicyModal(props: {
                 disabled={props.busy}
                 onClick={() => props.onQuickSet("established_only")}
               >
-                Established Return Only
+                Replies Only
               </button>
               <button
                 type="button"
@@ -122,8 +122,8 @@ export function ZonePolicyModal(props: {
                 }
               >
                 <option value="allow">Allow</option>
-                <option value="established_only">Established Only (block new)</option>
-                <option value="drop">Drop All</option>
+                <option value="established_only">Replies Only (block new)</option>
+                <option value="drop">Block All</option>
               </select>
             </div>
             <div class="field">
@@ -344,7 +344,7 @@ export function NftPreviewModal(props: {
       {() => (
         <div class="dialog-form">
           <div class="dialog-head">
-            <h2 class="panel-title">Generated nftables Ruleset (klyro_router)</h2>
+            <h2 class="panel-title">Compiled Zone Firewall Rules</h2>
             <button
               type="button"
               class="btn btn-ghost btn-sm"

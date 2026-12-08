@@ -30,6 +30,9 @@ pub(crate) struct HttpWorkload {
     command_line: String,
     log_path: String,
     message: String,
+    sleeping: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    slept_at_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     target_node: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -532,6 +535,8 @@ pub(crate) fn to_http_workload(s: crate::workloads::WorkloadSummary) -> HttpWork
         command_line: s.command_line,
         log_path: s.log_path,
         message: s.message,
+        sleeping: s.sleeping,
+        slept_at_ms: s.slept_at_ms,
         target_node: None,
         cpu_pct: None,
         rss_bytes: None,

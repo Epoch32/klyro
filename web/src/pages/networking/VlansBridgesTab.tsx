@@ -18,7 +18,6 @@ import {
 } from "../../apiRouter";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { isAdmin, networks, refreshNetworking } from "../../store";
-import { DhcpSection } from "./DhcpSection";
 import { VlanBridgeModal } from "./VlanBridgeModal";
 
 export function VlansBridgesTab() {
@@ -47,6 +46,8 @@ export function VlansBridgesTab() {
         i.name !== "lo" &&
         !i.name.startsWith("veth") &&
         !i.name.startsWith("tap") &&
+        !i.name.startsWith("nxtap") &&
+        !i.name.startsWith("nxbr") &&
         !i.name.startsWith("br-") &&
         !i.name.startsWith("wg")
     )
@@ -266,7 +267,10 @@ export function VlansBridgesTab() {
 
       <section class="panel">
         <div class="panel-header">
-          <div class="panel-title">802.1Q VLANs &amp; Isolated Bridges</div>
+          <div>
+            <div class="panel-title">VLANs &amp; Isolated Bridges</div>
+            <div class="panel-sub">Segment traffic across tagged VLANs or private bridges.</div>
+          </div>
           <div class="row" style="gap: 8px">
             <Show when={isAdmin}>
               {() => (
@@ -278,7 +282,7 @@ export function VlansBridgesTab() {
                     onClick={() => void handleReapply()}
                   >
                     <RotateCw size={13} />
-                    <span>Re-apply Router</span>
+                    <span>Re-apply</span>
                   </button>
                   <button
                     type="button"
@@ -297,11 +301,11 @@ export function VlansBridgesTab() {
         <Show
           when={() => vlans().length > 0}
           fallback={
-            <div style="padding: 28px 16px; text-align: center; color: var(--fg-muted)">
+            <div style="padding: 24px 16px; text-align: center; color: var(--fg-muted)">
               <Layers size={22} style="margin: 0 auto 8px; opacity: 0.65" />
               <div style="font-weight: 500; color: var(--fg)">No custom VLANs or isolated bridges yet</div>
               <div style="font-size: 13px; margin-top: 4px">
-                Add an 802.1Q VLAN (e.g. VLAN 20 DMZ on your trunk NIC) or an isolated bridge (e.g. br-lab) without installing VyOS or OPNsense.
+                Add a tagged VLAN on a physical port or an isolated bridge for segmented workloads.
               </div>
             </div>
           }
@@ -398,8 +402,6 @@ export function VlansBridgesTab() {
           )}
         </Show>
       </section>
-
-      <DhcpSection />
 
       <VlanBridgeModal
         open={modalOpen}

@@ -17,11 +17,10 @@ export function SplitDnsTab() {
   const newIp = signal("");
   const recordBusy = signal(false);
 
-  // DNS / DHCP config modal
+  // DNS config modal
   const cfgOpen = signal(false);
   const cfgDomain = signal("klyro");
   const cfgUpstreams = signal("1.1.1.1, 8.8.8.8");
-  const cfgDhcp = signal(true);
   const cfgBusy = signal(false);
 
   const reloadBusy = signal(false);
@@ -40,7 +39,6 @@ export function SplitDnsTab() {
     const d = dnsmasq();
     cfgDomain.set(d?.domain || "klyro");
     cfgUpstreams.set((d?.upstream_servers ?? ["1.1.1.1", "8.8.8.8"]).join(", "));
-    cfgDhcp.set(d?.dhcp_enabled ?? true);
     cfgOpen.set(true);
   }
 
@@ -50,9 +48,9 @@ export function SplitDnsTab() {
       const res = await api.reloadDns();
       await refreshNetworking();
       if (res.dnsmasq.running) {
-        toast.success(`dnsmasq active on ${res.dnsmasq.listen_ip}:${res.dnsmasq.port}`);
+        toast.success(`Internal DNS active on ${res.dnsmasq.listen_ip}:${res.dnsmasq.port}`);
       } else {
-        toast.error(res.dnsmasq.last_error || "dnsmasq is not running");
+        toast.error(res.dnsmasq.last_error || "Internal DNS is not running");
       }
     } catch (err: any) {
       toast.error(err?.message || "Failed to reload DNS");
@@ -87,7 +85,7 @@ export function SplitDnsTab() {
   async function handleDeleteRecord(fqdn: string) {
     const ok = await askConfirm({
       title: `Delete DNS record '${fqdn}'?`,
-      description: "Removes this custom A record and immediately reloads dnsmasq.",
+      description: "Removes this custom hostname record.",
       confirmLabel: "Delete Record",
       danger: true
     });
@@ -111,13 +109,12 @@ export function SplitDnsTab() {
     try {
       const res = await api.updateDnsConfig({
         domain: cfgDomain().trim() || "klyro",
-        upstream_servers: servers,
-        enable_dhcp: cfgDhcp()
+        upstream_servers: servers
       });
       cfgOpen.set(false);
       await refreshNetworking();
       if (res.dnsmasq.running) {
-        toast.success(`Updated DNS settings (.${res.dnsmasq.domain}) and restarted dnsmasq`);
+        toast.success(`Updated DNS settings (.${res.dnsmasq.domain})`);
       } else {
         toast.info("Saved DNS settings");
       }
@@ -135,7 +132,7 @@ export function SplitDnsTab() {
         <div class="panel-header">
           <div>
               <div class="row" style="gap: 10px">
-                <div class="panel-title">SDN Internal Resolver &amp; Bridge DHCP (dnsmasq)</div>
+                <div class="panel-title">Internal DNS</div>
                 <span
                   class={() => {
                     const d = dnsmasq();
@@ -176,7 +173,7 @@ export function SplitDnsTab() {
                       onClick={() => void installHostComponent("dnsmasq")}
                     >
                       <Download size={13} />
-                      <span>Install dnsmasq-base</span>
+                      <span>Install DNS Service</span>
                     </button>
                   )}
                 </Show>
@@ -282,10 +279,10 @@ export function SplitDnsTab() {
                 {() => `*.offload.${dnsmasq()?.domain ?? "klyro"}`}
               </td>
               <td>
-                <span class="badge badge-accent">WILDCARD A</span>
+                <span class="badge badge-accent">Wildcard</span>
               </td>
               <td class="mono">{() => networks().offload_gateway}</td>
-              <td class="panel-sub">Built-in cloud offload gateway</td>
+              <td class="panel-sub">Cloud offload gateway</td>
               <td />
             </tr>
             <For<DnsRecordInfo>
@@ -384,7 +381,7 @@ export function SplitDnsTab() {
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void handleSaveConfig(e)}>
             <div class="dialog-head">
-              <h2 class="panel-title">SDN DNS &amp; DHCP Settings</h2>
+              <h2 class="panel-title">Internal DNS Settings</h2>
               <button type="button" class="btn btn-ghost btn-sm" onClick={() => cfgOpen.set(false)}>
                 ✕
               </button>
@@ -407,22 +404,12 @@ export function SplitDnsTab() {
                 onInput={(e: Event) => cfgUpstreams.set((e.target as HTMLInputElement).value)}
               />
             </div>
-            <label class="row" style="gap: 8px; cursor: pointer">
-              <input
-                type="checkbox"
-                checked={cfgDhcp}
-                onChange={(e: Event) => cfgDhcp.set((e.target as HTMLInputElement).checked)}
-              />
-              <span class="panel-sub">
-                Enable `nxbr0` DHCP server (static MAC→IP reservations + automatic DNS for ISO VMs)
-              </span>
-            </label>
             <div class="dialog-foot">
               <button type="button" class="btn" onClick={() => cfgOpen.set(false)}>
                 Cancel
               </button>
               <button type="submit" class="btn btn-primary" disabled={cfgBusy}>
-                {() => (cfgBusy() ? "Applying…" : "Apply & Restart dnsmasq")}
+                {() => (cfgBusy() ? "Applying…" : "Save & Apply")}
               </button>
             </div>
           </form>

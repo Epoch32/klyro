@@ -7,6 +7,7 @@ import { CopyChip } from "../../components/CopyChip";
 import { Modal } from "../../components/Modal";
 import { publishedRoutes, refreshRoutes, workloads } from "../../store";
 import { bindSelectValue } from "../../utils/selectSync";
+import { isSleepBlockedByMemory } from "../workloads/WorkloadSleepButton";
 import { analyzeDomainSetup } from "./domainWarning";
 
 const PORT_PRESETS = [80, 3000, 8080, 8096, 8443, 443];
@@ -22,6 +23,8 @@ export interface RouteFormDraft {
   skipTlsVerify: WritableSignal<boolean>;
   protectSso: WritableSignal<boolean>;
   tlsInternal: WritableSignal<boolean>;
+  wakeOnHttp: WritableSignal<boolean>;
+  idleSleepMins: WritableSignal<string>;
   busy: WritableSignal<boolean>;
 }
 
@@ -35,6 +38,14 @@ export function PublishRouteModal(props: { draft: RouteFormDraft }) {
   const d = props.draft;
   const detectedPorts = signal<DetectedPortInfo[]>([]);
   let lastProbedKey = "";
+
+  const selectedWorkloadObj = computed(() =>
+    workloads().find((w) => w.id === d.selectedWorkload().trim())
+  );
+  const sleepDisabledForTarget = computed(() => {
+    const wk = selectedWorkloadObj();
+    return Boolean(wk && isSleepBlockedByMemory(wk.kind, wk.memory_bytes));
+  });
 
   const domainWarning = computed(() =>
     analyzeDomainSetup(d.hostname(), d.protectSso(), publishedRoutes().status)
@@ -100,7 +111,16 @@ export function PublishRouteModal(props: { draft: RouteFormDraft }) {
         tls_insecure_skip_verify: d.skipTlsVerify(),
         protect_sso: d.protectSso(),
         tls_internal: d.tlsInternal(),
-        enabled: true
+        enabled: true,
+        wake_on_http:
+          d.selectedWorkload().trim() && !sleepDisabledForTarget() ? d.wakeOnHttp() : false,
+        idle_sleep_mins:
+          d.selectedWorkload().trim() &&
+          !sleepDisabledForTarget() &&
+          d.wakeOnHttp() &&
+          Number(d.idleSleepMins()) > 0
+            ? Number(d.idleSleepMins())
+            : null
       });
       d.open.set(false);
       await refreshRoutes();
@@ -300,8 +320,57 @@ export function PublishRouteModal(props: { draft: RouteFormDraft }) {
               checked={d.tlsInternal}
               onChange={(e: Event) => d.tlsInternal.set((e.target as HTMLInputElement).checked)}
             />
-            <span class="panel-sub">Use Caddy internal CA (`tls internal`, for `.local` / LAN)</span>
+            <span class="panel-sub">Self-signed local HTTPS (for `.local` / LAN)</span>
           </label>
+
+          <Show when={() => Boolean(d.selectedWorkload().trim())}>
+            {() =>
+              sleepDisabledForTarget() ? (
+                <div class="panel-sub">
+                  Sleep &amp; Wake-on-HTTP are disabled for VMs larger than 8 GiB RAM.
+                </div>
+              ) : (
+                <div
+                  style="padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); display: flex; flex-direction: column; gap: 8px"
+                >
+                  <label class="row" style="gap: 8px; cursor: pointer">
+                    <input
+                      type="checkbox"
+                      class="row-check"
+                      checked={d.wakeOnHttp}
+                      onChange={(e: Event) =>
+                        d.wakeOnHttp.set((e.target as HTMLInputElement).checked)
+                      }
+                    />
+                    <span style="font-weight: 600">
+                      Sleepy App: auto-wake workload on incoming HTTPS request
+                    </span>
+                  </label>
+                  <Show when={d.wakeOnHttp}>
+                    {() => (
+                      <div class="field" style="margin: 0">
+                        <label class="field-label">Auto-sleep after idle HTTP/conntrack</label>
+                        <select
+                          class="select"
+                          value={d.idleSleepMins}
+                          onChange={(e: Event) =>
+                            d.idleSleepMins.set((e.target as HTMLSelectElement).value)
+                          }
+                        >
+                          <option value="0">Manual sleep only (wake on request)</option>
+                          <option value="5">5 minutes idle</option>
+                          <option value="15">15 minutes idle</option>
+                          <option value="30">30 minutes idle</option>
+                          <option value="60">60 minutes idle</option>
+                          <option value="120">2 hours idle</option>
+                        </select>
+                      </div>
+                    )}
+                  </Show>
+                </div>
+              )
+            }
+          </Show>
 
           <Show when={() => d.upstreamScheme() === "https"}>
             {() => (
@@ -314,7 +383,7 @@ export function PublishRouteModal(props: { draft: RouteFormDraft }) {
                     d.skipTlsVerify.set((e.target as HTMLInputElement).checked)
                   }
                 />
-                <span class="panel-sub">Skip upstream self-signed TLS verification</span>
+                <span class="panel-sub">Allow self-signed backend certificate</span>
               </label>
             )}
           </Show>
@@ -324,7 +393,7 @@ export function PublishRouteModal(props: { draft: RouteFormDraft }) {
               Cancel
             </button>
             <button type="submit" class="btn btn-primary" disabled={d.busy}>
-              {() => (d.busy() ? "Reloading Caddy…" : "Publish & Reload Caddy")}
+              {() => (d.busy() ? "Applying…" : "Publish App")}
             </button>
           </div>
         </form>

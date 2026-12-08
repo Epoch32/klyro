@@ -23,6 +23,7 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
     let valid = matches!(
         normalized.as_str(),
         "all"
+            | "all-missing"
             | "cloud-hypervisor"
             | "authelia"
             | "lldap"
@@ -33,22 +34,29 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
             | "virtiofsd"
             | "lxc"
             | "containerd"
+            | "ffmpeg"
             | "dnsmasq"
             | "nftables"
+            | "tcpdump"
+            | "conntrack"
             | "disk-tools"
             | "cryptsetup"
             | "rclone"
             | "wireguard"
+            | "cloudflared"
+            | "tailscale"
     ) || super::nas::nas_component_spec(normalized.as_str()).is_some()
         || super::observatory::observatory_component_spec(normalized.as_str()).is_some();
     if !valid {
         return Err(format!(
-            "unknown component '{component}' (expected all, cloud-hypervisor, virtiofsd, authelia, caddy, avahi-daemon, qemu, lxc, containerd, dnsmasq, nftables, disk-tools, rclone, or wireguard)"
+            "unknown component '{component}'"
         ));
     }
 
     let title = if normalized == "all" {
-        "Install full Klyro appliance stack".to_string()
+        "Install core Klyro appliance stack".to_string()
+    } else if normalized == "all-missing" {
+        "Install all missing appliance components".to_string()
     } else {
         format!("Install component '{normalized}'")
     };
@@ -56,21 +64,33 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
     let task_id_clone = task_id.clone();
 
     tokio::spawn(async move {
-        let targets: Vec<&str> = if normalized == "all" {
+        let owned_targets: Vec<String> = if normalized == "all" {
             vec![
-                "cloud-hypervisor",
-                "virtiofsd",
-                "qemu",
-                "lxc",
-                "dnsmasq",
-                "containerd",
-                "caddy",
-                "avahi-daemon",
-                "authelia",
+                "cloud-hypervisor".into(),
+                "virtiofsd".into(),
+                "qemu".into(),
+                "lxc".into(),
+                "dnsmasq".into(),
+                "containerd".into(),
+                "caddy".into(),
+                "avahi-daemon".into(),
+                "authelia".into(),
             ]
+        } else if normalized == "all-missing" {
+            let missing = super::host::missing_installable_components();
+            if missing.is_empty() {
+                tasks.finish_task(
+                    &task_id_clone,
+                    true,
+                    "All appliance components are already installed",
+                );
+                return;
+            }
+            missing
         } else {
-            vec![normalized.as_str()]
+            vec![normalized.clone()]
         };
+        let targets: Vec<&str> = owned_targets.iter().map(String::as_str).collect();
 
         let mut apt_pkgs: Vec<String> = Vec::new();
         let mut enable_units: Vec<&str> = Vec::new();
@@ -78,6 +98,8 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
         let mut want_authelia = false;
         let mut want_lldap = false;
         let mut want_caddy_cf = false;
+        let mut want_cloudflared = false;
+        let mut want_tailscale = false;
 
         for t in &targets {
             match *t {
@@ -85,6 +107,8 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
                 "authelia" => want_authelia = true,
                 "lldap" => want_lldap = true,
                 "caddy-cloudflare" => want_caddy_cf = true,
+                "cloudflared" => want_cloudflared = true,
+                "tailscale" => want_tailscale = true,
                 "caddy" => {
                     apt_pkgs.push("caddy".into());
                     enable_units.push("caddy");
@@ -100,7 +124,10 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
                 ]),
                 "virtiofsd" => apt_pkgs.push("virtiofsd".into()),
                 "lxc" => apt_pkgs.push("lxc".into()),
+                "ffmpeg" => apt_pkgs.push("ffmpeg".into()),
                 "dnsmasq" => apt_pkgs.push("dnsmasq-base".into()),
+                "tcpdump" => apt_pkgs.push("tcpdump".into()),
+                "conntrack" => apt_pkgs.push("conntrack".into()),
                 "nftables" => {
                     apt_pkgs.push("nftables".into());
                     enable_units.push("nftables");
@@ -136,7 +163,9 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
         let auth_w: u16 = if want_authelia { 25 } else { 0 };
         let lldap_w: u16 = if want_lldap { 25 } else { 0 };
         let caddy_cf_w: u16 = if want_caddy_cf { 25 } else { 0 };
-        let total_w = (apt_w + ch_w + auth_w + lldap_w + caddy_cf_w).max(1);
+        let cf_w: u16 = if want_cloudflared { 25 } else { 0 };
+        let ts_w: u16 = if want_tailscale { 25 } else { 0 };
+        let total_w = (apt_w + ch_w + auth_w + lldap_w + caddy_cf_w + cf_w + ts_w).max(1);
         let mut cursor: u16 = 0;
         let mut next_window = |weight: u16| -> ProgressWindow {
             let start = ((cursor * 100) / total_w) as u8;
@@ -204,6 +233,24 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
             if let Err(err) =
                 super::installer_caddy::install_caddy_cloudflare(&tasks, &task_id_clone, win).await
             {
+                tasks.append_log(&task_id_clone, err.clone(), None);
+                failed.push(err);
+            }
+        }
+
+        // 6. Official Cloudflare Tunnel (`cloudflared`) static release binary
+        if want_cloudflared {
+            let win = next_window(cf_w);
+            if let Err(err) = install_cloudflared(&tasks, &task_id_clone, win).await {
+                tasks.append_log(&task_id_clone, err.clone(), None);
+                failed.push(err);
+            }
+        }
+
+        // 7. Official Tailscale / Headscale mesh client (`tailscale` + `tailscaled`)
+        if want_tailscale {
+            let win = next_window(ts_w);
+            if let Err(err) = install_tailscale(&tasks, &task_id_clone, win).await {
                 tasks.append_log(&task_id_clone, err.clone(), None);
                 failed.push(err);
             }
@@ -532,6 +579,121 @@ fi
             ..Default::default()
         },
         Some("Installed /usr/local/bin/lldap and lldap_set_password".into()),
+    );
+    Ok(())
+}
+
+async fn install_cloudflared(
+    tasks: &TaskHub,
+    task_id: &str,
+    win: ProgressWindow,
+) -> Result<(), String> {
+    let arch = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        _ => "amd64",
+    };
+    let url = format!(
+        "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-{arch}"
+    );
+    tasks.append_log(task_id, format!("Downloading cloudflared ({arch}): {url}"), None);
+
+    let tmp_bin = Path::new("/tmp").join(format!("klyro-cloudflared-{}", now_unix_ms()));
+    let dl_win = ProgressWindow::new(win.map(5.0), win.map(90.0));
+    if let Err(e) = download_file_with_progress(
+        tasks,
+        task_id,
+        &url,
+        &tmp_bin,
+        "cloudflared binary",
+        dl_win,
+    )
+    .await
+    {
+        let _ = tokio::fs::remove_file(&tmp_bin).await;
+        return Err(format!("cloudflared download failed: {e}"));
+    }
+
+    let dest = Path::new("/usr/bin/cloudflared");
+    let move_res = tokio::process::Command::new("install")
+        .args(["-m", "0755"])
+        .arg(&tmp_bin)
+        .arg(dest)
+        .output()
+        .await;
+    let _ = tokio::fs::remove_file(&tmp_bin).await;
+    match move_res {
+        Ok(out) if out.status.success() => {}
+        Ok(out) => {
+            return Err(format!(
+                "install cloudflared failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+        Err(e) => return Err(format!("install cloudflared failed: {e}")),
+    }
+
+    tasks.update_progress(
+        task_id,
+        TaskProgress {
+            progress_pct: Some(win.end),
+            stage: Some("cloudflared installed".into()),
+            ..Default::default()
+        },
+        Some("Installed /usr/bin/cloudflared".into()),
+    );
+    Ok(())
+}
+
+async fn install_tailscale(
+    tasks: &TaskHub,
+    task_id: &str,
+    win: ProgressWindow,
+) -> Result<(), String> {
+    tasks.update_progress(
+        task_id,
+        TaskProgress {
+            progress_pct: Some(win.start),
+            stage: Some("Installing Tailscale APT repo & package…".into()),
+            ..Default::default()
+        },
+        Some("Running official Tailscale installer (curl -fsSL https://tailscale.com/install.sh)…".into()),
+    );
+    tasks.append_log(
+        task_id,
+        "$ curl -fsSL https://tailscale.com/install.sh | sh",
+        None,
+    );
+
+    let out = tokio::process::Command::new("sh")
+        .args(["-c", "set -e; curl -fsSL https://tailscale.com/install.sh | sh"])
+        .output()
+        .await
+        .map_err(|e| format!("tailscale install error: {e}"))?;
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    for line in stdout.lines().chain(stderr.lines()) {
+        if !line.trim().is_empty() {
+            tasks.append_log(task_id, line, None);
+        }
+    }
+    if !out.status.success() {
+        return Err(format!("tailscale install failed: {}", stderr.trim()));
+    }
+
+    let _ = tokio::process::Command::new("systemctl")
+        .args(["enable", "--now", "tailscaled"])
+        .output()
+        .await;
+
+    tasks.update_progress(
+        task_id,
+        TaskProgress {
+            progress_pct: Some(win.end),
+            stage: Some("Tailscale installed".into()),
+            ..Default::default()
+        },
+        Some("Installed tailscale and enabled tailscaled.service".into()),
     );
     Ok(())
 }

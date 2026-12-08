@@ -1,8 +1,8 @@
 import { effect, onCleanup, Show, signal } from "@epoch32/visage";
 import { Activity } from "lucide-react";
 import type { WorkloadMetricsSnapshot } from "../../api";
-import { workloadExtrasApi } from "../../apiWorkloadExtras";
 import { fmtMem } from "../../store";
+import { subscribeTelemetryChannel } from "../../telemetryWs";
 
 function sparklinePoints(values: number[], width = 120, height = 28): string {
   if (values.length < 2) return "";
@@ -23,31 +23,22 @@ export function WorkloadMetricsStrip(props: {
 }) {
   const snap = signal<WorkloadMetricsSnapshot | null>(null);
 
-  async function poll() {
-    try {
-      const data = await workloadExtrasApi.workloadMetrics(props.workloadId);
-      snap.set(data);
-    } catch {
-      // ignore transient poll errors
-    }
-  }
-
-  let timer: number | null = null;
+  let unsub: (() => void) | null = null;
   effect(() => {
     const isRunning = props.running();
-    if (timer !== null) {
-      window.clearInterval(timer);
-      timer = null;
+    if (unsub) {
+      unsub();
+      unsub = null;
     }
     if (isRunning) {
-      void poll();
-      timer = window.setInterval(() => {
-        if (!document.hidden) void poll();
-      }, 2500);
+      unsub = subscribeTelemetryChannel<WorkloadMetricsSnapshot>(
+        `workload:${props.workloadId}`,
+        (data) => snap.set(data)
+      );
     }
   });
   onCleanup(() => {
-    if (timer !== null) window.clearInterval(timer);
+    if (unsub) unsub();
   });
 
   return (

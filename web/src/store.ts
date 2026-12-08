@@ -1,7 +1,10 @@
 import { computed, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import { refreshRouter, routerSnap } from "./apiRouter";
+import { type SandboxLeaseView, sandboxesApi } from "./api/sandboxes";
+import { workloadExtrasApi } from "./apiWorkloadExtras";
 import { askConfirm } from "./components/ConfirmDialog";
+import { disconnectTelemetryWs } from "./telemetryWs";
 import {
   type ApiTokenItem,
   type AuthMeResponse,
@@ -54,6 +57,7 @@ export const status = signal<NodeStatus | null>(null);
 export const host = signal<HostSnapshot | null>(null);
 export const nodes = signal<ClusterNode[]>([]);
 export const workloads = signal<WorkloadItem[]>([]);
+export const sandboxes = signal<SandboxLeaseView[]>([]);
 export const offloads = signal<OffloadsResponse>({ providers: [], routes: [] });
 export const networks = signal<NetworksResponse>({
   networks: [],
@@ -88,7 +92,9 @@ export const connectionState = signal<"connecting" | "live" | "reconnecting">("c
 export const mobileNavOpen = signal<boolean>(false);
 export const shortcutsOpen = signal<boolean>(false);
 export const createWorkloadTrigger = signal<boolean>(false);
-export const workloadBusy = signal<Record<string, "start" | "stop" | "restart" | "delete">>({});
+export const workloadBusy = signal<
+  Record<string, "start" | "stop" | "restart" | "sleep" | "wake" | "delete">
+>({});
 
 export const telemetryHistory = signal<TelemetryPoint[]>([
   { time: fmtTime(), cpu: 0, ram: 0, gpu: 0 }
@@ -139,14 +145,21 @@ export const totalMonthlyCap = computed(() =>
   offloads().routes.reduce((sum, r) => sum + (r.monthly_budget_usd || 0), 0)
 );
 export const missingComponents = computed(() =>
-  (host()?.services ?? []).filter((s) => s.installable && s.state === "missing")
+  (host()?.services ?? []).filter((s) => s.installable && !s.optional && s.state === "missing")
+);
+export const allMissingComponents = computed(() =>
+  (host()?.services ?? []).filter(
+    (s) =>
+      s.installable &&
+      (s.state === "missing" || (s.name === "cloud-hypervisor" && s.state === "inactive"))
+  )
 );
 
 export async function installHostComponent(component: string): Promise<void> {
   try {
     await api.installComponent(component);
     toast.info(
-      component === "all"
+      component === "all" || component === "all-missing"
         ? "Installing missing appliance stack — watch progress in Activity"
         : `Installing '${component}' — watch progress in Activity`
     );
@@ -201,7 +214,10 @@ export function connectEventStream(): void {
         });
         if (newlyFinished) {
           const kind = incoming.kind || "";
-          if (kind.startsWith("backup")) {
+          if (kind.startsWith("sandbox")) {
+            void refreshSandboxes(true);
+            workloadsRev.update((v) => v + 1);
+          } else if (kind.startsWith("backup")) {
             offloadsRev.update((v) => v + 1);
           } else if (kind.startsWith("game")) {
             gamesRev.update((v) => v + 1);
@@ -230,6 +246,9 @@ export function connectEventStream(): void {
           offloadsRev.update((v) => v + 1);
         } else {
           void refreshCore();
+          if (sandboxes().length > 0) {
+            void refreshSandboxes(true);
+          }
           workloadsRev.update((v) => v + 1);
         }
       }
@@ -301,40 +320,77 @@ export async function refreshSnapshots(): Promise<void> {
   }
 }
 
-export async function refreshCore(): Promise<void> {
-  try {
-    const [st, cl, wl, off, tk] = await Promise.all([
-      api.status(),
-      api.clusterNodes(),
-      api.workloads(),
-      api.offloads(),
-      api.tasks()
-    ]);
-    status.set(st);
-    nodes.set(cl.nodes);
-    workloads.set(wl);
-    offloads.set(off);
-    tasks.set(tk.tasks);
+let sandboxesInFlight: Promise<void> | null = null;
+let lastSandboxesFetchMs = 0;
 
-    await Promise.all([refreshHost(), refreshNetworking(), refreshStorage()]);
-  } catch (err: any) {
-    toast.error(err?.message || "Failed to load cluster state");
-  }
+export async function refreshSandboxes(force = false): Promise<void> {
+  if (sandboxesInFlight) return sandboxesInFlight;
+  if (!force && Date.now() - lastSandboxesFetchMs < 5000) return;
+  sandboxesInFlight = (async () => {
+    try {
+      const res = await sandboxesApi.list();
+      sandboxes.set(res.sandboxes);
+      lastSandboxesFetchMs = Date.now();
+    } catch {
+      // non-fatal
+    } finally {
+      sandboxesInFlight = null;
+    }
+  })();
+  return sandboxesInFlight;
+}
+
+let coreInFlight: Promise<void> | null = null;
+
+export async function refreshCore(): Promise<void> {
+  if (coreInFlight) return coreInFlight;
+  coreInFlight = (async () => {
+    try {
+      const [st, cl, wl, off, tk] = await Promise.all([
+        api.status(),
+        api.clusterNodes(),
+        api.workloads(),
+        api.offloads(),
+        api.tasks()
+      ]);
+      status.set(st);
+      nodes.set(cl.nodes);
+      workloads.set(wl);
+      offloads.set(off);
+      tasks.set(tk.tasks);
+
+      await Promise.all([refreshHost(), refreshNetworking(), refreshStorage()]);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to load cluster state");
+    } finally {
+      coreInFlight = null;
+    }
+  })();
+  return coreInFlight;
+}
+
+export function applyTelemetrySample(snap: {
+  cpu_util: number;
+  ram_util: number;
+  disk_util: number;
+  gpu_util: number;
+}): void {
+  latestDisk.set(Math.round(snap.disk_util));
+  telemetryHistory.update((prev) => [
+    ...prev.slice(-23),
+    {
+      time: fmtTime(),
+      cpu: Math.round(snap.cpu_util * 10) / 10,
+      ram: Math.round(snap.ram_util * 10) / 10,
+      gpu: Math.round(snap.gpu_util * 10) / 10
+    }
+  ]);
 }
 
 export async function sampleTelemetry(): Promise<void> {
   try {
     const snap = await api.telemetry();
-    latestDisk.set(Math.round(snap.disk_util));
-    telemetryHistory.update((prev) => [
-      ...prev.slice(-23),
-      {
-        time: fmtTime(),
-        cpu: Math.round(snap.cpu_util * 10) / 10,
-        ram: Math.round(snap.ram_util * 10) / 10,
-        gpu: Math.round(snap.gpu_util * 10) / 10
-      }
-    ]);
+    applyTelemetrySample(snap);
   } catch {
     // Ignore transient poll hiccups
   }
@@ -360,7 +416,7 @@ export async function bootstrapApp(): Promise<void> {
 
 export function setWorkloadBusy(
   id: string,
-  action: "start" | "stop" | "restart" | "delete" | null
+  action: "start" | "stop" | "restart" | "sleep" | "wake" | "delete" | null
 ): void {
   workloadBusy.update((prev) => {
     const next = { ...prev };
@@ -375,7 +431,7 @@ export function setWorkloadBusy(
 
 export async function runWorkloadAction(
   id: string,
-  action: "start" | "stop" | "restart"
+  action: "start" | "stop" | "restart" | "sleep" | "wake"
 ): Promise<void> {
   setWorkloadBusy(id, action);
   try {
@@ -385,6 +441,12 @@ export async function runWorkloadAction(
     } else if (action === "stop") {
       const res = await api.stopWorkload(id);
       toast.info(res.message || `Stopped ${id}`);
+    } else if (action === "sleep") {
+      const res = await workloadExtrasApi.sleepWorkload(id);
+      toast.info(res.message || `Put ${id} to sleep`);
+    } else if (action === "wake") {
+      const res = await workloadExtrasApi.wakeWorkload(id);
+      toast.success(res.message || `Woke ${id}`);
     } else {
       const res = await api.restartWorkload(id);
       toast.success(res.message || `Restarted ${id}`);
@@ -454,11 +516,14 @@ export async function logoutUser(): Promise<void> {
     eventSource.close();
     eventSource = null;
   }
+  disconnectTelemetryWs();
   await api.logout();
   status.set(null);
   host.set(null);
   nodes.set([]);
   workloads.set([]);
+  sandboxes.set([]);
+  lastSandboxesFetchMs = 0;
   offloads.set({ providers: [], routes: [] });
   tasks.set([]);
   tokens.set([]);

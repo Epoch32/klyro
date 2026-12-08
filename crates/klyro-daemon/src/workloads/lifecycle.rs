@@ -1,8 +1,5 @@
 use super::vm_net::ensure_host_mount_dirs;
-use super::{
-    RuntimeEntry, WorkloadState, WorkloadSummary, WorkloadSupervisor, process_alive, tap_name_for,
-    tap_name_for_nic,
-};
+use super::{RuntimeEntry, WorkloadState, WorkloadSummary, WorkloadSupervisor, tap_name_for};
 use klyro_core::manifest::{DiskBus, VmDisk, Workload};
 use klyro_core::types::Identifier;
 use klyro_lxc::plan_lxc_stop;
@@ -264,31 +261,9 @@ impl WorkloadSupervisor {
                     },
                 );
 
-                // Reap the child process cleanly when it eventually exits so no zombie remains.
-                let runtimes = self.runtimes.clone();
-                let pid_file = self.pid_path(id);
-                let wid = id.to_string();
-                let ip = plan.ip;
-                tokio::spawn(async move {
-                    let status = child.wait().await;
-                    let _ = fs::remove_file(&pid_file);
-                    let failed = matches!(status, Ok(s) if !s.success());
-                    if let Ok(mut map) = runtimes.write() {
-                        map.insert(
-                            wid,
-                            RuntimeEntry {
-                                state: if failed {
-                                    WorkloadState::Failed
-                                } else {
-                                    WorkloadState::Stopped
-                                },
-                                pid: None,
-                                ip: Some(ip),
-                                last_error: None,
-                            },
-                        );
-                    }
-                });
+                self.spawn_vm_reaper(id, child, plan.ip);
+                self.clear_sleep_state(id);
+                self.touch_activity(id);
 
                 info!(workload = id, pid, binary = %plan.binary, "started VM workload");
             }
@@ -319,6 +294,8 @@ impl WorkloadSupervisor {
                         last_error: None,
                     },
                 );
+                self.touch_activity(id);
+                self.clear_sleep_state(id);
                 info!(workload = id, binary = %plan.binary, "started container workload");
             }
         }
@@ -336,50 +313,10 @@ impl WorkloadSupervisor {
     ) -> Result<WorkloadSummary, String> {
         let entry = self.refresh_entry(id);
 
+        self.clear_sleep_state(id);
         match workload {
             Workload::Vm(vm) => {
-                self.console.detach_vm_serial(id);
-                if let Some(pid) = entry.pid {
-                    let sig = if force { "-KILL" } else { "-TERM" };
-                    let _ = Command::new("kill")
-                        .args([sig, &pid.to_string()])
-                        .status()
-                        .await;
-                    // Wait up to 2.5s for the hypervisor to exit and release its TAP fd, then SIGKILL.
-                    for _ in 0..25 {
-                        if !process_alive(pid) {
-                            break;
-                        }
-                        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                    }
-                    if process_alive(pid) {
-                        let _ = Command::new("kill")
-                            .args(["-KILL", &pid.to_string()])
-                            .status()
-                            .await;
-                        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-                    }
-                }
-                // Reap any orphaned hypervisor process still bound to this VM's API/QMP socket.
-                let sock_pattern = format!("/{id}.(ch|qmp).sock");
-                let _ = Command::new("pkill")
-                    .args(["-KILL", "-f", &sock_pattern])
-                    .status()
-                    .await;
-                self.cleanup_vm_virtiofsd(id).await;
-                let tap = tap_name_for(id);
-                let _ = Command::new("ip")
-                    .args(["link", "del", &tap])
-                    .status()
-                    .await;
-                for idx in 1..=vm.extra_networks.len().max(4) {
-                    let etap = tap_name_for_nic(id, idx);
-                    let _ = Command::new("ip")
-                        .args(["link", "del", &etap])
-                        .status()
-                        .await;
-                }
-                let _ = fs::remove_file(self.pid_path(id));
+                self.stop_vm_runtime(id, vm, entry.pid, force).await;
             }
             Workload::Lxc(_) => {
                 let mut args = plan_lxc_stop(id, &self.lxc_paths);

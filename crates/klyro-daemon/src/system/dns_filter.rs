@@ -364,11 +364,19 @@ pub fn parse_dnsmasq_query_log(
                 client_ip: client_ip.trim().to_string(),
                 action: "allowed".into(),
             });
-        } else if msg.starts_with("config ") && msg.ends_with(" is 0.0.0.0") {
-            if let Some(last) = all_entries.last_mut() {
-                last.action = "blocked".into();
+        } else if let Some(dom) = msg
+            .strip_prefix("config ")
+            .and_then(|rest| rest.strip_suffix(" is 0.0.0.0").or_else(|| rest.strip_suffix(" is NODATA-IPv6")))
+        {
+            let dom = dom.trim();
+            if let Some(entry) = all_entries
+                .iter_mut()
+                .rev()
+                .find(|e| e.domain == dom && e.action == "allowed")
+            {
+                entry.action = "blocked".into();
                 blocked_queries += 1;
-                *blocked_counts.entry(last.domain.clone()).or_insert(0) += 1;
+                *blocked_counts.entry(entry.domain.clone()).or_insert(0) += 1;
             }
         } else if msg.starts_with("cached ")
             && let Some(last) = all_entries.last_mut()
@@ -466,15 +474,17 @@ plain.adserver.org
         let log = "\
 Dec  7 12:00:01 dnsmasq[100]: query[A] ads.example.com from 10.88.0.5
 Dec  7 12:00:01 dnsmasq[100]: config ads.example.com is 0.0.0.0
+Dec  7 12:00:01 dnsmasq[100]: query[AAAA] ads.example.com from 10.88.0.5
+Dec  7 12:00:01 dnsmasq[100]: config ads.example.com is NODATA-IPv6
 Dec  7 12:00:02 dnsmasq[100]: query[A] rust-lang.org from 10.88.0.5
 Dec  7 12:00:02 dnsmasq[100]: cached rust-lang.org is 1.2.3.4
 ";
         let snap = parse_dnsmasq_query_log(log, "", false, 50);
-        assert_eq!(snap.total_queries, 2);
-        assert_eq!(snap.blocked_queries, 1);
-        assert_eq!(snap.block_rate_pct, 50.0);
+        assert_eq!(snap.total_queries, 3);
+        assert_eq!(snap.blocked_queries, 2);
         assert_eq!(snap.entries[0].action, "cached");
         assert_eq!(snap.entries[1].action, "blocked");
+        assert_eq!(snap.entries[2].action, "blocked");
         let _ = fs::remove_dir_all(&dir);
     }
 }

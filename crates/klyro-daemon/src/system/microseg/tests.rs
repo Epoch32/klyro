@@ -87,5 +87,78 @@ fn renders_identity_nft_ruleset_with_quarantine_and_enforce() {
 
     let br = nft::render_bridge_ruleset(&cfg, &endpoints);
     assert!(br.contains("table bridge klyro_microseg_br"));
+    assert!(br.contains("ct state established,related accept"));
     assert!(br.contains("ip saddr 10.88.0.21 ip daddr 10.88.0.20 tcp sport 5432 accept"));
+
+    let br_no_ct = nft::render_bridge_ruleset_with_ct(&cfg, &endpoints, false);
+    assert!(!br_no_ct.contains("ct state"));
+    assert!(br_no_ct.contains("ip saddr 10.88.0.21 ip daddr 10.88.0.20 tcp sport 5432 accept"));
+}
+
+#[test]
+fn renders_bridge_conntrack_in_learning_and_audit_and_deletes_when_off() {
+    let endpoints = vec![
+        WorkloadEndpoint { workload_id: "vm1".into(), ip: "10.88.0.3".into(), quarantined: false },
+        WorkloadEndpoint { workload_id: "vm2".into(), ip: "10.88.0.4".into(), quarantined: false },
+    ];
+    for mode in [MicrosegMode::Learning, MicrosegMode::Audit] {
+        let cfg = MicrosegConfig {
+            mode,
+            ..Default::default()
+        };
+        let br = nft::render_bridge_ruleset(&cfg, &endpoints);
+        assert!(br.contains("table bridge klyro_microseg_br"));
+        assert!(br.contains("ct state new,established,related accept"));
+        assert!(!br.contains("ip saddr @managed_ips ip daddr @managed_ips drop"));
+    }
+
+    let off_cfg = MicrosegConfig {
+        mode: MicrosegMode::Off,
+        ..Default::default()
+    };
+    let br_off = nft::render_bridge_ruleset(&off_cfg, &endpoints);
+    assert!(br_off.contains("delete table bridge klyro_microseg_br"));
+}
+
+#[test]
+fn ingests_icmp_ping_flow_between_vms_in_audit_mode() {
+    let dir = std::env::temp_dir().join(format!("klyro-microseg-icmp-test-{}", now_unix_ms()));
+    let _ = std::fs::create_dir_all(&dir);
+    let mgr = MicrosegManager::open(&dir);
+    mgr.set_mode(MicrosegMode::Audit, Some(true)).unwrap();
+
+    let endpoints = vec![
+        WorkloadEndpoint { workload_id: "test".into(), ip: "10.88.0.3".into(), quarantined: false },
+        WorkloadEndpoint { workload_id: "test2".into(), ip: "10.88.0.4".into(), quarantined: false },
+    ];
+
+    let parsed = crate::system::router::diagnostics::parse_nf_conntrack_line(
+        "ipv4     2 icmp     1 29 src=10.88.0.3 dst=10.88.0.4 type=8 code=0 id=575 src=10.88.0.4 dst=10.88.0.3 type=0 code=0 id=575 mark=0 zone=0 use=2",
+    )
+    .expect("parse icmp conntrack line");
+
+    let viols = mgr.ingest_flows(&endpoints, &[parsed]);
+    assert_eq!(viols.len(), 1);
+    assert_eq!(viols[0].src_workload, "test");
+    assert_eq!(viols[0].dst_workload, "test2");
+    assert_eq!(viols[0].protocol, "icmp");
+    assert_eq!(viols[0].dst_port, 0);
+    assert_eq!(mgr.config().observed.len(), 1);
+    assert_eq!(mgr.config().observed[0].id, "test->test2:icmp:0");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn parses_proc_net_arp_ignoring_incomplete_entries() {
+    let raw = "\
+IP address       HW type     Flags       HW address            Mask     Device
+10.88.0.3        0x1         0x2         52:54:00:AF:D0:71     *        nxbr0
+10.88.0.4        0x1         0x2         52:54:00:9c:23:35     *        nxbr0
+10.88.0.9        0x1         0x0         00:00:00:00:00:00     *        nxbr0
+";
+    let map = parse_proc_net_arp(raw);
+    assert_eq!(map.get("52:54:00:af:d0:71").map(String::as_str), Some("10.88.0.3"));
+    assert_eq!(map.get("52:54:00:9c:23:35").map(String::as_str), Some("10.88.0.4"));
+    assert!(!map.contains_key("00:00:00:00:00:00"));
 }

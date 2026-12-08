@@ -2,6 +2,7 @@ mod hotplug;
 mod lifecycle;
 pub mod live_state;
 pub mod metrics;
+pub mod sleep;
 mod vm_net;
 
 pub use metrics::{WorkloadMetricSample, WorkloadMetricsSnapshot};
@@ -24,6 +25,7 @@ use std::sync::{Arc, RwLock};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkloadState {
     Stopped,
+    Sleeping,
     Running,
     Failed,
 }
@@ -32,6 +34,7 @@ impl WorkloadState {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Stopped => "stopped",
+            Self::Sleeping => "sleeping",
             Self::Running => "running",
             Self::Failed => "failed",
         }
@@ -98,6 +101,8 @@ pub struct WorkloadSummary {
     pub config_preview: String,
     pub log_path: String,
     pub message: String,
+    pub sleeping: bool,
+    pub slept_at_ms: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -105,6 +110,7 @@ pub struct WorkloadSupervisor {
     pub(crate) pids_dir: PathBuf,
     pub(crate) logs_dir: PathBuf,
     pub(crate) disks_dir: PathBuf,
+    pub(crate) sleep_dir: PathBuf,
     pub(crate) dns_resolv_conf: PathBuf,
     pub(crate) vmm: Arc<DualVmmDriver>,
     pub(crate) lxc_paths: LxcHostPaths,
@@ -114,6 +120,10 @@ pub struct WorkloadSupervisor {
     pub(crate) console: ConsoleManager,
     pub(crate) runtimes: Arc<RwLock<BTreeMap<String, RuntimeEntry>>>,
     pub(crate) paused_vms: Arc<RwLock<std::collections::BTreeSet<String>>>,
+    pub(crate) wake_locks: Arc<tokio::sync::Mutex<BTreeMap<String, Arc<tokio::sync::Mutex<()>>>>>,
+    pub(crate) last_activity_ms: Arc<RwLock<BTreeMap<String, u64>>>,
+    pub(crate) sleep_policies: Arc<RwLock<BTreeMap<String, sleep::SleepPolicy>>>,
+    pub(crate) sleep_notify: Arc<tokio::sync::Notify>,
     pub(crate) metrics: metrics::WorkloadMetricsStore,
 }
 
@@ -130,6 +140,7 @@ impl WorkloadSupervisor {
         let pids_dir = data_dir.join("run").join("pids");
         let logs_dir = data_dir.join("logs");
         let disks_dir = data_dir.join("disks");
+        let sleep_dir = data_dir.join("sleep");
         let dns_resolv_conf = data_dir.join("run").join("dns").join("resolv.conf");
         let vmm_dir = data_dir.join("run").join("vmm");
         let images_dir = data_dir.join("images").display().to_string();
@@ -137,7 +148,7 @@ impl WorkloadSupervisor {
             lxc_root: data_dir.join("lxc"),
             ..LxcHostPaths::default()
         };
-        let ipam = Ipam::default();
+        let ipam = Ipam::open(data_dir.join("ipam.json"));
         let _ = ipam.register_network("sdn.default", "10.88.0.0/24");
 
         let mut initial = BTreeMap::new();
@@ -168,11 +179,37 @@ impl WorkloadSupervisor {
                 }
             }
         }
+        if let Ok(entries) = fs::read_dir(&sleep_dir) {
+            for entry in entries.flatten() {
+                let Some(id) = entry.file_name().to_str().map(str::to_string) else {
+                    continue;
+                };
+                if initial.contains_key(&id) {
+                    continue;
+                }
+                if let Some(meta) = sleep::read_sleep_meta_at(&sleep_dir, &id)
+                    && meta.sleeping
+                {
+                    initial.insert(
+                        id,
+                        RuntimeEntry {
+                            state: WorkloadState::Sleeping,
+                            pid: None,
+                            ip: None,
+                            last_error: None,
+                        },
+                    );
+                }
+            }
+        }
+
+        let loaded_policies = sleep::load_sleep_policies(&sleep_dir);
 
         Self {
             pids_dir,
             logs_dir,
             disks_dir,
+            sleep_dir,
             dns_resolv_conf,
             vmm: Arc::new(DualVmmDriver::new(vmm_dir, images_dir)),
             lxc_paths,
@@ -182,6 +219,10 @@ impl WorkloadSupervisor {
             console,
             runtimes: Arc::new(RwLock::new(initial)),
             paused_vms: Arc::new(RwLock::new(std::collections::BTreeSet::new())),
+            wake_locks: Arc::new(tokio::sync::Mutex::new(BTreeMap::new())),
+            last_activity_ms: Arc::new(RwLock::new(BTreeMap::new())),
+            sleep_policies: Arc::new(RwLock::new(loaded_policies)),
+            sleep_notify: Arc::new(tokio::sync::Notify::new()),
             metrics: metrics::WorkloadMetricsStore::default(),
         }
     }
@@ -408,10 +449,18 @@ impl WorkloadSupervisor {
 
     pub fn summary_from_plan(&self, id: &str, plan: &WorkloadPlan) -> WorkloadSummary {
         let entry = self.refresh_entry(id);
+        let sleep_meta = self.read_sleep_meta(id);
+        let sleeping = entry.state == WorkloadState::Sleeping
+            || (entry.state == WorkloadState::Stopped
+                && sleep_meta.as_ref().is_some_and(|m| m.sleeping));
         WorkloadSummary {
             id: id.to_string(),
             kind: plan.kind.clone(),
-            state: entry.state,
+            state: if sleeping {
+                WorkloadState::Sleeping
+            } else {
+                entry.state
+            },
             pid: entry.pid.unwrap_or(0),
             ip: entry.ip.unwrap_or(plan.ip).to_string(),
             dns_name: plan.dns_name.clone(),
@@ -421,6 +470,8 @@ impl WorkloadSupervisor {
             config_preview: plan.config_preview.clone(),
             log_path: plan.log_path.display().to_string(),
             message: entry.last_error.unwrap_or_default(),
+            sleeping,
+            slept_at_ms: sleep_meta.filter(|m| m.sleeping).map(|m| m.slept_at_ms),
         }
     }
 
@@ -447,6 +498,8 @@ impl WorkloadSupervisor {
                     config_preview: String::new(),
                     log_path: String::new(),
                     message: err,
+                    sleeping: false,
+                    slept_at_ms: None,
                 }),
             }
         }

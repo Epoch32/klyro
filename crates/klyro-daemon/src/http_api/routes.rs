@@ -30,6 +30,10 @@ pub(crate) struct UpsertRouteBody {
     tls_internal: bool,
     #[serde(default = "klyro_core::default_true")]
     enabled: bool,
+    #[serde(default)]
+    wake_on_http: bool,
+    #[serde(default)]
+    idle_sleep_mins: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -50,6 +54,10 @@ pub(crate) struct PatchRouteBody {
     tls_internal: Option<bool>,
     #[serde(default)]
     enabled: Option<bool>,
+    #[serde(default)]
+    wake_on_http: Option<bool>,
+    #[serde(default)]
+    idle_sleep_mins: Option<Option<u32>>,
 }
 
 fn default_scheme() -> String {
@@ -97,6 +105,8 @@ pub(crate) async fn http_upsert_route(
             protect_sso: body.protect_sso,
             tls_internal: body.tls_internal,
             enabled: body.enabled,
+            wake_on_http: body.wake_on_http,
+            idle_sleep_mins: body.idle_sleep_mins.filter(|&m| m > 0),
             created_at_ms: 0,
         })
         .await
@@ -157,6 +167,12 @@ pub(crate) async fn http_update_route(
     }
     if let Some(enabled) = body.enabled {
         route.enabled = enabled;
+    }
+    if let Some(wake) = body.wake_on_http {
+        route.wake_on_http = wake;
+    }
+    if let Some(idle) = body.idle_sleep_mins {
+        route.idle_sleep_mins = idle.filter(|&m| m > 0);
     }
 
     let saved = svc

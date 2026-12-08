@@ -50,6 +50,31 @@ mod tests {
         assert_eq!(ipam.allocate("sdn.default", "new_vm").unwrap().0, ip1);
     }
 
+    #[test]
+    fn ipam_persists_allocations_across_restarts() {
+        let dir = std::env::temp_dir().join(format!("klyro-ipam-persist-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("ipam.json");
+        let _ = std::fs::remove_file(&path);
+
+        {
+            let ipam = Ipam::open(&path);
+            ipam.register_network("sdn.default", "10.88.0.0/24").unwrap();
+            assert_eq!(ipam.allocate("sdn.default", "musl-test").unwrap().0, Ipv4Addr::new(10, 88, 0, 2));
+            assert_eq!(ipam.allocate("sdn.default", "test").unwrap().0, Ipv4Addr::new(10, 88, 0, 3));
+            assert_eq!(ipam.allocate("sdn.default", "test2").unwrap().0, Ipv4Addr::new(10, 88, 0, 4));
+            ipam.release("sdn.default", "musl-test");
+        }
+
+        // Reopen after simulated restart: `test` and `test2` must retain .3 and .4
+        let reopened = Ipam::open(&path);
+        reopened.register_network("sdn.default", "10.88.0.0/24").unwrap();
+        assert_eq!(reopened.allocate("sdn.default", "test").unwrap().0, Ipv4Addr::new(10, 88, 0, 3));
+        assert_eq!(reopened.allocate("sdn.default", "test2").unwrap().0, Ipv4Addr::new(10, 88, 0, 4));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[tokio::test]
     async fn split_dns_resolves_offload_wildcard_and_workloads_over_udp() {
         let zone = SplitDnsZone::new(Ipv4Addr::new(10, 88, 0, 1));

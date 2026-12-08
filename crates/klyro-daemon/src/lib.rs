@@ -199,9 +199,10 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
             let _ = boot_svc.sync_dnsmasq().await;
         }
         let ms_cfg = boot_svc.microseg.config();
-        if ms_cfg.mode == system::microseg::MicrosegMode::Enforce || !ms_cfg.quarantined.is_empty() {
+        if ms_cfg.mode != system::microseg::MicrosegMode::Off || !ms_cfg.quarantined.is_empty() {
             let _ = system::microseg::reconcile_microseg(&boot_svc).await;
         }
+        boot_svc.sync_sleeping_routes().await;
     });
 
     Ok((svc, pki))

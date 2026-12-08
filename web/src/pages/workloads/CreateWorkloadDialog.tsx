@@ -22,6 +22,18 @@ import {
 import { bindSelectValue } from "../../utils/selectSync";
 import { ExtraNetworksPicker } from "./ExtraNetworksPicker";
 
+function parseMemoryGiB(raw: string): number | null {
+  const m = /^\s*(\d+(?:\.\d+)?)\s*([a-zA-Z]*)\s*$/.exec(raw);
+  if (!m) return null;
+  const val = Number(m[1]);
+  if (!Number.isFinite(val)) return null;
+  const unit = m[2].toLowerCase();
+  if (!unit || unit === "g" || unit === "gb" || unit === "gib") return val;
+  if (unit === "m" || unit === "mb" || unit === "mib") return val / 1024;
+  if (unit === "t" || unit === "tb" || unit === "tib") return val * 1024;
+  return null;
+}
+
 export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
   const navigate = useNavigate();
   // Create Workload modal state
@@ -408,6 +420,36 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
                 />
               </div>
             </div>
+
+            <Show when={() => newKind() === "vm"}>
+              {() => {
+                const memGib = parseMemoryGiB(newMemory());
+                const overThreshold = memGib !== null && memGib > 8;
+                const isQemu = newVmm() === "qemu";
+                if (isQemu) {
+                  return (
+                    <div class="panel-sub" style="margin-top: -4px">
+                      Sleep note: QEMU VMs use disk-only sleep (cold boot on wake-on-ping). Use
+                      Cloud Hypervisor (&le; 8 GiB active RAM) for sub-second RAM restore.
+                    </div>
+                  );
+                }
+                if (overThreshold) {
+                  return (
+                    <div class="warn-banner" style="padding: 8px 10px; font-size: 12px">
+                      Sleep &amp; wake-on-ping are disabled for VMs over 8 GiB RAM (fast RAM
+                      snapshotting and instant wake are supported up to 8 GiB).
+                    </div>
+                  );
+                }
+                return (
+                  <div class="panel-sub" style="margin-top: -4px">
+                    Sleep note: Sleep &amp; sub-second wake-on-ping are supported for VMs up to 8
+                    GiB RAM.
+                  </div>
+                );
+              }}
+            </Show>
 
             <Show when={() => nodes().length > 1}>
               {() => (
