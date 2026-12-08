@@ -92,7 +92,10 @@ async fn http_nas_roots(
     State(svc): State<ControlService>,
     _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    let roots = discover_nas_roots(&svc.data_dir);
+    let data_dir = svc.data_dir.clone();
+    let roots = tokio::task::spawn_blocking(move || discover_nas_roots(&data_dir))
+        .await
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(serde_json::json!({ "roots": roots })))
 }
 
@@ -101,10 +104,16 @@ async fn http_nas_list(
     Query(q): Query<PathQuery>,
     _auth: super::RequireViewer,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    let root = find_root_path(&svc.data_dir, &q.root)
-        .map_err(|e| api_err(StatusCode::NOT_FOUND, e))?;
-    let entries = list_directory(&root, &q.path)
-        .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
+    let data_dir = svc.data_dir.clone();
+    let root_id = q.root.clone();
+    let rel_path = q.path.clone();
+    let entries = tokio::task::spawn_blocking(move || {
+        let root = find_root_path(&data_dir, &root_id).map_err(|e| (StatusCode::NOT_FOUND, e))?;
+        list_directory(&root, &rel_path).map_err(|e| (StatusCode::BAD_REQUEST, e))
+    })
+    .await
+    .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|(code, e)| api_err(code, e))?;
     Ok(Json(serde_json::json!({
         "root": q.root,
         "path": q.path,
@@ -198,7 +207,8 @@ async fn http_nas_chmod(
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(parsed & 0o7777))
+        tokio::fs::set_permissions(&target, std::fs::Permissions::from_mode(parsed & 0o7777))
+            .await
             .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     }
     Ok(Json(serde_json::json!({ "ok": true })))
