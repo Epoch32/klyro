@@ -1929,20 +1929,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "klyro-engine-storage"
-version = "0.42.0"
-dependencies = [
- "klyro-core",
- "klyro-engine-s3",
- "klyro-vault",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "zstd",
-]
-
-[[package]]
 name = "klyro-ffmpeg"
 version = "0.42.0"
 dependencies = [

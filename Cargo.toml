@@ -11,7 +11,6 @@ members = [
     "crates/klyro-tunnel",
     "crates/klyro-engine-s3",
     "crates/klyro-engine-edge",
-    "crates/klyro-engine-storage",
     "crates/klyro-provisioner",
     "crates/klyro-engine-media",
     "crates/klyro-sdn",
