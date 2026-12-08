@@ -4,6 +4,7 @@ pub mod gateway;
 mod http_handlers;
 pub mod sigv4;
 pub mod upstream;
+mod xml;
 
 pub use auth::verify_incoming_sigv4;
 pub use cache::{CacheStats, CachedObject, DiskLruCache};
