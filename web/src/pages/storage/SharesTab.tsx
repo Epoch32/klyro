@@ -91,8 +91,8 @@ export function SharesTab() {
           <div class="row" style="gap: 8px">
             <FolderKanban size={15} color="#b4a7e8" />
             <div>
-              <div class="panel-title">Managed NAS Shares (SMB · NFS · WebDAV)</div>
-              <div class="panel-sub">Expose local folders, ZFS datasets, MergerFS pools, or cloud mounts over the network</div>
+              <div class="panel-title">Network Shares</div>
+              <div class="panel-sub">Share folders with Windows, Mac, Linux, and mobile devices over SMB, NFS, or WebDAV</div>
             </div>
           </div>
           <div class="row" style="gap: 6px; flex-wrap: wrap">
@@ -149,9 +149,9 @@ export function SharesTab() {
           <thead>
             <tr>
               <th>Share</th>
-              <th>Backing Path</th>
-              <th>Protocols</th>
-              <th>Mount Endpoints</th>
+              <th>Folder</th>
+              <th>Access</th>
+              <th>Connect Address</th>
               <th style="width: 96px; text-align: right">Actions</th>
             </tr>
           </thead>
@@ -237,7 +237,7 @@ export function SharesTab() {
           <div class="panel-header" style="margin-bottom: 10px">
             <div class="row" style="gap: 8px">
               <Users size={15} color="#9ed1b2" />
-              <span class="panel-title">SMB Accounts</span>
+              <span class="panel-title">Share Accounts (SMB)</span>
             </div>
             <Show when={() => isAdmin() && data()?.samba_installed === true}>
               {() => (
@@ -280,13 +280,13 @@ export function SharesTab() {
 
         <section class="panel" style="padding: 14px 18px">
           <div class="panel-header" style="margin-bottom: 10px">
-            <span class="panel-title">Live SMB Client Sessions</span>
+            <span class="panel-title">Connected Devices</span>
             <span class="panel-sub mono">{() => `${data()?.sessions.length ?? 0} active`}</span>
           </div>
           <For<SmbSessionInfo>
             each={() => data()?.sessions ?? []}
             by={(s) => `${s.pid}:${s.username}:${s.ip}:${s.protocol}`}
-            fallback={<div class="panel-sub">No active SMB client connections.</div>}
+            fallback={<div class="panel-sub">No devices currently connected.</div>}
           >
             {(s) => (
               <div class="row" style="justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--border)">

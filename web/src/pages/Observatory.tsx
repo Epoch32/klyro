@@ -34,9 +34,9 @@ export function ObservatoryPage() {
     <>
       <header class="page-top">
         <div>
-          <h1 class="page-title">Observatory</h1>
+          <h1 class="page-title">Monitoring</h1>
           <p class="panel-sub">
-            Hardware sensors, power &amp; tariff tracking, optional UPS shutdown, 30-day metrics, and LAN syslog
+            Temperatures, power cost, optional battery backup (UPS), performance history, and network logs
           </p>
         </div>
       </header>
@@ -65,14 +65,14 @@ export function ObservatoryPage() {
           },
           {
             value: "history",
-            label: "Metrics History",
+            label: "History",
             content: () => (
               <Show when={() => activeTab() === "history"}>{() => <HistoryTab />}</Show>
             )
           },
           {
             value: "ups",
-            label: "UPS & Shutdown",
+            label: "Battery Backup",
             content: () => (
               <Show when={() => activeTab() === "ups"}>
                 {() => (
@@ -83,7 +83,7 @@ export function ObservatoryPage() {
           },
           {
             value: "syslog",
-            label: "LAN Syslog",
+            label: "Network Logs",
             content: () => (
               <Show when={() => activeTab() === "syslog"}>{() => <SyslogTab />}</Show>
             )

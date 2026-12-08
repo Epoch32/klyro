@@ -158,7 +158,7 @@ export function FunctionsPage() {
   return (
     <>
       <header class="page-top">
-        <h1 class="page-title">WASM Edge Functions</h1>
+        <h1 class="page-title">Functions</h1>
         <div class="row">
           <button type="button" class="btn btn-sm" disabled={loading} onClick={() => void refresh()}>
             <RefreshCw size={13} />
@@ -179,8 +179,8 @@ export function FunctionsPage() {
         <div class="panel-header">
           <div class="row" style="gap: 8px">
             <Zap size={15} color="#b4a7e8" />
-            <div class="panel-title">Sandboxed Wasmtime Edge Runtime</div>
-            <span class="badge badge-sage mono">Fuel-metered · 16 MiB cap</span>
+            <div class="panel-title">Serverless Functions</div>
+            <span class="badge badge-sage mono">Sandboxed · 16 MiB limit</span>
           </div>
         </div>
         <div class="row" style="gap: 8px; flex-wrap: wrap">
@@ -205,10 +205,10 @@ export function FunctionsPage() {
           <thead>
             <tr>
               <th>Function</th>
-              <th>Edge Endpoint</th>
+              <th>URL</th>
               <th>Access</th>
-              <th>Invocations</th>
-              <th>Avg Latency</th>
+              <th>Runs</th>
+              <th>Avg Speed</th>
               <th style="width: 180px; text-align: right">Actions</th>
             </tr>
           </thead>
@@ -221,7 +221,7 @@ export function FunctionsPage() {
               fallback={
                 <tr>
                   <td colSpan={6}>
-                    <div class="empty">No WASM edge functions deployed yet. Pick a starter above to deploy in milliseconds.</div>
+                    <div class="empty">No functions deployed yet. Pick a starter above to create one in seconds.</div>
                   </td>
                 </tr>
               }
@@ -237,7 +237,7 @@ export function FunctionsPage() {
                   </td>
                   <td>
                     <span class={fn.public_edge ? "badge badge-sage" : "badge badge-accent"}>
-                      {fn.public_edge ? "Public Edge" : "Auth Required"}
+                      {fn.public_edge ? "Public" : "Sign-in Required"}
                     </span>
                   </td>
                   <td class="mono">{fn.invocations.toLocaleString()}</td>
@@ -291,7 +291,7 @@ export function FunctionsPage() {
           <form class="dialog-form" onSubmit={(e: Event) => void handleSave(e)}>
             <div class="dialog-head">
               <h2 class="panel-title">
-                {() => (editingExisting() ? `Edit '${fnId()}'` : "Deploy WASM Edge Function")}
+                {() => (editingExisting() ? `Edit '${fnId()}'` : "New Function")}
               </h2>
               <button type="button" class="btn btn-ghost btn-sm" onClick={() => editOpen.set(false)}>
                 ✕
@@ -318,7 +318,7 @@ export function FunctionsPage() {
               </div>
             </div>
             <div class="field">
-              <label class="field-label">WebAssembly Text (WAT) Source</label>
+              <label class="field-label">Function Code (WAT)</label>
               <textarea
                 class="textarea mono"
                 rows={11}
@@ -327,7 +327,7 @@ export function FunctionsPage() {
               />
             </div>
             <div class="field">
-              <label class="field-label">Vault Secret Bindings (ENV_KEY=vault://path per line)</label>
+              <label class="field-label">Secrets (KEY=vault://path, 1 per line)</label>
               <textarea
                 class="input mono"
                 rows={2}
@@ -342,7 +342,7 @@ export function FunctionsPage() {
                 checked={fnPublic}
                 onChange={(e: Event) => fnPublic.set((e.target as HTMLInputElement).checked)}
               />
-              <span>Expose publicly on `/edge/&lt;id&gt;` (unauthenticated HTTP trigger)</span>
+              <span>Allow public access at `/edge/&lt;id&gt;` without signing in</span>
             </label>
             <div class="dialog-foot">
               <button type="button" class="btn" onClick={() => editOpen.set(false)}>
@@ -405,7 +405,7 @@ export function FunctionsPage() {
                       {() => fmtLatency(invokeResult()!.duration_us)}
                     </span>
                     <span class="badge badge-muted mono">
-                      {() => `${invokeResult()!.fuel_consumed.toLocaleString()} fuel`}
+                      {() => `${invokeResult()!.fuel_consumed.toLocaleString()} steps`}
                     </span>
                   </div>
                   <pre class="code-box mono">{() => invokeResult()!.body || "(empty body)"}</pre>
@@ -418,7 +418,7 @@ export function FunctionsPage() {
               </button>
               <button type="submit" class="btn btn-primary" disabled={invokeBusy}>
                 <Play size={12} />
-                <span>{() => (invokeBusy() ? "Executing…" : "Run in Wasmtime")}</span>
+                <span>{() => (invokeBusy() ? "Running…" : "Run Test")}</span>
               </button>
             </div>
           </form>

@@ -95,7 +95,7 @@ export function IscsiTab() {
     const ok = await askConfirm({
       title: `Remove iSCSI target '${t.iqn}'?`,
       description:
-        "Detaches this target from LIO kernel SAN. Underlying zvol or image file is not erased.",
+        "Stops sharing this network drive. The underlying disk or image file is not erased.",
       confirmLabel: "Remove Target",
       danger: true
     });
@@ -119,7 +119,7 @@ export function IscsiTab() {
       toast.success(res.message);
       await refresh();
     } catch (err: any) {
-      toast.error(err?.message || "Failed to apply LIO config");
+      toast.error(err?.message || "Failed to apply iSCSI changes");
     } finally {
       busy.set(false);
     }
@@ -134,8 +134,8 @@ export function IscsiTab() {
           <div class="row" style="gap: 8px">
             <Server size={15} color="#b4a7e8" />
             <div>
-              <div class="panel-title">iSCSI / LIO Block Storage SAN Targets</div>
-              <div class="panel-sub">Export ZFS zvols, raw partitions, or sparse file images over TCP/3260 with Vault-sealed CHAP</div>
+              <div class="panel-title">Network Block Drives (iSCSI)</div>
+              <div class="panel-sub">Share virtual hard drives over the network for Windows, Linux, or other servers</div>
             </div>
           </div>
           <div class="row" style="gap: 6px; flex-wrap: wrap">
@@ -147,7 +147,7 @@ export function IscsiTab() {
                   onClick={() => void installHostComponent("targetcli")}
                 >
                   <Download size={12} />
-                  <span>Install targetcli-fb</span>
+                  <span>Install iSCSI Server</span>
                 </button>
               )}
             </Show>
@@ -160,7 +160,7 @@ export function IscsiTab() {
                     onClick={() => openEditor()}
                   >
                     <Plus size={12} />
-                    <span>New SAN Target</span>
+                    <span>New Network Drive</span>
                   </button>
                   <Show when={() => data()?.targetcli_installed === true}>
                     {() => (
@@ -170,7 +170,7 @@ export function IscsiTab() {
                         disabled={busy}
                         onClick={() => void handleApplyAll()}
                       >
-                        Apply LIO
+                        Apply Changes
                       </button>
                     )}
                   </Show>
@@ -189,17 +189,17 @@ export function IscsiTab() {
         <div class="table-bar">
           <div class="row" style="gap: 8px">
             <HardDrive size={14} />
-            <span class="panel-title">Exported LUN Targets</span>
+            <span class="panel-title">Shared Network Drives</span>
           </div>
           <span class="panel-sub mono">{() => `${data()?.targets.length ?? 0} target(s)`}</span>
         </div>
         <table>
           <thead>
             <tr>
-              <th>IQN &amp; Discovery</th>
-              <th>Backstore</th>
-              <th>Portal &amp; Auth</th>
-              <th>Kernel LIO</th>
+              <th>Drive ID &amp; Connect Command</th>
+              <th>Storage</th>
+              <th>Address &amp; Login</th>
+              <th>Status</th>
               <th style="width: 96px; text-align: right">Actions</th>
             </tr>
           </thead>
@@ -213,7 +213,7 @@ export function IscsiTab() {
                 <tr>
                   <td colSpan={5}>
                     <div class="empty">
-                      No iSCSI SAN targets configured yet. Export a ZFS zvol (/dev/zvol/...) or sparse fileio LUN.
+                      No network drives shared yet. Create a virtual disk file or share an existing ZFS volume.
                     </div>
                   </td>
                 </tr>
@@ -242,12 +242,12 @@ export function IscsiTab() {
                     <div class="mono">{`${t.portal_ip}:${t.portal_port}`}</div>
                     <div class="row" style="gap: 4px; margin-top: 4px">
                       <span class={t.chap_enabled ? "badge badge-sage" : "badge badge-muted"}>
-                        {t.chap_enabled ? `CHAP (${t.chap_user})` : "No CHAP"}
+                        {t.chap_enabled ? `Password (${t.chap_user})` : "No Password"}
                       </span>
                       <span class="badge badge-muted">
                         {t.allowed_initiators.length > 0
-                          ? `${t.allowed_initiators.length} ACL(s)`
-                          : "Open ACL"}
+                          ? `${t.allowed_initiators.length} allowed`
+                          : "Any LAN client"}
                       </span>
                     </div>
                   </td>
@@ -293,7 +293,7 @@ export function IscsiTab() {
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void submitTarget(e)}>
             <div class="dialog-head">
-              <h2 class="panel-title">Configure iSCSI SAN Target</h2>
+              <h2 class="panel-title">Configure Network Drive (iSCSI)</h2>
               <button type="button" class="btn btn-ghost btn-sm" onClick={() => modalOpen.set(false)}>
                 ✕
               </button>
@@ -320,7 +320,7 @@ export function IscsiTab() {
             </div>
             <div class="field-row">
               <div class="field">
-                <label class="field-label">Backstore Type</label>
+                <label class="field-label">Storage Type</label>
                 <select
                   class="input"
                   value={tKind}
@@ -328,8 +328,8 @@ export function IscsiTab() {
                     tKind.set((e.target as HTMLSelectElement).value as "block" | "fileio")
                   }
                 >
-                  <option value="fileio">Sparse File Image (fileio)</option>
-                  <option value="block">Block Device / ZFS Zvol (block)</option>
+                  <option value="fileio">Virtual Disk File (auto-created)</option>
+                  <option value="block">Raw Drive or ZFS Volume</option>
                 </select>
               </div>
               <Show when={() => tKind() === "fileio"}>
@@ -352,7 +352,7 @@ export function IscsiTab() {
               <label class="field-label">
                 {() =>
                   tKind() === "block"
-                    ? "Block Device / Zvol Path (e.g. /dev/zvol/tank/lun0)"
+                    ? "Drive or ZFS Volume Path (e.g. /dev/zvol/tank/lun0)"
                     : "Backing Image Path (blank = auto /var/lib/klyro/iscsi/<id>.img)"
                 }
               </label>
@@ -384,7 +384,7 @@ export function IscsiTab() {
               </div>
             </div>
             <div class="field">
-              <label class="field-label">Allowed Initiator IQNs (1 per line, blank = open LAN ACL)</label>
+              <label class="field-label">Allowed Client IDs (optional — leave blank for LAN access)</label>
               <textarea
                 class="input mono"
                 rows={2}
@@ -400,7 +400,7 @@ export function IscsiTab() {
                   checked={tChap}
                   onChange={(e: Event) => tChap.set((e.target as HTMLInputElement).checked)}
                 />
-                <span>Enable CHAP auth (password sealed in Vault)</span>
+                <span>Require login password (CHAP)</span>
               </label>
               <label class="row" style="gap: 5px">
                 <input
@@ -408,7 +408,7 @@ export function IscsiTab() {
                   checked={tRo}
                   onChange={(e: Event) => tRo.set((e.target as HTMLInputElement).checked)}
                 />
-                <span>Read-only LUN</span>
+                <span>Read-only drive</span>
               </label>
             </div>
             <Show when={tChap}>

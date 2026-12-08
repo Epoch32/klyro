@@ -150,9 +150,9 @@ export function VmLiveStatePanel(props: {
       <div class="table-bar">
         <div class="row" style="gap: 8px">
           <GitBranch size={15} color="#b4a7e8" />
-          <span class="panel-title">Live VM Checkpoints &amp; Branching</span>
+          <span class="panel-title">VM Checkpoints &amp; Clones</span>
           <Show when={paused}>
-            {() => <span class="badge badge-peach">RAM Frozen (Paused)</span>}
+            {() => <span class="badge badge-peach">Paused</span>}
           </Show>
         </div>
         <Show when={canOperate}>
@@ -167,7 +167,7 @@ export function VmLiveStatePanel(props: {
                     onClick={() => void togglePause()}
                   >
                     {() => (paused() ? <Play size={12} /> : <Pause size={12} />)}
-                    <span>{() => (paused() ? "Resume RAM" : "Pause VM")}</span>
+                    <span>{() => (paused() ? "Resume" : "Pause VM")}</span>
                   </button>
                 )}
               </Show>
@@ -218,7 +218,7 @@ export function VmLiveStatePanel(props: {
                 </td>
                 <td>
                   <span class={c.includes_ram ? "badge badge-accent" : "badge badge-muted"}>
-                    {c.includes_ram ? "RAM + Disk" : "Disk CoW"}
+                    {c.includes_ram ? "Live State (RAM + Disk)" : "Disk Only"}
                   </span>
                 </td>
                 <td class="mono">{fmtMem(c.total_bytes)}</td>
@@ -238,7 +238,7 @@ export function VmLiveStatePanel(props: {
                           }}
                         >
                           <GitBranch size={12} />
-                          <span>Branch</span>
+                          <span>Clone</span>
                         </button>
                       )}
                     </Show>

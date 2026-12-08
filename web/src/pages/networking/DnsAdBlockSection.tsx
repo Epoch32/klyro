@@ -147,7 +147,7 @@ export function DnsAdBlockSection() {
         <div class="panel-header">
           <div class="row" style="gap: 10px">
             <Shield size={15} color="#b4a7e8" />
-            <div class="panel-title">DNS Ad-Blocker &amp; Query Inspector</div>
+            <div class="panel-title">Ad &amp; Tracker Blocker</div>
             <span class={() => (cfg()?.enabled ? "badge badge-sage" : "badge badge-muted")}>
               <span class={() => (cfg()?.enabled ? "dot dot-sage" : "dot dot-dim")} />
               <span>{() => (cfg()?.enabled ? "Blocking Active" : "Disabled")}</span>
@@ -213,7 +213,7 @@ export function DnsAdBlockSection() {
 
       <section class="table-shell">
         <div class="table-bar">
-          <span class="panel-title">Blocklist Subscriptions</span>
+          <span class="panel-title">Blocklists</span>
           <Show when={isAdmin}>
             {() => (
               <div class="row" style="gap: 6px">

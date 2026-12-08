@@ -267,7 +267,7 @@ export function StoragePage() {
           },
           {
             value: "disks",
-            label: "Disks & NVMe",
+            label: "Disks",
             content: () => (
               <Show when={() => activeTab() === "disks"}>{() => <NodeDisksTab />}</Show>
             )
@@ -288,28 +288,28 @@ export function StoragePage() {
           },
           {
             value: "shares",
-            label: "NAS Shares",
+            label: "Network Shares",
             content: () => (
               <Show when={() => activeTab() === "shares"}>{() => <SharesTab />}</Show>
             )
           },
           {
             value: "files",
-            label: "File Manager",
+            label: "Files",
             content: () => (
               <Show when={() => activeTab() === "files"}>{() => <FilesTab />}</Show>
             )
           },
           {
             value: "replication",
-            label: "Replication",
+            label: "Sync Jobs",
             content: () => (
               <Show when={() => activeTab() === "replication"}>{() => <ReplicationTab />}</Show>
             )
           },
           {
             value: "iscsi",
-            label: "iSCSI SAN",
+            label: "Network Drives",
             content: () => (
               <Show when={() => activeTab() === "iscsi"}>{() => <IscsiTab />}</Show>
             )

@@ -161,7 +161,7 @@ export function FilePreviewModal(props: {
           <div class="dialog-form">
             <div class="dialog-head">
               <div>
-                <h2 class="panel-title">Create Temporary Signed Download Link</h2>
+                <h2 class="panel-title">Create Temporary Download Link</h2>
                 <p class="panel-sub mono">{() => props.linkTarget()?.rel_path ?? ""}</p>
               </div>
               <button
@@ -189,7 +189,7 @@ export function FilePreviewModal(props: {
             <Show when={() => signedUrl().length > 0}>
               {() => (
                 <div class="field">
-                  <label class="field-label">Vault-Authenticated Download URL</label>
+                  <label class="field-label">Shareable Download Link</label>
                   <CopyChip value={signedUrl} />
                 </div>
               )}
@@ -208,7 +208,7 @@ export function FilePreviewModal(props: {
                 disabled={saving}
                 onClick={() => void generateLink()}
               >
-                Generate Signed Link
+                Create Download Link
               </button>
             </div>
           </div>

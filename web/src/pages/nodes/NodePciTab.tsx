@@ -52,11 +52,11 @@ export function NodePciTab() {
   async function toggleVfio(dev: PciDeviceInfo) {
     const bind = !dev.vfio_bound;
     const ok = await askConfirm({
-      title: bind ? `Bind ${dev.address} to vfio-pci?` : `Release ${dev.address} from vfio-pci?`,
+      title: bind ? `Reserve ${dev.address} for VMs?` : `Return ${dev.address} to host?`,
       description: bind
-        ? `Detaches '${dev.description}' from its current host driver (${dev.driver ?? "none"}) so it can be passed through to a KVM guest.`
-        : `Unbinds '${dev.description}' from vfio-pci and re-probes default Linux host drivers.`,
-      confirmLabel: bind ? "Bind VFIO" : "Release VFIO",
+        ? `Detaches '${dev.description}' from the host (${dev.driver ?? "none"}) so a VM can use it directly.`
+        : `Returns '${dev.description}' to the host so Linux can use it normally again.`,
+      confirmLabel: bind ? "Reserve for VMs" : "Return to Host",
       danger: bind
     });
     if (!ok) return;
@@ -66,7 +66,7 @@ export function NodePciTab() {
       snap.set(res.pci);
       toast.success(res.message);
     } catch (err: any) {
-      toast.error(err?.message || `Failed to update VFIO binding for ${dev.address}`);
+      toast.error(err?.message || `Failed to update passthrough setting for ${dev.address}`);
     } finally {
       busyAddr.set(null);
     }
@@ -78,12 +78,12 @@ export function NodePciTab() {
         <div class="panel-header">
           <div class="row" style="gap: 10px">
             <Cpu size={15} color="#b4a7e8" />
-            <div class="panel-title">Host PCIe Devices &amp; VFIO Passthrough</div>
+            <div class="panel-title">Hardware Passthrough (PCIe / GPU / USB)</div>
             <span class={() => (snap()?.iommu_enabled ? "badge badge-sage" : "badge badge-peach")}>
-              {() => (snap()?.iommu_enabled ? "IOMMU Enabled" : "IOMMU Disabled")}
+              {() => (snap()?.iommu_enabled ? "Passthrough Ready" : "IOMMU Off in BIOS")}
             </span>
             <span class={() => (snap()?.vfio_loaded ? "badge badge-accent" : "badge badge-muted")}>
-              {() => (snap()?.vfio_loaded ? "vfio-pci loaded" : "vfio-pci unloaded")}
+              {() => (snap()?.vfio_loaded ? "Driver Ready" : "Driver Inactive")}
             </span>
           </div>
           <button
@@ -127,7 +127,7 @@ export function NodePciTab() {
               class={() => (filter() === "vfio" ? "pill active" : "pill")}
               onClick={() => filter.set("vfio")}
             >
-              VFIO Bound
+              Reserved for VMs
             </button>
           </div>
         </div>
@@ -137,10 +137,10 @@ export function NodePciTab() {
             <tr>
               <th>PCI Address</th>
               <th>Device</th>
-              <th>Class</th>
-              <th>IOMMU</th>
+              <th>Category</th>
+              <th>Group</th>
               <th>Driver</th>
-              <th style="width: 120px; text-align: right">VFIO</th>
+              <th style="width: 135px; text-align: right">Passthrough</th>
             </tr>
           </thead>
           <tbody>
@@ -191,8 +191,8 @@ export function NodePciTab() {
                             busyAddr() === dev.address
                               ? "Working…"
                               : dev.vfio_bound
-                                ? "Release"
-                                : "Bind VFIO"
+                                ? "Return to Host"
+                                : "Reserve for VMs"
                           }
                         </button>
                       )}

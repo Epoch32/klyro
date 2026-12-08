@@ -310,7 +310,7 @@ export function NodeDetailPage(props: { params: { id: string } }) {
           },
           {
             value: "pci",
-            label: "PCIe / VFIO",
+            label: "Passthrough",
             content: () => (
               <Show when={() => activeTab() === "pci"}>
                 {() => (
@@ -318,7 +318,7 @@ export function NodeDetailPage(props: { params: { id: string } }) {
                     when={isLocal}
                     fallback={
                       <div class="panel">
-                        <div class="panel-title">PCIe / VFIO Passthrough</div>
+                        <div class="panel-title">Hardware Passthrough</div>
                         <p class="panel-sub">Local node only.</p>
                       </div>
                     }

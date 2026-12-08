@@ -138,7 +138,7 @@ export function ShareModals(props: {
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void submitShare(e)}>
             <div class="dialog-head">
-              <h2 class="panel-title">Configure NAS Share</h2>
+              <h2 class="panel-title">Configure Network Share</h2>
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"
@@ -149,7 +149,7 @@ export function ShareModals(props: {
             </div>
             <div class="field-row">
               <div class="field">
-                <label class="field-label">Share ID (SMB / WebDAV slug)</label>
+                <label class="field-label">Share Name</label>
                 <input
                   class="input mono"
                   placeholder="media"
@@ -158,7 +158,7 @@ export function ShareModals(props: {
                 />
               </div>
               <div class="field">
-                <label class="field-label">Backing Host Path</label>
+                <label class="field-label">Folder Path</label>
                 <input
                   class="input mono"
                   placeholder="/srv/media"
@@ -183,7 +183,7 @@ export function ShareModals(props: {
                   checked={sSmb}
                   onChange={(e: Event) => sSmb.set((e.target as HTMLInputElement).checked)}
                 />
-                <span>SMB / Samba Share</span>
+                <span>Windows &amp; Mac Share (SMB)</span>
               </label>
               <Show when={sSmb}>
                 {() => (
@@ -203,7 +203,7 @@ export function ShareModals(props: {
                           checked={sSmbGuest}
                           onChange={(e: Event) => sSmbGuest.set((e.target as HTMLInputElement).checked)}
                         />
-                        <span>Guest OK</span>
+                        <span>Allow guests (no password)</span>
                       </label>
                       <label class="row" style="gap: 5px">
                         <input
@@ -216,7 +216,7 @@ export function ShareModals(props: {
                     </div>
                     <input
                       class="input mono"
-                      placeholder="Allowed SMB users (comma-separated, blank = any valid user)"
+                      placeholder="Allowed users (comma-separated, blank = any account)"
                       value={sSmbUsers}
                       onInput={(e: Event) => sSmbUsers.set((e.target as HTMLInputElement).value)}
                     />
@@ -232,14 +232,14 @@ export function ShareModals(props: {
                   checked={sNfs}
                   onChange={(e: Event) => sNfs.set((e.target as HTMLInputElement).checked)}
                 />
-                <span>NFS Export (/etc/exports.d/klyro.exports)</span>
+                <span>Linux / Unix Share (NFS)</span>
               </label>
               <Show when={sNfs}>
                 {() => (
                   <>
                     <input
                       class="input mono"
-                      placeholder="Allowed CIDRs (e.g. 10.0.0.0/8, 192.168.1.0/24)"
+                      placeholder="Allowed networks (e.g. 192.168.1.0/24)"
                       value={sNfsCidrs}
                       onInput={(e: Event) => sNfsCidrs.set((e.target as HTMLInputElement).value)}
                     />
@@ -258,7 +258,7 @@ export function ShareModals(props: {
                           checked={sNfsSquash}
                           onChange={(e: Event) => sNfsSquash.set((e.target as HTMLInputElement).checked)}
                         />
-                        <span>root_squash</span>
+                        <span>Protect root permissions</span>
                       </label>
                     </div>
                   </>
@@ -274,7 +274,7 @@ export function ShareModals(props: {
                     checked={sWebdav}
                     onChange={(e: Event) => sWebdav.set((e.target as HTMLInputElement).checked)}
                   />
-                  <span>HTTPS WebDAV (/webdav/{() => sId() || "id"}/)</span>
+                  <span>Web Access (WebDAV · /webdav/{() => sId() || "name"}/)</span>
                 </label>
                 <Show when={sWebdav}>
                   {() => (

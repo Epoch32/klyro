@@ -90,9 +90,9 @@ export function DiskIoStrip(props: { onChanged?: () => void }) {
             <div class="panel-header" style="margin-bottom: 10px">
               <div class="row" style="gap: 8px">
                 <Activity size={15} color="#9ed1b2" />
-                <div class="panel-title">Live Block I/O Telemetry</div>
+                <div class="panel-title">Live Disk Activity</div>
               </div>
-              <span class="panel-sub mono">2s window · /proc/diskstats</span>
+              <span class="panel-sub mono">Updated every 2s</span>
             </div>
             <div class="table-shell">
               <table>
@@ -144,7 +144,7 @@ export function DiskIoStrip(props: { onChanged?: () => void }) {
             <div class="panel-header" style="margin-bottom: 10px">
               <div class="row" style="gap: 8px">
                 <Lock size={15} color="#b4a7e8" />
-                <div class="panel-title">LUKS2 Encrypted Volumes</div>
+                <div class="panel-title">Encrypted Drives</div>
               </div>
               <Show when={() => isAdmin() && luks() !== null && !luks()!.cryptsetup_installed}>
                 {() => (
@@ -154,7 +154,7 @@ export function DiskIoStrip(props: { onChanged?: () => void }) {
                     onClick={() => void installHostComponent("cryptsetup")}
                   >
                     <Download size={12} />
-                    <span>Install LUKS &amp; FS Tools</span>
+                    <span>Install Disk &amp; Encryption Tools</span>
                   </button>
                 )}
               </Show>
@@ -165,11 +165,11 @@ export function DiskIoStrip(props: { onChanged?: () => void }) {
                   <table>
                     <thead>
                       <tr>
-                        <th>Mapper</th>
-                        <th>Backing Device</th>
-                        <th>Key Mode</th>
-                        <th>Mountpoint</th>
-                        <th>State</th>
+                        <th>Unlocked Path</th>
+                        <th>Drive</th>
+                        <th>Unlock Mode</th>
+                        <th>Folder</th>
+                        <th>Status</th>
                         <th style="width: 110px; text-align: right">Action</th>
                       </tr>
                     </thead>
@@ -186,7 +186,7 @@ export function DiskIoStrip(props: { onChanged?: () => void }) {
                             <td class="mono">{v.device}</td>
                             <td>
                               <span class={v.vault_sealed ? "badge badge-accent" : "badge badge-muted"}>
-                                {v.vault_sealed ? "Vault-Sealed" : "Passphrase"}
+                                {v.vault_sealed ? "Auto-Unlock" : "Passphrase"}
                               </span>
                             </td>
                             <td class="mono">{v.mountpoint || "—"}</td>

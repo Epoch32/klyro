@@ -154,8 +154,8 @@ export function ReplicationTab() {
           <div class="row" style="gap: 8px">
             <ArrowLeftRight size={15} color="#9ed1b2" />
             <div>
-              <div class="panel-title">Automated 3-2-1 Replication &amp; Sync Jobs</div>
-              <div class="panel-sub">Scheduled rsync, incremental ZFS send|recv, and rclone sync to local disks, SSH peers, or S3</div>
+              <div class="panel-title">Backup &amp; Sync Jobs</div>
+              <div class="panel-sub">Automatically copy folders to another drive, another server, or cloud storage</div>
             </div>
           </div>
           <div class="row" style="gap: 6px; flex-wrap: wrap">
@@ -205,15 +205,15 @@ export function ReplicationTab() {
 
       <section class="table-shell">
         <div class="table-bar">
-          <span class="panel-title">Replication Jobs</span>
+          <span class="panel-title">Sync Jobs</span>
           <span class="panel-sub mono">{() => `${data()?.jobs.length ?? 0} job(s)`}</span>
         </div>
         <table>
           <thead>
             <tr>
               <th>Job</th>
-              <th>Engine</th>
-              <th>Source → Destination</th>
+              <th>Method</th>
+              <th>From → To</th>
               <th>Schedule</th>
               <th>Last Run</th>
               <th style="width: 175px; text-align: right">Actions</th>
@@ -322,7 +322,7 @@ export function ReplicationTab() {
         {() => (
           <section class="table-shell">
             <div class="table-bar">
-              <span class="panel-title">Recent Replication Runs</span>
+              <span class="panel-title">Recent Sync Runs</span>
               <span class="panel-sub mono">{() => `${data()?.history.length ?? 0} run(s)`}</span>
             </div>
             <table>
@@ -367,7 +367,7 @@ export function ReplicationTab() {
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void submitJob(e)}>
             <div class="dialog-head">
-              <h2 class="panel-title">Configure Replication Job</h2>
+              <h2 class="panel-title">Configure Sync Job</h2>
               <button type="button" class="btn btn-ghost btn-sm" onClick={() => modalOpen.set(false)}>
                 ✕
               </button>
@@ -394,7 +394,7 @@ export function ReplicationTab() {
             </div>
             <div class="field-row">
               <div class="field">
-                <label class="field-label">Replication Engine</label>
+                <label class="field-label">Sync Method</label>
                 <select
                   class="input"
                   value={jEngine}
@@ -402,9 +402,9 @@ export function ReplicationTab() {
                     jEngine.set((e.target as HTMLSelectElement).value as "rsync" | "zfs" | "rclone")
                   }
                 >
-                  <option value="rsync">rsync (local, USB, or SSH)</option>
-                  <option value="zfs">ZFS send | recv (incremental snapshots)</option>
-                  <option value="rclone">rclone (S3, B2, R2, cloud remotes)</option>
+                  <option value="rsync">Folder Sync (rsync — local, USB, or SSH)</option>
+                  <option value="zfs">ZFS Snapshot Sync (fast incremental)</option>
+                  <option value="rclone">Cloud Sync (rclone — S3, B2, R2)</option>
                 </select>
               </div>
               <div class="field">
@@ -452,7 +452,7 @@ export function ReplicationTab() {
             </div>
             <div class="field-row">
               <div class="field">
-                <label class="field-label">Bandwidth Limit (KB/s, 0 = unlimited)</label>
+                <label class="field-label">Speed Limit (KB/s, 0 = unlimited)</label>
                 <input
                   type="number"
                   class="input mono"
@@ -493,7 +493,7 @@ export function ReplicationTab() {
                   checked={jDelete}
                   onChange={(e: Event) => jDelete.set((e.target as HTMLInputElement).checked)}
                 />
-                <span>Mirror / delete extraneous files</span>
+                <span>Delete destination files removed from source</span>
               </label>
               <label class="row" style="gap: 5px">
                 <input

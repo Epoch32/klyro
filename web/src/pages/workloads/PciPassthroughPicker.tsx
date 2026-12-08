@@ -43,7 +43,7 @@ export function PciPassthroughPicker(props: { selected: WritableSignal<string[]>
         <div class="row" style="gap: 6px">
           <Cpu size={13} color="#b4a7e8" />
           <label class="field-label" style="margin: 0">
-            PCIe / GPU / USB Passthrough (VFIO)
+            Hardware Passthrough (GPU / USB / PCIe)
           </label>
         </div>
         <Show when={() => snap() !== null}>

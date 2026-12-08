@@ -73,7 +73,7 @@ export function VmDisksEditor(props: { disks: WritableSignal<WorkloadDiskInfo[]>
       <div class="panel-header">
         <div class="row" style="gap: 8px">
           <HardDrive size={14} color="#b4a7e8" />
-          <div class="panel-title">Attached VM Data Disks &amp; Volumes</div>
+          <div class="panel-title">Extra Storage Disks</div>
         </div>
       </div>
 
@@ -98,9 +98,9 @@ export function VmDisksEditor(props: { disks: WritableSignal<WorkloadDiskInfo[]>
                   mode.set((e.target as HTMLSelectElement).value as "managed" | "iso" | "custom")
                 }
               >
-                <option value="managed">Managed Raw Disk</option>
+                <option value="managed">New Virtual Disk</option>
                 <option value="iso">Local Image / ISO</option>
-                <option value="custom">ZFS / LVM / Offload</option>
+                <option value="custom">Existing Volume / Path</option>
               </select>
             </div>
             <Show when={() => mode() === "managed"}>
@@ -138,7 +138,7 @@ export function VmDisksEditor(props: { disks: WritableSignal<WorkloadDiskInfo[]>
             <Show when={() => mode() === "custom"}>
               {() => (
                 <div class="field">
-                  <label class="field-label">Source URI / Path</label>
+                  <label class="field-label">Volume or Path</label>
                   <input
                     class="input mono"
                     placeholder={blockOffloadHint}
@@ -149,7 +149,7 @@ export function VmDisksEditor(props: { disks: WritableSignal<WorkloadDiskInfo[]>
               )}
             </Show>
             <div class="field" style="max-width: 130px">
-              <label class="field-label">Bus</label>
+              <label class="field-label">Interface</label>
               <select
                 class="input"
                 value={diskBus}

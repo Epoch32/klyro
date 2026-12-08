@@ -109,8 +109,8 @@ export function HistoryTab() {
           <div class="row" style="gap: 8px">
             <Activity size={15} color="#b4a7e8" />
             <div>
-              <div class="panel-title">Embedded Metrics History (30s Fine · 30d Retention)</div>
-              <div class="panel-sub">Zero-overhead local ring buffer persisted across reboots — no Prometheus or Grafana VM required</div>
+              <div class="panel-title">Performance History</div>
+              <div class="panel-sub">Saved locally for up to 30 days across reboots</div>
             </div>
           </div>
           <div class="row" style="gap: 6px">
@@ -139,8 +139,8 @@ export function HistoryTab() {
             <div class="empty">
               {() =>
                 loading()
-                  ? "Loading embedded metrics history…"
-                  : "Collecting first 30-second telemetry samples — refresh in a few seconds."
+                  ? "Loading performance history…"
+                  : "Collecting first telemetry samples — refresh in a few seconds."
               }
             </div>
           </section>

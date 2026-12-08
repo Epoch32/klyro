@@ -97,9 +97,9 @@ export function UpsTab(props: {
               <div class="row" style="gap: 10px">
                 <BatteryCharging size={16} color="#9ed1b2" />
                 <div>
-                  <div class="panel-title">No UPS Configured (Optional)</div>
+                  <div class="panel-title">No Battery Backup (UPS) Configured</div>
                   <div class="panel-sub">
-                    UPS monitoring is turned off — Klyro runs cleanly without a UPS and estimates power from RAPL/GPU sensors or an optional smart plug instead.
+                    Optional — Klyro runs normally without a UPS and estimates power from hardware sensors or a smart plug instead.
                   </div>
                 </div>
               </div>
@@ -192,7 +192,7 @@ export function UpsTab(props: {
                       </span>
                     </div>
                     <div class="kv-item">
-                      <span class="kv-key">NUT Flags</span>
+                      <span class="kv-key">UPS Status</span>
                       <span class="kv-val mono">{() => u().status_flags || "—"}</span>
                     </div>
                   </div>
@@ -222,7 +222,7 @@ export function UpsTab(props: {
         <div class="panel-header" style="margin-bottom: 12px">
           <div class="row" style="gap: 8px">
             <ShieldCheck size={15} color="#b4a7e8" />
-            <span class="panel-title">NUT UPS Connection &amp; Graceful Shutdown Rules</span>
+            <span class="panel-title">Battery Backup (UPS) &amp; Safe Shutdown</span>
           </div>
         </div>
         <form class="dialog-form" style="padding: 0" onSubmit={(e: Event) => void saveConfig(e)}>
@@ -233,13 +233,13 @@ export function UpsTab(props: {
               checked={enabled}
               onChange={(e: Event) => enabled.set((e.target as HTMLInputElement).checked)}
             />
-            <span>Enable NUT UPS monitoring on this host</span>
+            <span>Monitor a connected UPS (NUT)</span>
           </label>
           <Show when={enabled}>
             {() => (
               <>
                 <div class="field">
-                  <label class="field-label">NUT UPS Identifier (e.g. ups@localhost or apc@192.168.1.5)</label>
+                  <label class="field-label">UPS Address (e.g. ups@localhost or apc@192.168.1.5)</label>
                   <input
                     class="input mono"
                     disabled={() => !isAdmin()}
@@ -308,7 +308,7 @@ export function UpsTab(props: {
                               syncFs.set((e.target as HTMLInputElement).checked)
                             }
                           />
-                          <span>Flush ZFS &amp; block buffers (sync)</span>
+                          <span>Flush all pending disk writes before power off</span>
                         </label>
                       </div>
                     </>

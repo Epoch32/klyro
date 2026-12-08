@@ -57,7 +57,7 @@ export function ZfsTab() {
   async function handleDestroyPool(pool: string) {
     const ok = await askConfirm({
       title: `Destroy ZFS pool '${pool}'?`,
-      description: "Permanently destroys the pool and all datasets, zvols, and snapshots inside it.",
+      description: "Permanently destroys the pool and all folders, virtual disks, and snapshots inside it.",
       confirmLabel: "Destroy Pool",
       danger: true
     });
@@ -93,7 +93,7 @@ export function ZfsTab() {
   async function handleDestroyDataset(name: string) {
     const ok = await askConfirm({
       title: `Destroy dataset '${name}'?`,
-      description: "Recursively destroys this dataset/zvol and its snapshots.",
+      description: "Deletes this folder or virtual disk along with its snapshots.",
       confirmLabel: "Destroy",
       danger: true
     });
@@ -170,8 +170,8 @@ export function ZfsTab() {
           <div class="row" style="gap: 8px">
             <Database size={15} color="#b4a7e8" />
             <div>
-              <div class="panel-title">ZFS Pools, Datasets, Zvols &amp; Scrubs</div>
-              <div class="panel-sub">Copy-on-write RAID pools, compression, quotas, and instant snapshots</div>
+              <div class="panel-title">ZFS Storage</div>
+              <div class="panel-sub">RAID drive pools, shared folders, virtual disks, and instant snapshots</div>
             </div>
           </div>
           <div class="row" style="gap: 6px">
@@ -205,7 +205,7 @@ export function ZfsTab() {
                     onClick={() => datasetModalOpen.set(true)}
                   >
                     <Plus size={12} />
-                    <span>New Dataset / Zvol</span>
+                    <span>New Folder / Disk</span>
                   </button>
                 </>
               )}
@@ -227,8 +227,8 @@ export function ZfsTab() {
                 loading()
                   ? "Inspecting ZFS pools…"
                   : data()?.zfs_installed === false
-                    ? "OpenZFS (zfsutils-linux) is not installed on this node."
-                    : "No ZFS pools imported. Create a pool from unmounted disks to get started."
+                    ? "ZFS is not installed on this machine."
+                    : "No ZFS pools yet. Create a pool from unused drives to get started."
               }
             </div>
           </section>
@@ -266,7 +266,7 @@ export function ZfsTab() {
                             onClick={() => void handleScrub(p.name, scrubbing)}
                           >
                             {scrubbing ? <Square size={12} /> : <Play size={12} />}
-                            <span>{scrubbing ? "Stop Scrub" : "Scrub"}</span>
+                            <span>{scrubbing ? "Stop Check" : "Check Health"}</span>
                           </button>
                           <button
                             type="button"
@@ -292,11 +292,11 @@ export function ZfsTab() {
                       <table>
                         <thead>
                           <tr>
-                            <th>VDEV / Device</th>
-                            <th>State</th>
-                            <th>Read</th>
-                            <th>Write</th>
-                            <th>Cksum</th>
+                            <th>Drive / Group</th>
+                            <th>Status</th>
+                            <th>Read Errors</th>
+                            <th>Write Errors</th>
+                            <th>Checksum</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -330,7 +330,7 @@ export function ZfsTab() {
         {() => (
           <section class="table-shell">
             <div class="table-bar">
-              <span class="panel-title">Datasets &amp; Zvols</span>
+              <span class="panel-title">Folders &amp; Virtual Disks</span>
               <span class="panel-sub mono">{() => `${data()?.datasets.length ?? 0} total`}</span>
             </div>
             <table>
@@ -339,9 +339,9 @@ export function ZfsTab() {
                   <th>Name</th>
                   <th>Type</th>
                   <th>Used</th>
-                  <th>Avail / Volsize</th>
+                  <th>Available / Size</th>
                   <th>Compression</th>
-                  <th>Mountpoint</th>
+                  <th>Mount Folder</th>
                   <th style="width: 120px; text-align: right">Actions</th>
                 </tr>
               </thead>
@@ -355,7 +355,7 @@ export function ZfsTab() {
                       <td class="mono" style="font-weight: 700">{d.name}</td>
                       <td>
                         <span class={d.kind === "volume" ? "badge badge-accent" : "badge badge-muted"}>
-                          {d.kind === "volume" ? "ZVOL" : "FS"}
+                          {d.kind === "volume" ? "Virtual Disk" : "Folder"}
                         </span>
                       </td>
                       <td class="mono">{fmtMem(d.used_bytes)}</td>
@@ -435,7 +435,7 @@ export function ZfsTab() {
                               <button
                                 type="button"
                                 class="btn btn-ghost btn-sm"
-                                title="CoW Clone snapshot"
+                                title="Clone snapshot"
                                 disabled={busy}
                                 onClick={() => void handleCloneSnap(s)}
                               >

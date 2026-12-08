@@ -145,7 +145,7 @@ export function FilesTab() {
   }
 
   async function handleChmod(ent: NasFileEntry) {
-    const mode = window.prompt(`Octal permissions for '${ent.name}' (e.g. 0644 or 0755):`, ent.mode_octal);
+    const mode = window.prompt(`File permissions for '${ent.name}' (e.g. 0644 or 0755):`, ent.mode_octal);
     if (!mode?.trim()) return;
     busy.set(true);
     try {
@@ -341,7 +341,7 @@ export function FilesTab() {
             <tr>
               <th>Name</th>
               <th>Size</th>
-              <th>Mode</th>
+              <th>Permissions</th>
               <th>Modified</th>
               <th style="width: 210px; text-align: right">Actions</th>
             </tr>
@@ -404,7 +404,7 @@ export function FilesTab() {
                               <button
                                 type="button"
                                 class="btn btn-ghost btn-sm"
-                                title="Create signed download link"
+                                title="Create temporary download link"
                                 onClick={() => linkTarget.set(e)}
                               >
                                 <Link2 size={13} />
@@ -433,7 +433,7 @@ export function FilesTab() {
                             <button
                               type="button"
                               class="btn btn-ghost btn-sm"
-                              title="Permissions (chmod)"
+                              title="Change permissions"
                               disabled={busy}
                               onClick={() => void handleChmod(e)}
                             >

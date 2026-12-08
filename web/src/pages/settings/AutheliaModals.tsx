@@ -453,7 +453,7 @@ export function OidcClientModal({
                 <div>
                   <h2 class="panel-title">OIDC Client Credentials</h2>
                   <p class="panel-sub">
-                    Copy this client secret now — Authelia only stores the PBKDF2-SHA512 digest.
+                    Copy this client secret now — it cannot be viewed again after closing this window.
                   </p>
                 </div>
                 <button

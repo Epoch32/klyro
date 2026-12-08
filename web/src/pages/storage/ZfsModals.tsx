@@ -167,7 +167,7 @@ export function ZfsModals(props: {
                 </select>
               </div>
               <div class="field">
-                <label class="field-label">ashift (sector size)</label>
+                <label class="field-label">Sector Size</label>
                 <select
                   class="input"
                   value={() => String(poolAshift())}
@@ -175,9 +175,9 @@ export function ZfsModals(props: {
                     poolAshift.set(Number((e.target as HTMLSelectElement).value) || 12)
                   }
                 >
-                  <option value="12">12 (4K sectors · recommended)</option>
-                  <option value="13">13 (8K NVMe)</option>
-                  <option value="9">9 (512B legacy)</option>
+                  <option value="12">4K sectors (recommended)</option>
+                  <option value="13">8K sectors (high-end NVMe)</option>
+                  <option value="9">512B (older drives)</option>
                 </select>
               </div>
             </div>
@@ -224,7 +224,7 @@ export function ZfsModals(props: {
                 checked={poolForce}
                 onChange={(e: Event) => poolForce.set((e.target as HTMLInputElement).checked)}
               />
-              <span>Force creation (-f, overwrite existing labels)</span>
+              <span>Overwrite existing disk labels</span>
             </label>
             <div class="dialog-foot">
               <button type="button" class="btn" onClick={() => props.poolModalOpen.set(false)}>
@@ -245,7 +245,7 @@ export function ZfsModals(props: {
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void submitDataset(e)}>
             <div class="dialog-head">
-              <h2 class="panel-title">Create ZFS Dataset or Zvol</h2>
+              <h2 class="panel-title">Create ZFS Folder or Virtual Disk</h2>
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"
@@ -260,14 +260,14 @@ export function ZfsModals(props: {
                 class={() => (dsKind() === "filesystem" ? "pill active" : "pill")}
                 onClick={() => dsKind.set("filesystem")}
               >
-                Filesystem Dataset
+                Shared Folder
               </button>
               <button
                 type="button"
                 class={() => (dsKind() === "volume" ? "pill active" : "pill")}
                 onClick={() => dsKind.set("volume")}
               >
-                Block Volume (Zvol)
+                Virtual Disk (Zvol)
               </button>
             </div>
             <div class="field-row">
@@ -333,7 +333,7 @@ export function ZfsModals(props: {
                       checked={dsSparse}
                       onChange={(e: Event) => dsSparse.set((e.target as HTMLInputElement).checked)}
                     />
-                    <span>Thin-provisioned sparse zvol (-s)</span>
+                    <span>Only use space as data is written (thin)</span>
                   </label>
                 </>
               )}

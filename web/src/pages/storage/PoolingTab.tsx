@@ -179,8 +179,8 @@ export function PoolingTab() {
           <div class="row" style="gap: 8px">
             <Layers size={15} color="#9ed1b2" />
             <div>
-              <div class="panel-title">MergerFS Mixed-Drive Pools</div>
-              <div class="panel-sub">Combine mismatched drives into a single union mount without reformatting</div>
+              <div class="panel-title">Combined Drive Pools (MergerFS)</div>
+              <div class="panel-sub">Combine drives of different sizes into one folder without wiping data</div>
             </div>
           </div>
           <div class="row" style="gap: 6px">
@@ -204,7 +204,7 @@ export function PoolingTab() {
                   onClick={() => mfsOpen.set(true)}
                 >
                   <Plus size={12} />
-                  <span>New MergerFS Pool</span>
+                  <span>New Drive Pool</span>
                 </button>
               )}
             </Show>
@@ -223,7 +223,7 @@ export function PoolingTab() {
             }
             fallback={
               <div class="empty">
-                No MergerFS pools configured yet. Pool existing mounted disks into /srv/media or /srv/pool.
+                No combined drive pools yet. Group mounted drives together into one folder like /srv/media.
               </div>
             }
           >
@@ -288,8 +288,8 @@ export function PoolingTab() {
           <div class="row" style="gap: 8px">
             <Shield size={15} color="#b4a7e8" />
             <div>
-              <div class="panel-title">SnapRAID Parity Protection</div>
-              <div class="panel-sub">Snapshot parity &amp; bit-rot scrubbing for mixed-drive arrays (/etc/snapraid.conf)</div>
+              <div class="panel-title">Parity Backup (SnapRAID)</div>
+              <div class="panel-sub">Protect pooled drives against drive failure and silent data corruption</div>
             </div>
           </div>
           <div class="row" style="gap: 6px; flex-wrap: wrap">
@@ -310,7 +310,7 @@ export function PoolingTab() {
                 <>
                   <button type="button" class="btn btn-sm" disabled={busy} onClick={() => void runSnapraid("diff")}>
                     <Play size={12} />
-                    <span>Diff</span>
+                    <span>Preview Changes</span>
                   </button>
                   <button
                     type="button"
@@ -319,10 +319,10 @@ export function PoolingTab() {
                     onClick={() => void runSnapraid("sync")}
                   >
                     <Play size={12} />
-                    <span>Sync Parity</span>
+                    <span>Update Parity</span>
                   </button>
                   <button type="button" class="btn btn-sm" disabled={busy} onClick={() => void runSnapraid("scrub")}>
-                    <span>Scrub</span>
+                    <span>Verify Data</span>
                   </button>
                   <button type="button" class="btn btn-sm" disabled={busy} onClick={() => void runSnapraid("status")}>
                     <span>Status</span>
@@ -336,7 +336,7 @@ export function PoolingTab() {
         <form class="dialog-form" style="padding: 0" onSubmit={(e: Event) => void handleSaveSnapraid(e)}>
           <div class="field-row">
             <div class="field">
-              <label class="field-label">Parity File Paths (1 per line; 2nd line = 2-parity)</label>
+              <label class="field-label">Parity Drive Files (1 per line)</label>
               <textarea
                 class="input mono"
                 rows={3}
@@ -346,7 +346,7 @@ export function PoolingTab() {
               />
             </div>
             <div class="field">
-              <label class="field-label">Content File Paths (at least 2 across separate disks)</label>
+              <label class="field-label">Index Files (keep copies on at least 2 drives)</label>
               <textarea
                 class="input mono"
                 rows={3}
@@ -393,7 +393,7 @@ export function PoolingTab() {
                   />
                 </div>
                 <button type="submit" class="btn btn-primary btn-sm" disabled={busy}>
-                  Save &amp; Apply /etc/snapraid.conf
+                  Save Parity Settings
                 </button>
               </div>
             )}
@@ -405,7 +405,7 @@ export function PoolingTab() {
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void submitMergerfs(e)}>
             <div class="dialog-head">
-              <h2 class="panel-title">Create MergerFS Pool</h2>
+              <h2 class="panel-title">Create Combined Drive Pool</h2>
               <button type="button" class="btn btn-ghost btn-sm" onClick={() => mfsOpen.set(false)}>
                 ✕
               </button>
@@ -429,7 +429,7 @@ export function PoolingTab() {
               </div>
             </div>
             <div class="field">
-              <label class="field-label">Branch Mountpaths (1 absolute path per line)</label>
+              <label class="field-label">Drives / Folders to Combine (1 path per line)</label>
               <textarea
                 class="input mono"
                 rows={3}
@@ -439,7 +439,7 @@ export function PoolingTab() {
             </div>
             <div class="field-row">
               <div class="field">
-                <label class="field-label">Unified Mountpoint (/mnt/ or /srv/)</label>
+                <label class="field-label">Combined Folder Path (/mnt/ or /srv/)</label>
                 <input
                   class="input mono"
                   value={mfsMount}
@@ -447,17 +447,17 @@ export function PoolingTab() {
                 />
               </div>
               <div class="field">
-                <label class="field-label">Create Policy</label>
+                <label class="field-label">Where New Files Go</label>
                 <select
                   class="input"
                   value={mfsPolicy}
                   onChange={(e: Event) => mfsPolicy.set((e.target as HTMLSelectElement).value)}
                 >
-                  <option value="epmfs">epmfs (existing path, most free)</option>
-                  <option value="mfs">mfs (most free space)</option>
-                  <option value="ff">ff (first found)</option>
-                  <option value="rand">rand (random)</option>
-                  <option value="lus">lus (least used space)</option>
+                  <option value="epmfs">Existing folder with most free space (recommended)</option>
+                  <option value="mfs">Drive with most free space</option>
+                  <option value="ff">First available drive</option>
+                  <option value="rand">Random drive</option>
+                  <option value="lus">Least used drive</option>
                 </select>
               </div>
             </div>
@@ -476,7 +476,7 @@ export function PoolingTab() {
                   checked={mfsFstab}
                   onChange={(e: Event) => mfsFstab.set((e.target as HTMLInputElement).checked)}
                 />
-                <span>Persist in /etc/fstab</span>
+                <span>Mount automatically on boot</span>
               </label>
             </div>
             <div class="dialog-foot">

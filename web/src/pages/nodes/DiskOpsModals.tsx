@@ -166,7 +166,7 @@ export function DiskOpsModals(props: {
           <form class="dialog-form" onSubmit={(e: Event) => void submitFormat(e)}>
             <div class="dialog-head">
               <div>
-                <h2 class="panel-title">Initialize &amp; Format Disk</h2>
+                <h2 class="panel-title">Format Drive</h2>
                 <p class="panel-sub mono">{() => props.formatTarget()?.path ?? ""}</p>
               </div>
               <button
@@ -219,7 +219,7 @@ export function DiskOpsModals(props: {
                   checked={fmtWipe}
                   onChange={(e: Event) => fmtWipe.set((e.target as HTMLInputElement).checked)}
                 />
-                <span>Wipe &amp; create fresh GPT partition</span>
+                <span>Erase partition table and create a single partition</span>
               </label>
               <label class="row" style="gap: 6px; font-size: 12px">
                 <input
@@ -227,7 +227,7 @@ export function DiskOpsModals(props: {
                   checked={fmtFstab}
                   onChange={(e: Event) => fmtFstab.set((e.target as HTMLInputElement).checked)}
                 />
-                <span>Persist UUID in /etc/fstab</span>
+                <span>Mount automatically on boot</span>
               </label>
             </div>
             <div class="field">
@@ -263,7 +263,7 @@ export function DiskOpsModals(props: {
           <form class="dialog-form" onSubmit={(e: Event) => void submitLuks(e)}>
             <div class="dialog-head">
               <div>
-                <h2 class="panel-title">LUKS2 Full-Disk Encryption</h2>
+                <h2 class="panel-title">Encrypt Drive</h2>
                 <p class="panel-sub mono">{() => props.luksTarget()?.path ?? ""}</p>
               </div>
               <button
@@ -276,7 +276,7 @@ export function DiskOpsModals(props: {
             </div>
             <div class="field-row">
               <div class="field">
-                <label class="field-label">Mapper Name</label>
+                <label class="field-label">Volume Name</label>
                 <input
                   class="input mono"
                   value={luksMapper}
@@ -284,7 +284,7 @@ export function DiskOpsModals(props: {
                 />
               </div>
               <div class="field">
-                <label class="field-label">Inner Filesystem</label>
+                <label class="field-label">Filesystem</label>
                 <select
                   class="input"
                   value={luksFs}
@@ -302,7 +302,7 @@ export function DiskOpsModals(props: {
                 checked={luksVault}
                 onChange={(e: Event) => luksVault.set((e.target as HTMLInputElement).checked)}
               />
-              <span>Seal 256-bit key in Klyro Vault (1-click unlock)</span>
+              <span>Save encryption key in Klyro for 1-click unlock</span>
             </label>
             <div class="field">
               <label class="field-label">
@@ -365,7 +365,7 @@ export function DiskOpsModals(props: {
           <div class="dialog-form">
             <div class="dialog-head">
               <div>
-                <h2 class="panel-title">SMART Self-Test &amp; History</h2>
+                <h2 class="panel-title">Drive Health Self-Test</h2>
                 <p class="panel-sub mono">{() => props.smartTarget()?.path ?? ""}</p>
               </div>
               <button

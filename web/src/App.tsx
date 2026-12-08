@@ -262,13 +262,13 @@ function Shell() {
           <Link href="/functions" class="nav-link" onClick={closeNav}>
             <span class="nav-link-inner">
               <Zap size={15} strokeWidth={1.85} />
-              <span>Edge Functions</span>
+              <span>Functions</span>
             </span>
           </Link>
           <Link href="/observatory" class="nav-link" onClick={closeNav}>
             <span class="nav-link-inner">
               <Activity size={15} strokeWidth={1.85} />
-              <span>Observatory</span>
+              <span>Monitoring</span>
             </span>
           </Link>
           <Link href="/settings" class="nav-link" onClick={closeNav}>

@@ -107,8 +107,8 @@ export function SensorsPowerTab(props: {
                         : p().source === "smart_plug"
                           ? "Wall · Smart Plug"
                           : p().source === "sensors"
-                            ? "RAPL/GPU + Offset"
-                            : "Base Estimate"
+                            ? "Hardware Sensors"
+                            : "Estimated"
                     }
                   </span>
                   <Show when={isAdmin}>
@@ -138,7 +138,7 @@ export function SensorsPowerTab(props: {
                   </span>
                 </div>
                 <div class="kv-item">
-                  <span class="kv-key">Active Tariff</span>
+                  <span class="kv-key">Electricity Rate</span>
                   <span class="kv-val mono">
                     {() =>
                       `${cur()}${p().effective_rate_per_kwh.toFixed(3)}/kWh${p().is_peak_tou ? " (Peak)" : ""}`
@@ -162,7 +162,7 @@ export function SensorsPowerTab(props: {
                   <span class="kv-val mono">{() => `${cur()}${p().yearly_cost.toFixed(2)}/yr`}</span>
                 </div>
                 <div class="kv-item">
-                  <span class="kv-key">Measured Hardware Rails</span>
+                  <span class="kv-key">Measured CPU / GPU Power</span>
                   <span class="kv-val mono">
                     {() =>
                       p().measured_sensor_watts > 0
@@ -182,7 +182,7 @@ export function SensorsPowerTab(props: {
         <div class="panel-header" style="margin-bottom: 12px">
           <div class="row" style="gap: 8px">
             <Flame size={15} color="#f29b9b" />
-            <span class="panel-title">Thermal Sensors (hwmon / thermal_zone / GPU)</span>
+            <span class="panel-title">Temperatures</span>
           </div>
           <span class="panel-sub mono">{() => `${temps().length} sensor(s)`}</span>
         </div>
@@ -192,7 +192,7 @@ export function SensorsPowerTab(props: {
             by={(s) => `${s.chip}:${s.label}:${s.value}`}
             fallback={
               <div class="empty">
-                No hardware temperature sensors exposed by this kernel (common inside virtualized guests).
+                No temperature sensors reported by this machine (common inside virtual machines).
               </div>
             }
           >
@@ -264,7 +264,7 @@ export function SensorsPowerTab(props: {
           <div class="table-bar">
             <div class="row" style="gap: 8px">
               <Zap size={14} color="#b4a7e8" />
-              <span class="panel-title">Hardware Power Sensors</span>
+              <span class="panel-title">Power Sensors</span>
             </div>
             <span class="panel-sub mono">{() => `${rails().length} rail(s)`}</span>
           </div>
@@ -283,7 +283,7 @@ export function SensorsPowerTab(props: {
                 fallback={
                   <tr>
                     <td colSpan={3}>
-                      <div class="empty">No RAPL / hwmon power counters detected.</div>
+                      <div class="empty">No built-in power sensors detected.</div>
                     </td>
                   </tr>
                 }
@@ -306,7 +306,7 @@ export function SensorsPowerTab(props: {
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void savePricing(e)}>
             <div class="dialog-head">
-              <h2 class="panel-title">Electricity Tariff &amp; Power Source</h2>
+              <h2 class="panel-title">Electricity Rate &amp; Power Source</h2>
               <button type="button" class="btn btn-ghost btn-sm" onClick={() => modalOpen.set(false)}>
                 ✕
               </button>
@@ -399,7 +399,7 @@ export function SensorsPowerTab(props: {
             </Show>
             <div class="field">
               <label class="field-label">
-                Base System Offset (Watts — motherboard, drives &amp; fans when no UPS/smart plug)
+                Idle System Overhead (Watts — motherboard, drives &amp; fans when no UPS or smart plug)
               </label>
               <input
                 type="number"
@@ -413,7 +413,7 @@ export function SensorsPowerTab(props: {
             </div>
             <div class="field">
               <label class="field-label">
-                Optional Smart Plug JSON URL (Shelly / Tasmota LAN endpoint for true wall watts)
+                Optional Smart Plug URL (Shelly / Tasmota on your network for exact wall watts)
               </label>
               <input
                 class="input mono"

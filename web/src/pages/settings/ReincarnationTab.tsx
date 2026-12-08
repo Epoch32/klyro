@@ -133,10 +133,10 @@ export function ReincarnationTab() {
     }
     if (!dryRun) {
       const ok = await askConfirm({
-        title: "Restore full Klyro appliance state?",
+        title: "Restore full Klyro system backup?",
         description:
-          "Overwrites Raft workloads/providers/offloads, Vault secrets, router/firewall/VPN/DNS configs, and Caddy/Authelia settings from this recovery bundle.",
-        confirmLabel: "Reincarnate Appliance",
+          "Replaces all workloads, saved secrets, network/firewall/VPN/DNS rules, and web proxy settings with the contents of this backup.",
+        confirmLabel: "Restore System",
         danger: true
       });
       if (!ok) return;
@@ -159,7 +159,7 @@ export function ReincarnationTab() {
         restorePass.set("");
         await refreshCore();
         await loadStatus();
-        toast.success(`Reincarnated appliance state from '${res.summary.hostname}'`);
+        toast.success(`Restored system backup from '${res.summary.hostname}'`);
       }
     } catch (err: any) {
       toast.error(err?.message || "Recovery bundle decryption/restore failed");
@@ -184,9 +184,9 @@ export function ReincarnationTab() {
             <div class="panel-header">
               <div class="row" style="gap: 8px">
                 <Shield size={15} color="#b4a7e8" />
-                <div class="panel-title">Bare-Metal Reincarnation Bundle (AES-256-GCM)</div>
+                <div class="panel-title">Full System Backup &amp; Restore</div>
               </div>
-              <span class="badge badge-accent mono">PBKDF2-HMAC-SHA256 · 200k</span>
+              <span class="badge badge-accent mono">Encrypted</span>
             </div>
 
             <div class="kv-grid">
@@ -218,7 +218,7 @@ export function ReincarnationTab() {
           </section>
 
           <form class="panel" style="display: flex; flex-direction: column; gap: 14px" onSubmit={(e: Event) => void handleExport(e)}>
-            <div class="panel-title">Export Encrypted Recovery Bundle</div>
+            <div class="panel-title">Export Encrypted Backup</div>
             <div class="field-row">
               <div class="field">
                 <label class="field-label">Recovery Passphrase (8+ chars)</label>
@@ -241,7 +241,7 @@ export function ReincarnationTab() {
               <Show when={() => s3Routes().length > 0}>
                 {() => (
                   <div class="field">
-                    <label class="field-label">Also Sync to S3 Offload (optional)</label>
+                    <label class="field-label">Also Upload to Cloud Storage (optional)</label>
                     <select
                       class="input mono"
                       ref={bindSelectValue(selectedS3, s3Routes)}
@@ -266,7 +266,7 @@ export function ReincarnationTab() {
           </form>
 
           <section class="panel" style="display: flex; flex-direction: column; gap: 14px">
-            <div class="panel-title">Reincarnate / Restore from Bundle</div>
+            <div class="panel-title">Restore from Backup</div>
             <div class="field-row">
               <div class="field">
                 <label class="field-label">Recovery Bundle (.klyro.json)</label>
@@ -339,7 +339,7 @@ export function ReincarnationTab() {
                   onClick={() => void handleRestore(false)}
                 >
                   <RotateCcw size={13} />
-                  <span>{() => (restoreBusy() ? "Restoring…" : "Restore Appliance")}</span>
+                  <span>{() => (restoreBusy() ? "Restoring…" : "Restore System")}</span>
                 </button>
               </div>
             </div>

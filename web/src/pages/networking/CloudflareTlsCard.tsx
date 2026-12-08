@@ -37,7 +37,7 @@ export function CloudflareTlsCard() {
       await refreshRoutes();
       toast.success(res.message);
     } catch (err: any) {
-      toast.error(err?.message || "Failed to update Cloudflare DNS-01 TLS");
+      toast.error(err?.message || "Failed to update Cloudflare HTTPS settings");
     } finally {
       busy.set(false);
     }
@@ -49,16 +49,16 @@ export function CloudflareTlsCard() {
         <div class="panel-header">
           <div class="row" style="gap: 10px; flex-wrap: wrap">
             <Cloud size={15} color="#b4a7e8" />
-            <div class="panel-title">Cloudflare DNS-01 Wildcard TLS</div>
+            <div class="panel-title">Cloudflare Wildcard HTTPS</div>
             <span class={() => (dns01()?.enabled ? "badge badge-sage" : "badge badge-muted")}>
               <span class={() => (dns01()?.enabled ? "dot dot-sage" : "dot dot-dim")} />
-              <span>{() => (dns01()?.enabled ? "DNS-01 active" : "HTTP-01 default")}</span>
+              <span>{() => (dns01()?.enabled ? "Wildcard Active" : "Standard HTTPS")}</span>
             </span>
             <Show when={() => Boolean(dns01()?.token_configured)}>
               {() => (
                 <span class="badge badge-accent">
                   <KeyRound size={11} />
-                  <span>Vault token stored</span>
+                  <span>API Token Saved</span>
                 </span>
               )}
             </Show>
@@ -66,7 +66,7 @@ export function CloudflareTlsCard() {
           <Show when={isAdmin}>
             {() => (
               <button type="button" class="btn btn-sm" onClick={openModal}>
-                Configure DNS-01
+                Configure
               </button>
             )}
           </Show>
@@ -80,7 +80,7 @@ export function CloudflareTlsCard() {
                 dns01()?.enabled
                   ? dns01()?.wildcard_domain
                     ? `*.${dns01()!.wildcard_domain}`
-                    : "Per-route DNS-01"
+                    : "Per-domain verification"
                   : "Disabled"
               }
             </span>
@@ -128,7 +128,7 @@ export function CloudflareTlsCard() {
         {() => (
           <form class="dialog-form" onSubmit={(e: Event) => void handleSave(e)}>
             <div class="dialog-head">
-              <h2 class="panel-title">Cloudflare DNS-01 Wildcard TLS</h2>
+              <h2 class="panel-title">Cloudflare Wildcard HTTPS</h2>
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"
@@ -144,7 +144,7 @@ export function CloudflareTlsCard() {
                 checked={enabled}
                 onChange={(e: Event) => enabled.set((e.target as HTMLInputElement).checked)}
               />
-              <span>Enable Cloudflare DNS-01 certificates in Caddy</span>
+              <span>Use Cloudflare DNS verification for wildcard HTTPS certificates</span>
             </label>
 
             <Show when={enabled}>

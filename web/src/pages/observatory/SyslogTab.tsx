@@ -102,8 +102,8 @@ export function SyslogTab() {
           <div class="row" style="gap: 8px">
             <Radio size={15} color="#b4a7e8" />
             <div>
-              <div class="panel-title">Built-in LAN Syslog Receiver (RFC 3164 / 5424)</div>
-              <div class="panel-sub">Collect logs from switches, APs, routers, and servers directly into Klyro without Loki</div>
+              <div class="panel-title">Network Log Receiver (Syslog)</div>
+              <div class="panel-sub">Collect logs from switches, Wi-Fi access points, routers, and other devices on your network</div>
             </div>
           </div>
           <span
@@ -135,7 +135,7 @@ export function SyslogTab() {
               checked={enabled}
               onChange={(e: Event) => enabled.set((e.target as HTMLInputElement).checked)}
             />
-            <span>Enable UDP Receiver</span>
+            <span>Listen for network logs (UDP)</span>
           </label>
           <div class="field" style="width: 140px; margin: 0">
             <label class="field-label">Bind IP</label>
@@ -168,7 +168,7 @@ export function SyslogTab() {
           <Show when={() => status()?.listening === true}>
             {() => (
               <div class="row" style="gap: 6px; align-items: center; margin-left: auto">
-                <span class="panel-sub">rsyslog forward line:</span>
+                <span class="panel-sub">Send logs here:</span>
                 <CopyChip value={() => `*.* @${hostName}:${status()!.config.udp_port}`} />
               </div>
             )}
@@ -255,7 +255,7 @@ export function SyslogTab() {
                 <tr>
                   <td colSpan={5}>
                     <div class="empty">
-                      No LAN syslog messages received yet. Enable the UDP receiver and point your switches, APs, or servers here.
+                      No network logs received yet. Enable the receiver above and point your switches, routers, or servers to this port.
                     </div>
                   </td>
                 </tr>

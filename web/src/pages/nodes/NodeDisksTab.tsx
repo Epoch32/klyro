@@ -123,7 +123,7 @@ export function NodeDisksTab() {
         <div class="panel-header">
           <div class="row" style="gap: 8px">
             <HardDrive size={15} color="#b4a7e8" />
-            <div class="panel-title">Physical Disks, NVMe Telemetry &amp; SMART Health</div>
+            <div class="panel-title">Physical Drives &amp; Health</div>
           </div>
           <div class="row" style="gap: 6px">
             <Show
@@ -225,18 +225,18 @@ export function NodeDisksTab() {
                       <button
                         type="button"
                         class="btn btn-ghost btn-sm"
-                        title="SMART self-test & log"
+                        title="Run drive health self-test"
                         onClick={() => smartTarget.set(d)}
                       >
                         <Activity size={12} />
-                        <span>SMART Test</span>
+                        <span>Health Test</span>
                       </button>
                       {isAdmin() ? (
                         <>
                           <button
                             type="button"
                             class="btn btn-sm"
-                            title="Wipe & format disk"
+                            title="Wipe and format drive"
                             onClick={() => formatTarget.set(d)}
                           >
                             <Wrench size={12} />
@@ -245,11 +245,11 @@ export function NodeDisksTab() {
                           <button
                             type="button"
                             class="btn btn-sm"
-                            title="LUKS2 encrypt disk"
+                            title="Encrypt drive"
                             onClick={() => luksTarget.set(d)}
                           >
                             <Lock size={12} />
-                            <span>LUKS</span>
+                            <span>Encrypt</span>
                           </button>
                         </>
                       ) : null}
