@@ -185,9 +185,6 @@ pub fn extract_existing_secrets(raw: &str) -> ExtractedSecrets {
                     if trimmed.contains("klyro-ui") {
                         in_klyro_client = true;
                         out.klyro_client_id = Some("klyro-ui".into());
-                    } else if trimmed.contains("nexus-ui") {
-                        in_klyro_client = true;
-                        out.klyro_client_id = Some("nexus-ui".into());
                     } else {
                         in_klyro_client = false;
                     }

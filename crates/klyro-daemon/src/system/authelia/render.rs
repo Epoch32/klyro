@@ -148,7 +148,7 @@ pub fn render_managed_configuration(
     );
 
     for c in &cfg.oidc_clients {
-        if c.client_id == "klyro-ui" || c.client_id == "nexus-ui" {
+        if c.client_id == "klyro-ui" {
             continue;
         }
         let pol = if c.authorization_policy == "two_factor" {
