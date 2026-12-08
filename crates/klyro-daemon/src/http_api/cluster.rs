@@ -1,12 +1,12 @@
 use super::{ApiErr, api_err};
-use crate::service::{ControlService, is_valid_secret_path};
+use crate::service::{ControlService, ManifestApplyErr, is_valid_secret_path};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
 use klyro_auth::Role;
-use klyro_core::validate::{ConfigBundle, Severity};
+use klyro_core::validate::Severity;
 use klyro_raft::StateCommand;
-use klyro_updater::{ApplyOptions, QuorumContext, UpdateChannel};
+use klyro_updater::{ApplyOptions, UpdateChannel};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -176,10 +176,15 @@ pub(crate) async fn http_apply_manifests(
         .into_iter()
         .map(|f| (PathBuf::from(f.path), f.toml_content))
         .collect();
-    let bundle = ConfigBundle::load_in_memory(&files)
-        .map_err(|e| api_err(StatusCode::BAD_REQUEST, e.to_string()))?;
-    let report = bundle.validate();
-    let diagnostics: Vec<_> = report
+    let outcome = svc
+        .apply_manifest_bundle(files, body.dry_run)
+        .await
+        .map_err(|e| match e {
+            ManifestApplyErr::Invalid(m) => api_err(StatusCode::BAD_REQUEST, m),
+            ManifestApplyErr::Internal(m) => api_err(StatusCode::INTERNAL_SERVER_ERROR, m),
+        })?;
+    let diagnostics: Vec<_> = outcome
+        .report
         .diagnostics
         .iter()
         .map(|d| {
@@ -195,48 +200,21 @@ pub(crate) async fn http_apply_manifests(
         })
         .collect();
 
-    if !report.is_ok() || body.dry_run {
+    if !outcome.applied {
         return Ok(Json(serde_json::json!({
             "applied": false,
-            "ok": report.is_ok(),
+            "ok": outcome.report.is_ok(),
             "diagnostics": diagnostics,
-            "providers": bundle.providers.len(),
-            "offloads": bundle.offloads.len(),
-            "workloads": bundle.workloads.len(),
+            "providers": outcome.report.providers_count,
+            "offloads": outcome.report.offloads_count,
+            "workloads": outcome.report.workloads_count,
         })));
     }
-
-    let providers = bundle
-        .providers
-        .into_iter()
-        .map(|(k, (_, v))| (k.as_str().to_string(), v))
-        .collect();
-    let offloads = bundle
-        .offloads
-        .into_iter()
-        .map(|(k, (_, v))| (k.as_str().to_string(), v))
-        .collect();
-    let workloads = bundle
-        .workloads
-        .into_iter()
-        .map(|(k, (_, v))| (k.as_str().to_string(), v))
-        .collect();
-
-    let (raft_index, _) = svc
-        .raft
-        .commit(StateCommand::ApplyBundle {
-            providers,
-            offloads,
-            workloads,
-        })
-        .await
-        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let _ = svc.sync_live_engines(&svc.raft.state());
 
     Ok(Json(serde_json::json!({
         "applied": true,
         "ok": true,
-        "raft_index": raft_index,
+        "raft_index": outcome.raft_index,
         "diagnostics": diagnostics,
     })))
 }
@@ -314,9 +292,7 @@ pub(crate) async fn http_apply_updates(
     body: Option<Json<ApplyUpdateBody>>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
     let opts = body.map(|b| b.0).unwrap_or_default();
-    let (leader_id, members) = svc.raft.members();
-    let total_voters = members.iter().filter(|m| m.is_voter).count().max(1);
-    let is_leader = leader_id == Some(svc.raft.status().node_id);
+    let quorum = svc.quorum_context();
     let res = svc
         .updater
         .apply_updates(
@@ -326,10 +302,7 @@ pub(crate) async fn http_apply_updates(
                 skip_snapshot: opts.skip_snapshot,
                 force: opts.force,
             },
-            QuorumContext {
-                total_voters,
-                is_leader,
-            },
+            quorum,
         )
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e.to_string()))?;

@@ -1,6 +1,6 @@
 use super::workloads::{HttpWorkload, LogsQuery, StartBody, StopBody, to_http_workload};
 use super::{ApiErr, api_err, sse_no_buffer_headers};
-use crate::service::ControlService;
+use crate::service::{ControlService, WorkloadOpErr};
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode};
 use axum::response::IntoResponse;
@@ -28,50 +28,21 @@ pub(crate) async fn http_workload_logs(
     Ok(Json(serde_json::json!({ "id": id, "logs": logs })))
 }
 
+fn map_op_err(err: WorkloadOpErr) -> ApiErr {
+    match err {
+        WorkloadOpErr::NotFound(m) => api_err(StatusCode::NOT_FOUND, m),
+        WorkloadOpErr::Failed(m) => api_err(StatusCode::PRECONDITION_FAILED, m),
+    }
+}
+
 pub(crate) async fn http_start_workload(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
     _auth: super::RequireOperator,
     body: Option<Json<StartBody>>,
 ) -> Result<Json<HttpWorkload>, ApiErr> {
-    let wk = svc
-        .raft
-        .state()
-        .workloads
-        .get(&id)
-        .cloned()
-        .ok_or_else(|| api_err(StatusCode::NOT_FOUND, format!("workload '{id}' not found")))?;
     let dry_run = body.map(|b| b.dry_run).unwrap_or(false);
-    if !dry_run {
-        let _ = svc.sync_dnsmasq().await;
-    }
-    let summary = match svc.workloads.start(&id, &wk, &svc.dns_zone, dry_run).await {
-        Ok(s) => {
-            svc.tasks.record_instant(
-                "workload.start",
-                format!("Start workload '{id}'"),
-                &id,
-                true,
-                if s.message.is_empty() {
-                    format!("State: {} (IP {})", s.state.as_str(), s.ip)
-                } else {
-                    s.message.clone()
-                },
-            );
-            svc.tasks.notify_state_changed("workloads");
-            s
-        }
-        Err(e) => {
-            svc.tasks.record_instant(
-                "workload.start",
-                format!("Start workload '{id}'"),
-                &id,
-                false,
-                &e,
-            );
-            return Err(api_err(StatusCode::PRECONDITION_FAILED, e));
-        }
-    };
+    let summary = svc.start_workload_op(&id, dry_run).await.map_err(map_op_err)?;
     Ok(Json(to_http_workload(summary)))
 }
 
@@ -81,27 +52,8 @@ pub(crate) async fn http_stop_workload(
     _auth: super::RequireOperator,
     body: Option<Json<StopBody>>,
 ) -> Result<Json<HttpWorkload>, ApiErr> {
-    let wk = svc
-        .raft
-        .state()
-        .workloads
-        .get(&id)
-        .cloned()
-        .ok_or_else(|| api_err(StatusCode::NOT_FOUND, format!("workload '{id}' not found")))?;
     let force = body.map(|b| b.force).unwrap_or(false);
-    let summary = svc
-        .workloads
-        .stop(&id, &wk, force)
-        .await
-        .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
-    svc.tasks.record_instant(
-        "workload.stop",
-        format!("Stop workload '{id}'"),
-        &id,
-        true,
-        format!("Workload '{id}' stopped"),
-    );
-    svc.tasks.notify_state_changed("workloads");
+    let summary = svc.stop_workload_op(&id, force).await.map_err(map_op_err)?;
     Ok(Json(to_http_workload(summary)))
 }
 
@@ -110,28 +62,7 @@ pub(crate) async fn http_restart_workload(
     Path(id): Path<String>,
     _auth: super::RequireOperator,
 ) -> Result<Json<HttpWorkload>, ApiErr> {
-    let wk = svc
-        .raft
-        .state()
-        .workloads
-        .get(&id)
-        .cloned()
-        .ok_or_else(|| api_err(StatusCode::NOT_FOUND, format!("workload '{id}' not found")))?;
-    let _ = svc.workloads.stop(&id, &wk, false).await;
-    let _ = svc.sync_dnsmasq().await;
-    let summary = svc
-        .workloads
-        .start(&id, &wk, &svc.dns_zone, false)
-        .await
-        .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
-    svc.tasks.record_instant(
-        "workload.restart",
-        format!("Restart workload '{id}'"),
-        &id,
-        true,
-        format!("Workload '{id}' restarted"),
-    );
-    svc.tasks.notify_state_changed("workloads");
+    let summary = svc.restart_workload_op(&id).await.map_err(map_op_err)?;
     Ok(Json(to_http_workload(summary)))
 }
 

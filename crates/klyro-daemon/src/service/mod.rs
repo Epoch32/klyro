@@ -5,14 +5,15 @@ use crate::system::{
     LocalSnapshotManager, MetricsHistoryManager, PublishedRoutesManager, RouterManager,
     SyslogReceiverManager, TaskHub, WasmFunctionsManager, WireGuardManager,
 };
-use crate::workloads::WorkloadSupervisor;
+use crate::workloads::{WorkloadSummary, WorkloadSupervisor};
 use klyro_auth::AuthState;
 use klyro_core::manifest::{OffloadRoute, Provider, Workload, WriteMode};
+use klyro_core::validate::{ConfigBundle, ValidationReport};
 use klyro_engine_s3::{BucketConfig, HttpS3Backend, ObjectBackend, S3Credentials, S3GatewayState};
 use klyro_offload_router::OffloadRouter;
-use klyro_raft::{ClusterState, KlyroRaft};
+use klyro_raft::{ClusterState, KlyroRaft, StateCommand};
 use klyro_sdn::{DnsmasqManager, DnsmasqStatus, SplitDnsZone, WorkloadDnsHost};
-use klyro_updater::UpdateManager;
+use klyro_updater::{QuorumContext, UpdateManager};
 use klyro_vault::Vault;
 use klyro_vmm::deterministic_mac;
 use std::collections::BTreeMap;
@@ -206,6 +207,162 @@ impl ControlService {
         self.register_custom_dns_records();
         self.dnsmasq.sync(&hosts).await
     }
+
+    pub(crate) fn quorum_context(&self) -> QuorumContext {
+        let (leader_id, members) = self.raft.members();
+        let total_voters = members.iter().filter(|m| m.is_voter).count().max(1);
+        let is_leader = leader_id == Some(self.raft.status().node_id);
+        QuorumContext {
+            total_voters,
+            is_leader,
+        }
+    }
+
+    pub(crate) async fn apply_manifest_bundle(
+        &self,
+        files: Vec<(PathBuf, String)>,
+        dry_run: bool,
+    ) -> Result<ApplyBundleOutcome, ManifestApplyErr> {
+        let bundle = ConfigBundle::load_in_memory(&files)
+            .map_err(|e| ManifestApplyErr::Invalid(e.to_string()))?;
+        let report = bundle.validate();
+        if !report.is_ok() || dry_run {
+            return Ok(ApplyBundleOutcome {
+                applied: false,
+                raft_index: 0,
+                report,
+            });
+        }
+        let providers = bundle
+            .providers
+            .into_iter()
+            .map(|(id, (_, v))| (id.as_str().to_string(), v))
+            .collect();
+        let offloads = bundle
+            .offloads
+            .into_iter()
+            .map(|(id, (_, v))| (id.as_str().to_string(), v))
+            .collect();
+        let workloads = bundle
+            .workloads
+            .into_iter()
+            .map(|(id, (_, v))| (id.as_str().to_string(), v))
+            .collect();
+        let (raft_index, _) = self
+            .raft
+            .commit(StateCommand::ApplyBundle {
+                providers,
+                offloads,
+                workloads,
+            })
+            .await
+            .map_err(|e| ManifestApplyErr::Internal(e.to_string()))?;
+        let _ = self.sync_live_engines(&self.raft.state());
+        Ok(ApplyBundleOutcome {
+            applied: true,
+            raft_index,
+            report,
+        })
+    }
+
+    fn get_workload_or_err(&self, id: &str) -> Result<Workload, WorkloadOpErr> {
+        self.raft
+            .state()
+            .workloads
+            .get(id)
+            .cloned()
+            .ok_or_else(|| WorkloadOpErr::NotFound(format!("workload '{id}' not found")))
+    }
+
+    pub(crate) async fn start_workload_op(
+        &self,
+        id: &str,
+        dry_run: bool,
+    ) -> Result<WorkloadSummary, WorkloadOpErr> {
+        let wk = self.get_workload_or_err(id)?;
+        if !dry_run {
+            let _ = self.sync_dnsmasq().await;
+        }
+        match self.workloads.start(id, &wk, &self.dns_zone, dry_run).await {
+            Ok(s) => {
+                let detail = if s.message.is_empty() {
+                    format!("State: {} (IP {})", s.state.as_str(), s.ip)
+                } else {
+                    s.message.clone()
+                };
+                self.tasks
+                    .record_instant("workload.start", format!("Start workload '{id}'"), id, true, detail);
+                self.tasks.notify_state_changed("workloads");
+                Ok(s)
+            }
+            Err(e) => {
+                self.tasks
+                    .record_instant("workload.start", format!("Start workload '{id}'"), id, false, &e);
+                Err(WorkloadOpErr::Failed(e))
+            }
+        }
+    }
+
+    pub(crate) async fn stop_workload_op(
+        &self,
+        id: &str,
+        force: bool,
+    ) -> Result<WorkloadSummary, WorkloadOpErr> {
+        let wk = self.get_workload_or_err(id)?;
+        let summary = self
+            .workloads
+            .stop(id, &wk, force)
+            .await
+            .map_err(WorkloadOpErr::Failed)?;
+        self.tasks.record_instant(
+            "workload.stop",
+            format!("Stop workload '{id}'"),
+            id,
+            true,
+            format!("Workload '{id}' stopped"),
+        );
+        self.tasks.notify_state_changed("workloads");
+        Ok(summary)
+    }
+
+    pub(crate) async fn restart_workload_op(
+        &self,
+        id: &str,
+    ) -> Result<WorkloadSummary, WorkloadOpErr> {
+        let wk = self.get_workload_or_err(id)?;
+        let _ = self.workloads.stop(id, &wk, false).await;
+        let _ = self.sync_dnsmasq().await;
+        let summary = self
+            .workloads
+            .start(id, &wk, &self.dns_zone, false)
+            .await
+            .map_err(WorkloadOpErr::Failed)?;
+        self.tasks.record_instant(
+            "workload.restart",
+            format!("Restart workload '{id}'"),
+            id,
+            true,
+            format!("Workload '{id}' restarted"),
+        );
+        self.tasks.notify_state_changed("workloads");
+        Ok(summary)
+    }
+}
+
+pub(crate) struct ApplyBundleOutcome {
+    pub applied: bool,
+    pub raft_index: u64,
+    pub report: ValidationReport,
+}
+
+pub(crate) enum ManifestApplyErr {
+    Invalid(String),
+    Internal(String),
+}
+
+pub(crate) enum WorkloadOpErr {
+    NotFound(String),
+    Failed(String),
 }
 
 pub(crate) fn is_valid_secret_path(path: &str) -> bool {

@@ -1,6 +1,6 @@
-use super::{ControlService, is_valid_secret_path};
+use super::{ControlService, ManifestApplyErr, WorkloadOpErr, is_valid_secret_path};
 use crate::workloads::WorkloadSummary;
-use klyro_core::validate::{ConfigBundle, Severity};
+use klyro_core::validate::Severity;
 use klyro_proto::api::klyro_control_server::KlyroControl;
 use klyro_proto::api::{
     ApplyRequest, ApplyResponse, ApplyUpdatesRequest, ApplyUpdatesResponse, CheckUpdatesRequest,
@@ -15,8 +15,7 @@ use klyro_proto::api::{
     StatusRequest, StatusResponse, StopWorkloadRequest, WorkloadActionResponse, WorkloadInfo,
 };
 use klyro_raft::{StateCommand, StateResponse};
-use klyro_updater::{ApplyOptions, QuorumContext, UpdateChannel, UpdaterError};
-use std::collections::BTreeMap;
+use klyro_updater::{ApplyOptions, UpdateChannel, UpdaterError};
 use std::path::PathBuf;
 use tonic::{Request, Response, Status};
 
@@ -52,11 +51,16 @@ impl KlyroControl for ControlService {
             .map(|f| (PathBuf::from(f.path), f.toml_content))
             .collect();
 
-        let bundle = ConfigBundle::load_in_memory(&files)
-            .map_err(|e| Status::invalid_argument(e.to_string()))?;
-        let report = bundle.validate();
+        let outcome = self
+            .apply_manifest_bundle(files, req.dry_run)
+            .await
+            .map_err(|e| match e {
+                ManifestApplyErr::Invalid(m) => Status::invalid_argument(m),
+                ManifestApplyErr::Internal(m) => Status::internal(m),
+            })?;
 
-        let diagnostics: Vec<DiagnosticMessage> = report
+        let diagnostics: Vec<DiagnosticMessage> = outcome
+            .report
             .diagnostics
             .iter()
             .map(|d| DiagnosticMessage {
@@ -74,52 +78,12 @@ impl KlyroControl for ControlService {
             })
             .collect();
 
-        if !report.is_ok() || req.dry_run {
-            return Ok(Response::new(ApplyResponse {
-                applied: false,
-                raft_index: 0,
-                providers_count: report.providers_count as u32,
-                offloads_count: report.offloads_count as u32,
-                workloads_count: report.workloads_count as u32,
-                diagnostics,
-            }));
-        }
-
-        let providers: BTreeMap<_, _> = bundle
-            .providers
-            .into_iter()
-            .map(|(id, (_, v))| (id.as_str().to_string(), v))
-            .collect();
-        let offloads: BTreeMap<_, _> = bundle
-            .offloads
-            .into_iter()
-            .map(|(id, (_, v))| (id.as_str().to_string(), v))
-            .collect();
-        let workloads: BTreeMap<_, _> = bundle
-            .workloads
-            .into_iter()
-            .map(|(id, (_, v))| (id.as_str().to_string(), v))
-            .collect();
-
-        let (raft_index, _) = self
-            .raft
-            .commit(StateCommand::ApplyBundle {
-                providers,
-                offloads,
-                workloads,
-            })
-            .await
-            .map_err(|e| Status::internal(e.to_string()))?;
-
-        self.sync_live_engines(&self.raft.state())
-            .map_err(Status::internal)?;
-
         Ok(Response::new(ApplyResponse {
-            applied: true,
-            raft_index,
-            providers_count: report.providers_count as u32,
-            offloads_count: report.offloads_count as u32,
-            workloads_count: report.workloads_count as u32,
+            applied: outcome.applied,
+            raft_index: outcome.raft_index,
+            providers_count: outcome.report.providers_count as u32,
+            offloads_count: outcome.report.offloads_count as u32,
+            workloads_count: outcome.report.workloads_count as u32,
             diagnostics,
         }))
     }
@@ -270,9 +234,7 @@ impl KlyroControl for ControlService {
         request: Request<ApplyUpdatesRequest>,
     ) -> Result<Response<ApplyUpdatesResponse>, Status> {
         let req = request.into_inner();
-        let (leader_id, members) = self.raft.members();
-        let total_voters = members.iter().filter(|m| m.is_voter).count().max(1);
-        let is_leader = leader_id == Some(self.raft.status().node_id);
+        let quorum = self.quorum_context();
 
         let res = self
             .updater
@@ -283,10 +245,7 @@ impl KlyroControl for ControlService {
                     skip_snapshot: req.skip_snapshot,
                     force: req.force,
                 },
-                QuorumContext {
-                    total_voters,
-                    is_leader,
-                },
+                quorum,
             )
             .await
             .map_err(map_updater_err)?;
@@ -377,18 +336,10 @@ impl KlyroControl for ControlService {
         request: Request<StartWorkloadRequest>,
     ) -> Result<Response<WorkloadActionResponse>, Status> {
         let req = request.into_inner();
-        let wk = self
-            .raft
-            .state()
-            .workloads
-            .get(&req.id)
-            .cloned()
-            .ok_or_else(|| Status::not_found(format!("workload '{}' not found", req.id)))?;
         let summary = self
-            .workloads
-            .start(&req.id, &wk, &self.dns_zone, req.dry_run)
+            .start_workload_op(&req.id, req.dry_run)
             .await
-            .map_err(Status::failed_precondition)?;
+            .map_err(map_workload_err)?;
         Ok(Response::new(WorkloadActionResponse {
             workload: Some(to_proto_workload(summary)),
         }))
@@ -399,18 +350,10 @@ impl KlyroControl for ControlService {
         request: Request<StopWorkloadRequest>,
     ) -> Result<Response<WorkloadActionResponse>, Status> {
         let req = request.into_inner();
-        let wk = self
-            .raft
-            .state()
-            .workloads
-            .get(&req.id)
-            .cloned()
-            .ok_or_else(|| Status::not_found(format!("workload '{}' not found", req.id)))?;
         let summary = self
-            .workloads
-            .stop(&req.id, &wk, req.force)
+            .stop_workload_op(&req.id, req.force)
             .await
-            .map_err(Status::failed_precondition)?;
+            .map_err(map_workload_err)?;
         Ok(Response::new(WorkloadActionResponse {
             workload: Some(to_proto_workload(summary)),
         }))
@@ -421,19 +364,10 @@ impl KlyroControl for ControlService {
         request: Request<RestartWorkloadRequest>,
     ) -> Result<Response<WorkloadActionResponse>, Status> {
         let req = request.into_inner();
-        let wk = self
-            .raft
-            .state()
-            .workloads
-            .get(&req.id)
-            .cloned()
-            .ok_or_else(|| Status::not_found(format!("workload '{}' not found", req.id)))?;
-        let _ = self.workloads.stop(&req.id, &wk, false).await;
         let summary = self
-            .workloads
-            .start(&req.id, &wk, &self.dns_zone, false)
+            .restart_workload_op(&req.id)
             .await
-            .map_err(Status::failed_precondition)?;
+            .map_err(map_workload_err)?;
         Ok(Response::new(WorkloadActionResponse {
             workload: Some(to_proto_workload(summary)),
         }))
@@ -491,6 +425,13 @@ fn to_proto_workload(s: WorkloadSummary) -> WorkloadInfo {
         command_line: s.command_line,
         log_path: s.log_path,
         message: s.message,
+    }
+}
+
+fn map_workload_err(err: WorkloadOpErr) -> Status {
+    match err {
+        WorkloadOpErr::NotFound(m) => Status::not_found(m),
+        WorkloadOpErr::Failed(m) => Status::failed_precondition(m),
     }
 }
 
