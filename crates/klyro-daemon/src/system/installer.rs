@@ -39,7 +39,7 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
             | "cryptsetup"
             | "rclone"
             | "wireguard"
-    );
+    ) || super::nas::nas_component_spec(normalized.as_str()).is_some();
     if !valid {
         return Err(format!(
             "unknown component '{component}' (expected all, cloud-hypervisor, virtiofsd, authelia, caddy, avahi-daemon, qemu, lxc, containerd, dnsmasq, nftables, disk-tools, rclone, or wireguard)"
@@ -118,7 +118,12 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
                     apt_pkgs.push("containerd".into());
                     enable_units.push("containerd");
                 }
-                _ => {}
+                other => {
+                    if let Some((pkgs, units)) = super::nas::nas_component_spec(other) {
+                        apt_pkgs.extend(pkgs.iter().map(|s| (*s).to_string()));
+                        enable_units.extend(units.iter().copied());
+                    }
+                }
             }
         }
 

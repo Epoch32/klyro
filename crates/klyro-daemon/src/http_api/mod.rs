@@ -11,6 +11,7 @@ mod games;
 mod host;
 mod host_manage;
 mod host_pci;
+mod nas_zfs;
 mod networking;
 mod offload;
 pub(crate) mod offload_ops;
@@ -422,6 +423,7 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .route("/v1/functions/{id}/invoke", post(http_invoke_function))
         .route("/edge/{id}", any(http_edge_gateway))
         .merge(disk_ops::disk_ops_router())
+        .merge(nas_zfs::zfs_router())
         .with_state(svc);
 
     api_routes.merge(auth_routes).fallback(serve_web_ui)

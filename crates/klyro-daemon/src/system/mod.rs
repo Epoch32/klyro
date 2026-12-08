@@ -10,6 +10,7 @@ pub(crate) mod host_manage;
 pub(crate) mod images;
 mod installer;
 mod installer_caddy;
+pub(crate) mod nas;
 pub(crate) mod progress;
 pub(crate) mod registry;
 pub(crate) mod reincarnate;
