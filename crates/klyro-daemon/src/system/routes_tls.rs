@@ -8,6 +8,13 @@ use std::process::Command;
 pub const CADDY_CF_ENV_PATH: &str = "/etc/caddy/cloudflare.env";
 pub const CADDY_DROPIN_PATH: &str = "/etc/systemd/system/caddy.service.d/klyro.conf";
 pub const CLOUDFLARE_VAULT_PATH: &str = "caddy/cloudflare_api_token";
+const CADDY_DROPIN_CONTENT: &str = "\
+# Managed by Klyro — ensure Caddy recovers automatically and loads optional Cloudflare DNS-01 env
+[Service]
+Restart=on-failure
+RestartSec=2s
+EnvironmentFile=-/etc/caddy/cloudflare.env
+";
 
 /// Persisted DNS-01 TLS configuration inside `routes-config.json`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -120,24 +127,28 @@ pub fn write_cloudflare_env_file(env_path: &Path, token: Option<&str>) -> Result
     Ok(())
 }
 
-fn ensure_caddy_env_dropin() {
+/// Ensures `/etc/systemd/system/caddy.service.d/klyro.conf` matches [`CADDY_DROPIN_CONTENT`].
+/// Returns `true` if the file was created or updated and `systemctl daemon-reload` is required.
+pub(crate) fn write_caddy_dropin_if_needed() -> bool {
     let is_root = unsafe { libc::geteuid() == 0 };
     if !is_root {
-        return;
+        return false;
     }
     let dropin = Path::new(CADDY_DROPIN_PATH);
-    let env_line = format!("EnvironmentFile=-{CADDY_CF_ENV_PATH}");
-    let existing = fs::read_to_string(dropin).unwrap_or_else(|_| {
-        "[Service]\nRestart=on-failure\nRestartSec=2s\n".to_string()
-    });
-    if !existing.contains(&env_line) {
-        if let Some(parent) = dropin.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        let updated = format!("{}\n{env_line}\n", existing.trim_end());
-        if fs::write(dropin, updated).is_ok() {
-            let _ = Command::new("systemctl").arg("daemon-reload").status();
-        }
+    if fs::read_to_string(dropin).ok().as_deref() == Some(CADDY_DROPIN_CONTENT) {
+        return false;
+    }
+    if let Some(parent) = dropin.parent()
+        && fs::create_dir_all(parent).is_err()
+    {
+        return false;
+    }
+    fs::write(dropin, CADDY_DROPIN_CONTENT).is_ok()
+}
+
+fn ensure_caddy_env_dropin() {
+    if write_caddy_dropin_if_needed() {
+        let _ = Command::new("systemctl").arg("daemon-reload").status();
     }
 }
 

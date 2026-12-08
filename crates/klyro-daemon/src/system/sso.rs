@@ -50,16 +50,6 @@ fn read_existing_authelia_storage_key() -> Option<String> {
     None
 }
 
-const CADDY_DROPIN_DIR: &str = "/etc/systemd/system/caddy.service.d";
-const CADDY_DROPIN_PATH: &str = "/etc/systemd/system/caddy.service.d/klyro.conf";
-const CADDY_DROPIN_CONTENT: &str = "\
-# Managed by Klyro — ensure Caddy recovers automatically and loads optional Cloudflare DNS-01 env
-[Service]
-Restart=on-failure
-RestartSec=2s
-EnvironmentFile=-/etc/caddy/cloudflare.env
-";
-
 const DEFAULT_INTERNAL_OIDC_URL: &str = "http://127.0.0.1:9091/authelia";
 
 /// Ensures `KLYRO_OIDC_INTERNAL_URL` is present when `KLYRO_OIDC_ISSUER` is configured,
@@ -148,12 +138,10 @@ pub fn apply_lldap_backend_override(
 /// Ensures Debian's `caddy.service` (which omits `Restart=`) has a systemd drop-in
 /// so Caddy cannot remain permanently dead after a crash (e.g. Caddy 2.6.2 reload panic).
 pub(crate) async fn ensure_caddy_restart_dropin() {
-    if fs::read_to_string(CADDY_DROPIN_PATH).ok().as_deref() == Some(CADDY_DROPIN_CONTENT) {
-        return;
-    }
-    if fs::create_dir_all(CADDY_DROPIN_DIR).is_ok()
-        && fs::write(CADDY_DROPIN_PATH, CADDY_DROPIN_CONTENT).is_ok()
-    {
+    let changed = tokio::task::spawn_blocking(super::routes_tls::write_caddy_dropin_if_needed)
+        .await
+        .unwrap_or(false);
+    if changed {
         let _ = tokio::process::Command::new("systemctl")
             .arg("daemon-reload")
             .output()
