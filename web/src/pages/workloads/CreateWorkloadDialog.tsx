@@ -244,31 +244,6 @@ export function CreateWorkloadDialog(props: { open: WritableSignal<boolean> }) {
 
             <Show when={() => newKind() === "vm"}>
               {() => (
-                <div class="field-row">
-                  <div class="field">
-                    <label class="field-label">Guest IP Assignment</label>
-                    <select
-                      class="input"
-                      ref={bindSelectValue(() => (createCi.useDhcp() ? "dhcp" : "static"))}
-                      value={() => (createCi.useDhcp() ? "dhcp" : "static")}
-                      onChange={(e: Event) =>
-                        createCi.useDhcp.set((e.target as HTMLSelectElement).value === "dhcp")
-                      }
-                    >
-                      <option value="dhcp">
-                        DHCP (via Klyro dnsmasq)
-                      </option>
-                      <option value="static">
-                        Static SDN IP (Cloud-Init Netplan)
-                      </option>
-                    </select>
-                  </div>
-                </div>
-              )}
-            </Show>
-
-            <Show when={() => newKind() === "vm"}>
-              {() => (
                 <>
                   <div class="field-row">
                     <div class="field">
