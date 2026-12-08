@@ -131,6 +131,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
     let dns_filter = system::DnsFilterManager::new(&cfg.data_dir);
     let routes = system::PublishedRoutesManager::new(&cfg.data_dir);
     let firewall = system::FirewallManager::new(&cfg.data_dir);
+    let microseg = system::MicrosegManager::open(&cfg.data_dir);
     let net_router = system::RouterManager::new(&cfg.data_dir);
     let backups = system::BackupManager::new(&cfg.data_dir);
     let sandboxes = system::SandboxManager::open(&cfg.data_dir);
@@ -168,6 +169,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
         dns_filter,
         routes,
         firewall,
+        microseg,
         net_router,
         backups,
         sandboxes,
@@ -195,6 +197,10 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
         if boot_svc.net_router.has_active_config() {
             boot_svc.net_router.reconcile_on_boot().await;
             let _ = boot_svc.sync_dnsmasq().await;
+        }
+        let ms_cfg = boot_svc.microseg.config();
+        if ms_cfg.mode == system::microseg::MicrosegMode::Enforce || !ms_cfg.quarantined.is_empty() {
+            let _ = system::microseg::reconcile_microseg(&boot_svc).await;
         }
     });
 

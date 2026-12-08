@@ -2,9 +2,9 @@ mod grpc;
 
 use crate::system::{
     AlertManager, BackupManager, CloudMountManager, ConsoleManager, DnsFilterManager,
-    FirewallManager, LocalSnapshotManager, MetricsHistoryManager, PublishedRoutesManager,
-    RouterManager, SandboxManager, SyslogReceiverManager, TaskHub, WasmFunctionsManager,
-    WireGuardManager,
+    FirewallManager, LocalSnapshotManager, MetricsHistoryManager, MicrosegManager,
+    PublishedRoutesManager, RouterManager, SandboxManager, SyslogReceiverManager, TaskHub,
+    WasmFunctionsManager, WireGuardManager,
 };
 use crate::workloads::{WorkloadSummary, WorkloadSupervisor};
 use klyro_auth::AuthState;
@@ -34,6 +34,7 @@ pub struct ControlService {
     pub dns_filter: DnsFilterManager,
     pub routes: PublishedRoutesManager,
     pub firewall: FirewallManager,
+    pub microseg: MicrosegManager,
     pub net_router: RouterManager,
     pub backups: BackupManager,
     pub sandboxes: SandboxManager,

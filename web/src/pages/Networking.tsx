@@ -7,6 +7,7 @@ import { isAdmin, networks, publishedRoutes, refreshNetworking } from "../store"
 import { createUrlTab } from "../utils/urlTab";
 import { FirewallTab } from "./networking/FirewallTab";
 import { InterfacesTab } from "./networking/InterfacesTab";
+import { MicrosegTab } from "./networking/MicrosegTab";
 import { PublishedRoutesTab } from "./networking/PublishedRoutesTab";
 import { QosDiagnosticsTab } from "./networking/QosDiagnosticsTab";
 import { RemoteAccessTab } from "./networking/RemoteAccessTab";
@@ -27,6 +28,7 @@ export function NetworkingPage() {
     "routes",
     "vpn",
     "firewall",
+    "microseg",
     "interfaces",
     "dns",
     "remote"
@@ -230,6 +232,13 @@ export function NetworkingPage() {
             label: "Firewall & Ports",
             content: () => (
               <Show when={() => activeTab() === "firewall"}>{() => <FirewallTab />}</Show>
+            )
+          },
+          {
+            value: "microseg",
+            label: "Zero-Trust",
+            content: () => (
+              <Show when={() => activeTab() === "microseg"}>{() => <MicrosegTab />}</Show>
             )
           },
           {

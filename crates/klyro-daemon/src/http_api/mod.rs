@@ -12,6 +12,7 @@ mod games;
 mod host;
 mod host_manage;
 mod host_pci;
+mod microseg;
 mod nas_files;
 mod nas_iscsi;
 mod nas_mergerfs;
@@ -498,6 +499,7 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .merge(observatory::observatory_router())
         .merge(alerts::alerts_router())
         .merge(sandboxes::sandboxes_router())
+        .merge(microseg::microseg_router())
         .merge(remote_access::remote_access_router())
         .with_state(svc);
 
