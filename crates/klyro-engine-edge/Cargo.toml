@@ -9,14 +9,12 @@ description = "HTTP Edge / Ingress offload reverse proxy with path caching, WAF,
 
 [dependencies]
 axum.workspace = true
-bytes = "1"
 httparse = "1"
 klyro-core.workspace = true
 klyro-tunnel.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
-tracing.workspace = true
 
 [dev-dependencies]
 klyro-vault.workspace = true
+tokio.workspace = true
 tower = { version = "0.5", features = ["util"] }

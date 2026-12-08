@@ -23,4 +23,3 @@ sha2 = "0.10"
 thiserror.workspace = true
 tokio.workspace = true
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "tls12"] }
-tracing.workspace = true

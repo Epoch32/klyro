@@ -1808,7 +1808,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
- "tracing",
 ]
 
 [[package]]
@@ -1816,8 +1815,6 @@ name = "klyro-container"
 version = "0.41.0"
 dependencies = [
  "klyro-core",
- "serde",
- "serde_json",
  "thiserror 2.0.21",
  "toml",
 ]
@@ -1876,7 +1873,6 @@ name = "klyro-engine-edge"
 version = "0.41.0"
 dependencies = [
  "axum 0.8.9",
- "bytes",
  "httparse",
  "klyro-core",
  "klyro-tunnel",
@@ -1884,7 +1880,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tower 0.5.3",
- "tracing",
 ]
 
 [[package]]
@@ -1987,7 +1982,6 @@ version = "0.41.0"
 dependencies = [
  "klyro-core",
  "klyro-telemetry",
- "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
