@@ -1,4 +1,5 @@
 pub mod authelia;
+pub mod lldap;
 pub mod oidc;
 pub mod rbac;
 pub mod session;

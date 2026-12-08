@@ -12,18 +12,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::process::Command;
 
-pub const LLDAP_CONFIG_PATH: &str = "/etc/lldap/lldap_config.toml";
-pub const LLDAP_HTTP_URL: &str = "http://127.0.0.1:17170";
-pub const LLDAP_LDAP_URL: &str = "ldap://127.0.0.1:3890";
+pub use klyro_auth::lldap::{LLDAP_HTTP_URL, LldapStoredState};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LldapStoredState {
-    pub base_dn: String,
-    pub admin_username: String,
-    pub admin_password: String,
-    pub bind_username: String,
-    pub bind_password: String,
-}
+pub const LLDAP_CONFIG_PATH: &str = "/etc/lldap/lldap_config.toml";
+pub const LLDAP_LDAP_URL: &str = "ldap://127.0.0.1:3890";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LldapGroup {
