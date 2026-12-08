@@ -411,7 +411,11 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
             value: "edit",
             label: "Resources & Mounts",
             content: () => (
-              <WorkloadEditTab workloadId={id} inspected={inspected} onSaved={loadDetail} />
+              <Show when={() => activeTab() === "edit"}>
+                {() => (
+                  <WorkloadEditTab workloadId={id} inspected={inspected} onSaved={loadDetail} />
+                )}
+              </Show>
             )
           },
           {
@@ -433,7 +437,11 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
           {
             value: "backups",
             label: "Backups",
-            content: () => <BackupsPanel workloadId={id} />
+            content: () => (
+              <Show when={() => activeTab() === "backups"}>
+                {() => <BackupsPanel workloadId={id} />}
+              </Show>
+            )
           },
           {
             value: "console",

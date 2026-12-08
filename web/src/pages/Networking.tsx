@@ -179,7 +179,9 @@ export function NetworkingPage() {
           {
             value: "sdn",
             label: "Virtual Networks (SDN)",
-            content: () => <SdnTab />
+            content: () => (
+              <Show when={() => activeTab() === "sdn"}>{() => <SdnTab />}</Show>
+            )
           },
           {
             value: "vlans",
@@ -212,7 +214,9 @@ export function NetworkingPage() {
           {
             value: "routes",
             label: "Published Routes",
-            content: () => <PublishedRoutesTab />
+            content: () => (
+              <Show when={() => activeTab() === "routes"}>{() => <PublishedRoutesTab />}</Show>
+            )
           },
           {
             value: "vpn",
@@ -231,12 +235,16 @@ export function NetworkingPage() {
           {
             value: "interfaces",
             label: "Host Interfaces",
-            content: () => <InterfacesTab />
+            content: () => (
+              <Show when={() => activeTab() === "interfaces"}>{() => <InterfacesTab />}</Show>
+            )
           },
           {
             value: "dns",
             label: "Split-DNS",
-            content: () => <SplitDnsTab />
+            content: () => (
+              <Show when={() => activeTab() === "dns"}>{() => <SplitDnsTab />}</Show>
+            )
           },
           {
             value: "remote",

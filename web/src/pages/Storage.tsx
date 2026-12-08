@@ -247,12 +247,16 @@ export function StoragePage() {
       </section>
 
       {/* Live Upstream Registry & Template Catalog */}
-      <RegistryBrowser
-        onOpenCustom={(k) => {
-          customKind.set(k);
-          customOpen.set(true);
-        }}
-      />
+      <Show when={() => activeTab() === "pools"}>
+        {() => (
+          <RegistryBrowser
+            onOpenCustom={(k) => {
+              customKind.set(k);
+              customOpen.set(true);
+            }}
+          />
+        )}
+      </Show>
               </div>
             )
           },
