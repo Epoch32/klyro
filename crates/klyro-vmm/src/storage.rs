@@ -1,5 +1,4 @@
 use crate::VmmError;
-use klyro_core::types::ByteSize;
 
 /// Resolves a Klyro disk URI (`zfs://`, `lvm://`, `offload.<id>`, or image path) to a Linux block/image path.
 pub fn resolve_disk_source(source: &str, images_dir: &str) -> Result<String, VmmError> {
@@ -40,29 +39,4 @@ pub fn resolve_disk_source(source: &str, images_dir: &str) -> Result<String, Vmm
         }
     }
     Ok(format!("{images_dir}/{source}.raw"))
-}
-
-/// Plans a local ZFS thin-provisioned zvol creation command.
-pub fn plan_zfs_zvol_create(dataset: &str, size: &ByteSize) -> Vec<String> {
-    vec![
-        "zfs".into(),
-        "create".into(),
-        "-s".into(),
-        "-V".into(),
-        format!("{}", size.as_bytes()),
-        dataset.into(),
-    ]
-}
-
-/// Plans a local LVM thin-volume creation command.
-pub fn plan_lvm_thin_create(vg: &str, thin_pool: &str, lv_name: &str, size: &ByteSize) -> Vec<String> {
-    vec![
-        "lvcreate".into(),
-        "-V".into(),
-        format!("{}B", size.as_bytes()),
-        "-T".into(),
-        format!("{vg}/{thin_pool}"),
-        "-n".into(),
-        lv_name.into(),
-    ]
 }

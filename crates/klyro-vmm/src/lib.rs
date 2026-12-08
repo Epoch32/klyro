@@ -122,15 +122,6 @@ impl DualVmmDriver {
             ),
         }
     }
-
-    pub async fn spawn(&self, plan: &LaunchPlan) -> Result<tokio::process::Child, VmmError> {
-        if let Some(parent) = plan.control_socket.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        Ok(tokio::process::Command::new(&plan.binary)
-            .args(&plan.args)
-            .spawn()?)
-    }
 }
 
 #[cfg(test)]
