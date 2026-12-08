@@ -3,8 +3,18 @@ use crate::system::cloud_mounts::is_path_mounted;
 use crate::system::host_manage::disk_ops::validate_managed_mountpoint;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
+
+static MERGERFS_STORE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+fn mergerfs_store_lock() -> std::sync::MutexGuard<'static, ()> {
+    MERGERFS_STORE_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .expect("mergerfs store lock")
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MergerfsPoolSpec {
@@ -300,32 +310,31 @@ pub async fn upsert_mergerfs_pool(
     }
     spec.min_free_space = mf.to_string();
 
-    let mut list = load_mergerfs_specs(data_dir);
-    if let Some(pos) = list.iter().position(|p| p.id == spec.id) {
-        list[pos] = spec.clone();
-    } else {
-        list.push(spec.clone());
-    }
-    save_mergerfs_specs(data_dir, &list)?;
+    {
+        let _g = mergerfs_store_lock();
+        let mut list = load_mergerfs_specs(data_dir);
+        if let Some(pos) = list.iter().position(|p| p.id == spec.id) {
+            list[pos] = spec.clone();
+        } else {
+            list.push(spec.clone());
+        }
+        save_mergerfs_specs(data_dir, &list)?;
 
-    if spec.persist_fstab {
-        let existing = std::fs::read_to_string("/etc/fstab").unwrap_or_default();
-        let next = upsert_mergerfs_fstab(&existing, &spec, false);
-        let _ = std::fs::write("/etc/fstab", next);
+        if spec.persist_fstab {
+            let existing = std::fs::read_to_string("/etc/fstab").unwrap_or_default();
+            let next = upsert_mergerfs_fstab(&existing, &spec, false);
+            let _ = std::fs::write("/etc/fstab", next);
+        }
     }
     if mount_now {
-        mount_mergerfs_pool(data_dir, &spec.id).await?;
+        mount_mergerfs_spec(&spec).await?;
     }
     Ok(spec)
 }
 
-pub async fn mount_mergerfs_pool(data_dir: &Path, id: &str) -> Result<String, String> {
-    let valid_id = validate_pool_id(id)?;
-    let spec = load_mergerfs_specs(data_dir)
-        .into_iter()
-        .find(|p| p.id == valid_id)
-        .ok_or_else(|| format!("MergerFS pool '{valid_id}' not found"))?;
-    std::fs::create_dir_all(&spec.mountpoint)
+async fn mount_mergerfs_spec(spec: &MergerfsPoolSpec) -> Result<String, String> {
+    tokio::fs::create_dir_all(&spec.mountpoint)
+        .await
         .map_err(|e| format!("failed to create {}: {e}", spec.mountpoint))?;
     let branches = spec.branches.join(":");
     let opts = format!(
@@ -341,6 +350,15 @@ pub async fn mount_mergerfs_pool(data_dir: &Path, id: &str) -> Result<String, St
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
     Ok(format!("Mounted MergerFS pool '{}' at {}", spec.name, spec.mountpoint))
+}
+
+pub async fn mount_mergerfs_pool(data_dir: &Path, id: &str) -> Result<String, String> {
+    let valid_id = validate_pool_id(id)?;
+    let spec = load_mergerfs_specs(data_dir)
+        .into_iter()
+        .find(|p| p.id == valid_id)
+        .ok_or_else(|| format!("MergerFS pool '{valid_id}' not found"))?;
+    mount_mergerfs_spec(&spec).await
 }
 
 pub async fn unmount_mergerfs_pool(data_dir: &Path, id: &str) -> Result<String, String> {
@@ -362,17 +380,21 @@ pub async fn unmount_mergerfs_pool(data_dir: &Path, id: &str) -> Result<String, 
 
 pub async fn delete_mergerfs_pool(data_dir: &Path, id: &str) -> Result<String, String> {
     let valid_id = validate_pool_id(id)?;
-    let mut list = load_mergerfs_specs(data_dir);
-    let Some(pos) = list.iter().position(|p| p.id == valid_id) else {
-        return Err(format!("MergerFS pool '{valid_id}' not found"));
+    let spec = {
+        let _g = mergerfs_store_lock();
+        let mut list = load_mergerfs_specs(data_dir);
+        let Some(pos) = list.iter().position(|p| p.id == valid_id) else {
+            return Err(format!("MergerFS pool '{valid_id}' not found"));
+        };
+        let spec = list.remove(pos);
+        if let Ok(existing) = std::fs::read_to_string("/etc/fstab") {
+            let next = upsert_mergerfs_fstab(&existing, &spec, true);
+            let _ = std::fs::write("/etc/fstab", next);
+        }
+        save_mergerfs_specs(data_dir, &list)?;
+        spec
     };
-    let spec = list.remove(pos);
     let _ = Command::new("umount").arg(&spec.mountpoint).output().await;
-    if let Ok(existing) = std::fs::read_to_string("/etc/fstab") {
-        let next = upsert_mergerfs_fstab(&existing, &spec, true);
-        let _ = std::fs::write("/etc/fstab", next);
-    }
-    save_mergerfs_specs(data_dir, &list)?;
     Ok(format!("Deleted MergerFS pool '{}'", spec.name))
 }
 
@@ -387,6 +409,7 @@ pub fn save_snapraid_config(data_dir: &Path, cfg: SnapraidConfig) -> Result<Stri
         validate_pool_id(&d.name)?;
         validate_abs_path(&d.path)?;
     }
+    let _g = mergerfs_store_lock();
     klyro_core::util::save_json_atomic(&snapraid_store_path(data_dir), &cfg, None)?;
     let conf = render_snapraid_conf(&cfg);
     if let Err(e) = std::fs::write("/etc/snapraid.conf", &conf) {
