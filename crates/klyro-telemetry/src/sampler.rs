@@ -1,8 +1,12 @@
 use klyro_core::policy_expr::TelemetrySnapshot;
 use std::fs;
+use std::io::ErrorKind;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
+
+static NVIDIA_SMI_MISSING: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, Clone, Default)]
 struct PrevCounters {
@@ -70,16 +74,23 @@ impl HostSampler {
         let Some(first) = raw.lines().next() else {
             return 0.0;
         };
-        let vals: Vec<u64> = first
+        let mut total = 0_u64;
+        let mut idle = 0_u64;
+        let mut count = 0_usize;
+        for v in first
             .split_whitespace()
             .skip(1)
             .filter_map(|v| v.parse::<u64>().ok())
-            .collect();
-        if vals.len() < 4 {
+        {
+            if count == 3 || count == 4 {
+                idle = idle.saturating_add(v);
+            }
+            total = total.saturating_add(v);
+            count += 1;
+        }
+        if count < 4 {
             return 0.0;
         }
-        let idle = vals[3] + vals.get(4).copied().unwrap_or(0);
-        let total: u64 = vals.iter().sum();
 
         let pct = if self.prev.cpu_total > 0 && total > self.prev.cpu_total {
             let dt = (total - self.prev.cpu_total) as f64;
@@ -106,13 +117,12 @@ impl HostSampler {
             if iface.trim() == "lo" {
                 continue;
             }
-            let cols: Vec<u64> = rest
+            let mut nums = rest
                 .split_whitespace()
-                .filter_map(|v| v.parse::<u64>().ok())
-                .collect();
-            if cols.len() >= 9 {
-                rx = rx.saturating_add(cols[0]);
-                tx = tx.saturating_add(cols[8]);
+                .filter_map(|v| v.parse::<u64>().ok());
+            if let (Some(rx_val), Some(tx_val)) = (nums.next(), nums.nth(7)) {
+                rx = rx.saturating_add(rx_val);
+                tx = tx.saturating_add(tx_val);
             }
         }
         let (rx_mbps, tx_mbps) = if self.prev.sampled_at.is_some() {
@@ -170,29 +180,34 @@ fn sample_disk_pct(path: &str) -> f64 {
 
 /// Probes local GPU utilization via NVIDIA `nvidia-smi` or AMD DRM sysfs (`gpu_busy_percent`).
 fn sample_gpu() -> (f64, f64, f64) {
-    if let Ok(out) = Command::new("nvidia-smi")
-        .args([
-            "--query-gpu=utilization.gpu,memory.used,memory.total",
-            "--format=csv,noheader,nounits",
-        ])
-        .output()
-    {
-        if out.status.success() {
-            let text = String::from_utf8_lossy(&out.stdout);
-            if let Some(line) = text.lines().next() {
-                let parts: Vec<f64> = line
-                    .split(',')
-                    .filter_map(|p| p.trim().parse::<f64>().ok())
-                    .collect();
-                if parts.len() == 3 {
-                    let vram_pct = if parts[2] > 0.0 {
-                        (parts[1] / parts[2] * 100.0).clamp(0.0, 100.0)
-                    } else {
-                        0.0
-                    };
-                    return (parts[0], vram_pct, 0.0);
+    if !NVIDIA_SMI_MISSING.load(Ordering::Relaxed) {
+        match Command::new("nvidia-smi")
+            .args([
+                "--query-gpu=utilization.gpu,memory.used,memory.total",
+                "--format=csv,noheader,nounits",
+            ])
+            .output()
+        {
+            Ok(out) if out.status.success() => {
+                let text = String::from_utf8_lossy(&out.stdout);
+                if let Some(line) = text.lines().next() {
+                    let mut parts = line.split(',').filter_map(|p| p.trim().parse::<f64>().ok());
+                    if let (Some(util), Some(used), Some(total), None) =
+                        (parts.next(), parts.next(), parts.next(), parts.next())
+                    {
+                        let vram_pct = if total > 0.0 {
+                            (used / total * 100.0).clamp(0.0, 100.0)
+                        } else {
+                            0.0
+                        };
+                        return (util, vram_pct, 0.0);
+                    }
                 }
             }
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                NVIDIA_SMI_MISSING.store(true, Ordering::Relaxed);
+            }
+            _ => {}
         }
     }
 
@@ -223,9 +238,18 @@ impl TelemetryHandle {
         let writer = handle.clone();
         tokio::spawn(async move {
             let mut ticker = tokio::time::interval(interval);
+            ticker.tick().await;
             loop {
                 ticker.tick().await;
-                let snap = sampler.sample();
+                let Ok((next_sampler, snap)) = tokio::task::spawn_blocking(move || {
+                    let snap = sampler.sample();
+                    (sampler, snap)
+                })
+                .await
+                else {
+                    break;
+                };
+                sampler = next_sampler;
                 *writer.latest.write().expect("telemetry lock") = snap;
             }
         });
