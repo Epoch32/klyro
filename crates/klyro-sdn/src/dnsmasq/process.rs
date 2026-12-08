@@ -10,9 +10,9 @@ impl DnsmasqManager {
     /// and either sends `SIGHUP` (zero-downtime reload) or spawns/restarts `dnsmasq`.
     pub async fn sync(&self, workloads: &[WorkloadDnsHost]) -> DnsmasqStatus {
         let _guard = self.sync_lock.lock().await;
-        if let Err(e) = fs::create_dir_all(&self.run_dir) {
+        if let Err(e) = tokio::fs::create_dir_all(&self.run_dir).await {
             self.set_error(Some(format!("create dns run dir failed: {e}")));
-            return self.status();
+            return self.status_with_pid(None);
         }
 
         let resolv_body = self.render_resolv_conf();
@@ -20,32 +20,32 @@ impl DnsmasqManager {
         let dhcp_hosts_body = self.render_dhcp_hosts(workloads);
         let conf_body = self.render_conf();
 
-        let _ = write_atomic(&self.resolv_conf_path(), &resolv_body);
-        let _ = write_atomic(&self.hosts_path(), &hosts_body);
-        let _ = write_atomic(&self.dhcp_hosts_path(), &dhcp_hosts_body);
+        let _ = write_atomic_async(&self.resolv_conf_path(), &resolv_body).await;
+        let _ = write_atomic_async(&self.hosts_path(), &hosts_body).await;
+        let _ = write_atomic_async(&self.dhcp_hosts_path(), &dhcp_hosts_body).await;
 
         let Some(bin) = find_dnsmasq_binary() else {
             self.set_error(Some(
                 "dnsmasq binary not installed (install 'dnsmasq-base' from Settings → Appliance Stack or Networking)".into(),
             ));
-            return self.status();
+            return self.status_with_pid(None);
         };
 
         let applied_path = self.run_dir.join("dnsmasq.conf.applied");
-        let prev_applied = fs::read_to_string(&applied_path).ok();
+        let prev_applied = tokio::fs::read_to_string(&applied_path).await.ok();
         let conf_changed = prev_applied.as_deref() != Some(conf_body.as_str());
-        if let Err(e) = write_atomic(&self.conf_path(), &conf_body) {
+        if let Err(e) = write_atomic_async(&self.conf_path(), &conf_body).await {
             self.set_error(Some(format!("failed to write dnsmasq.conf: {e}")));
-            return self.status();
+            return self.status_with_pid(None);
         }
 
-        let current_pid = self.running_pid();
+        let current_pid = self.running_pid_async().await;
 
         // Fast path: dnsmasq is alive with a valid pidfile AND the running process actually
         // started with this exact dnsmasq.conf (SIGHUP only reloads hosts/dhcp-hosts, not conf).
         if let Some(pid) = current_pid
             && !conf_changed
-            && self.pid_path().is_file()
+            && tokio::fs::try_exists(self.pid_path()).await.unwrap_or(false)
         {
             let res = Command::new("kill")
                 .args(["-HUP", &pid.to_string()])
@@ -55,13 +55,16 @@ impl DnsmasqManager {
                 && st.success()
             {
                 self.set_error(None);
-                return self.status();
+                return self.status_with_pid(Some(pid));
             }
         }
 
         // Stop any running Klyro dnsmasq instance(s) (including orphans missing a pidfile)
         // when config changed or before spawning a fresh daemon.
-        let mut to_stop = find_klyro_dnsmasq_pids(&self.conf_path());
+        let conf_path = self.conf_path();
+        let mut to_stop = tokio::task::spawn_blocking(move || find_klyro_dnsmasq_pids(&conf_path))
+            .await
+            .unwrap_or_default();
         if let Some(pid) = current_pid
             && !to_stop.contains(&pid)
         {
@@ -73,35 +76,36 @@ impl DnsmasqManager {
                 .status()
                 .await;
             tokio::time::sleep(std::time::Duration::from_millis(120)).await;
-            if process_is_dnsmasq(pid) {
+            if process_is_dnsmasq_async(pid).await {
                 let _ = Command::new("kill")
                     .args(["-KILL", &pid.to_string()])
                     .status()
                     .await;
             }
         }
-        let _ = fs::remove_file(self.pid_path());
+        let _ = tokio::fs::remove_file(self.pid_path()).await;
 
         // Ensure the SDN bridge (`nxbr0`) and any DHCP-enabled VLAN bridges exist before starting dnsmasq.
         if let Err(e) = ensure_sdn_bridge(&self.bridge, self.gateway, self.prefix_len).await {
             self.set_error(Some(e));
-            return self.status();
+            return self.status_with_pid(None);
         }
         for sub in self.extra_subnets() {
             let _ = ensure_sdn_bridge(&sub.bridge, sub.gateway, sub.prefix_len).await;
         }
 
         let conf_arg = format!("--conf-file={}", self.conf_path().display());
-        match Command::new(&bin).arg(&conf_arg).output().await {
+        let final_pid = match Command::new(&bin).arg(&conf_arg).output().await {
             Ok(out) if out.status.success() => {
                 tokio::time::sleep(std::time::Duration::from_millis(120)).await;
-                if let Some(pid) = self.running_pid() {
-                    let _ = write_atomic(&applied_path, &conf_body);
+                if let Some(pid) = self.running_pid_async().await {
+                    let _ = write_atomic_async(&applied_path, &conf_body).await;
                     info!(
                         "Klyro SDN dnsmasq active (pid {pid}) on {}:53 (interface {})",
                         self.gateway, self.bridge
                     );
                     self.set_error(None);
+                    Some(pid)
                 } else {
                     let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
                     let msg = if stderr.is_empty() {
@@ -111,6 +115,7 @@ impl DnsmasqManager {
                     };
                     warn!("dnsmasq did not stay running: {msg}");
                     self.set_error(Some(msg));
+                    None
                 }
             }
             Ok(out) => {
@@ -122,13 +127,29 @@ impl DnsmasqManager {
                 };
                 warn!("failed to start dnsmasq: {msg}");
                 self.set_error(Some(msg));
+                None
             }
             Err(e) => {
                 self.set_error(Some(format!("failed to execute {}: {e}", bin.display())));
+                None
             }
-        }
+        };
 
-        self.status()
+        self.status_with_pid(final_pid)
+    }
+
+    async fn running_pid_async(&self) -> Option<u32> {
+        if let Ok(raw) = tokio::fs::read_to_string(self.pid_path()).await
+            && let Ok(pid) = raw.trim().parse::<u32>()
+            && process_is_dnsmasq_async(pid).await
+        {
+            return Some(pid);
+        }
+        let conf_path = self.conf_path();
+        tokio::task::spawn_blocking(move || find_klyro_dnsmasq_pids(&conf_path).into_iter().next())
+            .await
+            .ok()
+            .flatten()
     }
 
     pub fn running_pid(&self) -> Option<u32> {
@@ -142,9 +163,13 @@ impl DnsmasqManager {
     }
 
     pub fn status(&self) -> DnsmasqStatus {
+        let pid = self.running_pid();
+        self.status_with_pid(pid)
+    }
+
+    fn status_with_pid(&self, pid: Option<u32>) -> DnsmasqStatus {
         let s = self.settings();
         let installed = find_dnsmasq_binary().is_some();
-        let pid = self.running_pid();
         let last_error = self.last_error.read().expect("dns error lock").clone();
         DnsmasqStatus {
             installed,
@@ -241,6 +266,14 @@ fn find_klyro_dnsmasq_pids(conf_path: &Path) -> Vec<u32> {
     pids
 }
 
+async fn process_is_dnsmasq_async(pid: u32) -> bool {
+    let comm_path = format!("/proc/{pid}/comm");
+    if let Ok(comm) = tokio::fs::read_to_string(comm_path).await {
+        return comm.trim() == "dnsmasq";
+    }
+    false
+}
+
 fn process_is_dnsmasq(pid: u32) -> bool {
     let comm_path = format!("/proc/{pid}/comm");
     if let Ok(comm) = fs::read_to_string(comm_path) {
@@ -249,12 +282,12 @@ fn process_is_dnsmasq(pid: u32) -> bool {
     false
 }
 
-fn write_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
+async fn write_atomic_async(path: &Path, contents: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+        tokio::fs::create_dir_all(parent).await?;
     }
     let tmp = path.with_extension("part");
-    fs::write(&tmp, contents)?;
-    fs::rename(&tmp, path)?;
+    tokio::fs::write(&tmp, contents).await?;
+    tokio::fs::rename(&tmp, path).await?;
     Ok(())
 }
