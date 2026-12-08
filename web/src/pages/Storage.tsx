@@ -19,6 +19,7 @@ import {
 import { createUrlTab } from "../utils/urlTab";
 import { NodeDisksTab } from "./nodes/NodeDisksTab";
 import { FilesTab } from "./storage/FilesTab";
+import { IscsiTab } from "./storage/IscsiTab";
 import { PoolingTab } from "./storage/PoolingTab";
 import { RegistryBrowser } from "./storage/RegistryBrowser";
 import { ReplicationTab } from "./storage/ReplicationTab";
@@ -33,7 +34,8 @@ export function StoragePage() {
     "pooling",
     "shares",
     "files",
-    "replication"
+    "replication",
+    "iscsi"
   ]);
   const customOpen = signal(false);
   const customKind = signal<"vm" | "lxc" | "oci">("vm");
@@ -303,6 +305,13 @@ export function StoragePage() {
             label: "Replication",
             content: () => (
               <Show when={() => activeTab() === "replication"}>{() => <ReplicationTab />}</Show>
+            )
+          },
+          {
+            value: "iscsi",
+            label: "iSCSI SAN",
+            content: () => (
+              <Show when={() => activeTab() === "iscsi"}>{() => <IscsiTab />}</Show>
             )
           }
         ]}

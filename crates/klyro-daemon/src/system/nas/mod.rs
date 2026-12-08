@@ -1,4 +1,5 @@
 pub mod files;
+pub mod iscsi;
 pub mod mergerfs;
 pub mod replication;
 pub mod shares;
