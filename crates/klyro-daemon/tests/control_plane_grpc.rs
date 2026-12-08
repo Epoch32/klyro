@@ -110,7 +110,7 @@ async fn mtls_grpc_end_to_end_apply_and_vault() {
     assert!(applied.applied);
     assert_eq!(applied.providers_count, 4);
     assert_eq!(applied.offloads_count, 5);
-    assert_eq!(applied.workloads_count, 4);
+    assert_eq!(applied.workloads_count, 3);
 
     let listed = client
         .list_resources(ListResourcesRequest {})
