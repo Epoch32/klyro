@@ -295,44 +295,55 @@ pub async fn inspect_zfs_overview() -> ZfsOverview {
         };
     }
 
-    let mut pools = run_zfs_cmd(
-        "zpool",
-        &["list", "-Hp", "-o", "name,size,alloc,free,frag,cap,dedup,health"],
-    )
-    .await
-    .map(|s| parse_zpool_list(&s))
-    .unwrap_or_default();
+    let (pools_res, datasets_res, snapshots_res) = tokio::join!(
+        run_zfs_cmd(
+            "zpool",
+            &["list", "-Hp", "-o", "name,size,alloc,free,frag,cap,dedup,health"],
+        ),
+        run_zfs_cmd(
+            "zfs",
+            &[
+                "list",
+                "-Hp",
+                "-t",
+                "filesystem,volume",
+                "-o",
+                "name,type,used,avail,refer,mountpoint,compression,quota,volsize",
+            ],
+        ),
+        run_zfs_cmd(
+            "zfs",
+            &["list", "-Hp", "-t", "snapshot", "-o", "name,used,refer,creation"],
+        ),
+    );
 
-    for pool in &mut pools {
-        if let Ok(status_txt) = run_zfs_cmd("zpool", &["status", "-P", &pool.name]).await {
-            let (scan, vdevs) = parse_zpool_status(&status_txt);
+    let mut pools = pools_res.map(|s| parse_zpool_list(&s)).unwrap_or_default();
+    let datasets = datasets_res
+        .map(|s| parse_zfs_datasets(&s))
+        .unwrap_or_default();
+    let snapshots = snapshots_res
+        .map(|s| parse_zfs_snapshots(&s))
+        .unwrap_or_default();
+
+    let mut status_tasks = tokio::task::JoinSet::new();
+    for (idx, pool) in pools.iter().enumerate() {
+        let name = pool.name.clone();
+        status_tasks.spawn(async move {
+            let parsed = run_zfs_cmd("zpool", &["status", "-P", &name])
+                .await
+                .ok()
+                .map(|status_txt| parse_zpool_status(&status_txt));
+            (idx, parsed)
+        });
+    }
+    while let Some(res) = status_tasks.join_next().await {
+        if let Ok((idx, Some((scan, vdevs)))) = res
+            && let Some(pool) = pools.get_mut(idx)
+        {
             pool.scan_summary = scan;
             pool.vdevs = vdevs;
         }
     }
-
-    let datasets = run_zfs_cmd(
-        "zfs",
-        &[
-            "list",
-            "-Hp",
-            "-t",
-            "filesystem,volume",
-            "-o",
-            "name,type,used,avail,refer,mountpoint,compression,quota,volsize",
-        ],
-    )
-    .await
-    .map(|s| parse_zfs_datasets(&s))
-    .unwrap_or_default();
-
-    let snapshots = run_zfs_cmd(
-        "zfs",
-        &["list", "-Hp", "-t", "snapshot", "-o", "name,used,refer,creation"],
-    )
-    .await
-    .map(|s| parse_zfs_snapshots(&s))
-    .unwrap_or_default();
 
     ZfsOverview {
         zfs_installed: true,
