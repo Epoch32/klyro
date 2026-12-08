@@ -1,4 +1,4 @@
-use crate::sigv4::S3Credentials;
+use crate::sigv4::{S3Credentials, derive_sigv4_signing_key};
 use axum::http::HeaderMap;
 use klyro_core::util::hex_encode;
 use klyro_vault::{ct_eq, hmac_sha256};
@@ -115,13 +115,7 @@ pub fn verify_incoming_sigv4(
     let scope = format!("{date_stamp}/{region}/s3/aws4_request");
     let string_to_sign = format!("AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{canonical_hash}");
 
-    let k_date = hmac_sha256(
-        format!("AWS4{}", expected.secret_access_key).as_bytes(),
-        date_stamp.as_bytes(),
-    );
-    let k_region = hmac_sha256(&k_date, region.as_bytes());
-    let k_service = hmac_sha256(&k_region, b"s3");
-    let k_signing = hmac_sha256(&k_service, b"aws4_request");
+    let k_signing = derive_sigv4_signing_key(&expected.secret_access_key, date_stamp, region);
     let expected_sig = hex_encode(&hmac_sha256(&k_signing, string_to_sign.as_bytes()));
 
     if ct_eq(provided_sig.as_bytes(), expected_sig.as_bytes()) {

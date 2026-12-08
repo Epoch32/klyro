@@ -60,6 +60,21 @@ pub struct SigV4Headers {
     pub authorization: String,
 }
 
+/// Derives the AWS SigV4 `s3` signing key (`kSigning`) for a given date stamp and region.
+pub(crate) fn derive_sigv4_signing_key(
+    secret_access_key: &str,
+    date_stamp: &str,
+    region: &str,
+) -> [u8; 32] {
+    let mut prefixed = Vec::with_capacity(4 + secret_access_key.len());
+    prefixed.extend_from_slice(b"AWS4");
+    prefixed.extend_from_slice(secret_access_key.as_bytes());
+    let k_date = hmac_sha256(&prefixed, date_stamp.as_bytes());
+    let k_region = hmac_sha256(&k_date, region.as_bytes());
+    let k_service = hmac_sha256(&k_region, b"s3");
+    hmac_sha256(&k_service, b"aws4_request")
+}
+
 /// Computes AWS Signature Version 4 headers for an S3 HTTP request.
 pub fn sign_s3_request(req: &SigV4Request<'_>, creds: &S3Credentials) -> SigV4Headers {
     let date_stamp = &req.amz_date[..8];
@@ -79,10 +94,7 @@ pub fn sign_s3_request(req: &SigV4Request<'_>, creds: &S3Credentials) -> SigV4He
     let scope = format!("{date_stamp}/{}/s3/aws4_request", req.region);
     let string_to_sign = format!("AWS4-HMAC-SHA256\n{}\n{scope}\n{canonical_hash}", req.amz_date);
 
-    let k_date = hmac_sha256(format!("AWS4{}", creds.secret_access_key).as_bytes(), date_stamp.as_bytes());
-    let k_region = hmac_sha256(&k_date, req.region.as_bytes());
-    let k_service = hmac_sha256(&k_region, b"s3");
-    let k_signing = hmac_sha256(&k_service, b"aws4_request");
+    let k_signing = derive_sigv4_signing_key(&creds.secret_access_key, date_stamp, req.region);
     let signature = hex_encode(&hmac_sha256(&k_signing, string_to_sign.as_bytes()));
 
     let authorization = format!(
