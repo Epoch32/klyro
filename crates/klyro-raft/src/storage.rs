@@ -21,6 +21,8 @@ const KEY_VOTE: &str = "vote";
 const KEY_LAST_PURGED: &str = "last_purged";
 const KEY_STATE_MACHINE: &str = "state_machine";
 const KEY_SNAPSHOT: &str = "snapshot";
+const KEY_SNAPSHOT_META: &str = "snapshot_meta";
+const KEY_SNAPSHOT_DATA: &str = "snapshot_data";
 
 fn io_err(subject: openraft::ErrorSubject<u64>, verb: openraft::ErrorVerb, err: impl std::fmt::Display) -> StorageError<u64> {
     StorageError::IO {
@@ -379,11 +381,7 @@ impl RaftSnapshotBuilder<TypeConfig> for RedbStateMachine {
                     last_membership: sm.last_membership,
                     snapshot_id,
                 };
-                let stored = StoredSnapshot {
-                    meta: meta.clone(),
-                    data: data.clone(),
-                };
-                let bytes = serde_json::to_vec(&stored).map_err(|e| {
+                let meta_bytes = serde_json::to_vec(&meta).map_err(|e| {
                     io_err(openraft::ErrorSubject::Snapshot(None), openraft::ErrorVerb::Write, e)
                 })?;
                 let txn = db.begin_write().map_err(|e| {
@@ -393,9 +391,16 @@ impl RaftSnapshotBuilder<TypeConfig> for RedbStateMachine {
                     let mut table = txn.open_table(META_TABLE).map_err(|e| {
                         io_err(openraft::ErrorSubject::Snapshot(None), openraft::ErrorVerb::Write, e)
                     })?;
-                    table.insert(KEY_SNAPSHOT, bytes.as_slice()).map_err(|e| {
-                        io_err(openraft::ErrorSubject::Snapshot(None), openraft::ErrorVerb::Write, e)
-                    })?;
+                    table
+                        .insert(KEY_SNAPSHOT_META, meta_bytes.as_slice())
+                        .map_err(|e| {
+                            io_err(openraft::ErrorSubject::Snapshot(None), openraft::ErrorVerb::Write, e)
+                        })?;
+                    table
+                        .insert(KEY_SNAPSHOT_DATA, data.as_slice())
+                        .map_err(|e| {
+                            io_err(openraft::ErrorSubject::Snapshot(None), openraft::ErrorVerb::Write, e)
+                        })?;
                 }
                 txn.commit().map_err(|e| {
                     io_err(openraft::ErrorSubject::Snapshot(None), openraft::ErrorVerb::Write, e)
@@ -493,6 +498,23 @@ impl RaftStateMachine<TypeConfig> for RedbStateMachine {
                 let table = txn.open_table(META_TABLE).map_err(|e| {
                     io_err(openraft::ErrorSubject::Snapshot(None), openraft::ErrorVerb::Read, e)
                 })?;
+                if let (Some(meta_guard), Some(data_guard)) = (
+                    table.get(KEY_SNAPSHOT_META).map_err(|e| {
+                        io_err(openraft::ErrorSubject::Snapshot(None), openraft::ErrorVerb::Read, e)
+                    })?,
+                    table.get(KEY_SNAPSHOT_DATA).map_err(|e| {
+                        io_err(openraft::ErrorSubject::Snapshot(None), openraft::ErrorVerb::Read, e)
+                    })?,
+                ) {
+                    let meta: SnapshotMeta<u64, openraft::BasicNode> =
+                        serde_json::from_slice(meta_guard.value()).map_err(|e| {
+                            io_err(openraft::ErrorSubject::Snapshot(None), openraft::ErrorVerb::Read, e)
+                        })?;
+                    return Ok(Some(Snapshot {
+                        meta,
+                        snapshot: Box::new(Cursor::new(data_guard.value().to_vec())),
+                    }));
+                }
                 let Some(guard) = table.get(KEY_SNAPSHOT).map_err(|e| {
                     io_err(openraft::ErrorSubject::Snapshot(None), openraft::ErrorVerb::Read, e)
                 })?
