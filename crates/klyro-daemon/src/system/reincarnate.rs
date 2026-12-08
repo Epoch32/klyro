@@ -23,14 +23,7 @@ const DATA_FILES: &[&str] = &[
     "cloud-mounts.json",
 ];
 
-const SYSTEM_FILES: &[(&str, bool)] = &[
-    ("/etc/caddy/Caddyfile", false),
-    ("/etc/caddy/conf.d/klyro-routes.caddy", false),
-    ("/etc/authelia/configuration.yml", true),
-    ("/etc/authelia/users_database.yml", true),
-    ("/etc/klyro/oidc.env", true),
-    ("/etc/lldap/lldap_config.toml", true),
-];
+use klyro_core::util::REINCARNATION_SYSTEM_PATHS as SYSTEM_FILES;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReincarnationPayload {

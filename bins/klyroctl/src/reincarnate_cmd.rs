@@ -25,14 +25,7 @@ struct BundlePreview {
     system_files: BTreeMap<String, String>,
 }
 
-const ALLOWED_SYSTEM_PATHS: &[(&str, bool)] = &[
-    ("/etc/caddy/Caddyfile", false),
-    ("/etc/caddy/conf.d/klyro-routes.caddy", false),
-    ("/etc/authelia/configuration.yml", true),
-    ("/etc/authelia/users_database.yml", true),
-    ("/etc/klyro/oidc.env", true),
-    ("/etc/lldap/lldap_config.toml", true),
-];
+use klyro_core::util::REINCARNATION_SYSTEM_PATHS as ALLOWED_SYSTEM_PATHS;
 
 pub async fn run_restore(
     bundle_path: &Path,

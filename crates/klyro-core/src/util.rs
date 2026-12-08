@@ -5,6 +5,17 @@ use std::fs;
 use std::io::{self, Read as _, Seek as _, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 
+/// System configuration files included in Reincarnation backup/restore bundles,
+/// paired with whether each file contains secrets (requiring `0600` permissions).
+pub const REINCARNATION_SYSTEM_PATHS: &[(&str, bool)] = &[
+    ("/etc/caddy/Caddyfile", false),
+    ("/etc/caddy/conf.d/klyro-routes.caddy", false),
+    ("/etc/authelia/configuration.yml", true),
+    ("/etc/authelia/users_database.yml", true),
+    ("/etc/klyro/oidc.env", true),
+    ("/etc/lldap/lldap_config.toml", true),
+];
+
 /// Encodes raw bytes as lowercase hexadecimal without intermediate per-byte allocations.
 pub fn hex_encode(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
