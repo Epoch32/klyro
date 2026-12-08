@@ -31,7 +31,6 @@ pub struct DaemonConfig {
     pub node_id: u64,
     pub data_dir: PathBuf,
     pub grpc_listen: SocketAddr,
-    pub http_listen: Option<SocketAddr>,
     pub insecure: bool,
     pub bootstrap_self: bool,
     pub demo_nodes: u64,

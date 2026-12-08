@@ -60,7 +60,6 @@ async fn main() -> Result<()> {
         node_id: args.node_id,
         data_dir: args.data_dir,
         grpc_listen: args.grpc_listen,
-        http_listen: Some(args.http_listen),
         insecure: args.insecure,
         bootstrap_self: args.join.is_none(),
         demo_nodes: args.demo_nodes,
