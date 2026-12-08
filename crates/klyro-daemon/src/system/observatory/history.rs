@@ -2,7 +2,7 @@ use super::sensors::{
     compute_power_summary, load_power_pricing, poll_smart_plug_watts, sample_rapl_watts,
     scan_hwmon_sensors,
 };
-use super::ups::{load_ups_config, probe_ups_status};
+use super::ups::{load_ups_config, probe_ups_status_cached};
 use crate::system::host_manage::disk_ops::read_disk_io_stats;
 use crate::system::now_unix_ms;
 use serde::{Deserialize, Serialize};
@@ -86,11 +86,10 @@ impl MetricsHistoryManager {
     pub fn flush(&self) {
         let snapshot = {
             let st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            serde_json::to_string(&*st).ok()
+            serde_json::to_vec(&*st).ok()
         };
-        if let Some(json) = snapshot {
-            let _ = std::fs::create_dir_all(&self.data_dir);
-            let _ = std::fs::write(self.data_dir.join("metrics_history.json"), json);
+        if let Some(bytes) = snapshot {
+            let _ = klyro_core::util::write_atomic(&self.data_dir.join("metrics_history.json"), &bytes, None);
         }
     }
 
@@ -122,44 +121,82 @@ impl MetricsHistoryManager {
             let mut interval = tokio::time::interval(Duration::from_secs(30));
             loop {
                 interval.tick().await;
-                let curr = read_proc_counters();
-                let dt_s = ((curr.ts_ms.saturating_sub(prev.ts_ms)) as f64 / 1000.0).max(1.0);
-                let d_total = curr.cpu_total.saturating_sub(prev.cpu_total);
-                let d_idle = curr.cpu_idle.saturating_sub(prev.cpu_idle);
-                let cpu_pct = if d_total > 0 {
-                    (((d_total.saturating_sub(d_idle)) as f64 / d_total as f64) * 100.0)
-                        .clamp(0.0, 100.0) as f32
-                } else {
-                    0.0
+                let data_dir = mgr.data_dir.clone();
+                let Ok((
+                    next_prev,
+                    cpu_pct,
+                    mem_pct,
+                    load_1m,
+                    net_rx_bps,
+                    net_tx_bps,
+                    disk_read_bps,
+                    disk_write_bps,
+                    temp_max_c,
+                    sensor_w,
+                    pricing,
+                    ups_cfg,
+                )) = tokio::task::spawn_blocking(move || {
+                    let curr = read_proc_counters();
+                    let dt_s = ((curr.ts_ms.saturating_sub(prev.ts_ms)) as f64 / 1000.0).max(1.0);
+                    let d_total = curr.cpu_total.saturating_sub(prev.cpu_total);
+                    let d_idle = curr.cpu_idle.saturating_sub(prev.cpu_idle);
+                    let cpu_pct = if d_total > 0 {
+                        (((d_total.saturating_sub(d_idle)) as f64 / d_total as f64) * 100.0)
+                            .clamp(0.0, 100.0) as f32
+                    } else {
+                        0.0
+                    };
+                    let net_rx_bps = curr.net_rx.saturating_sub(prev.net_rx) as f64 / dt_s;
+                    let net_tx_bps = curr.net_tx.saturating_sub(prev.net_tx) as f64 / dt_s;
+
+                    let mem_pct = read_mem_pct();
+                    let load_1m = read_load_1m();
+                    let disk_io = read_disk_io_stats();
+                    let disk_read_bps: f64 = disk_io.disks.iter().map(|d| d.read_bytes_per_sec).sum();
+                    let disk_write_bps: f64 =
+                        disk_io.disks.iter().map(|d| d.write_bytes_per_sec).sum();
+
+                    let sensors = scan_hwmon_sensors();
+                    let temp_max_c = sensors
+                        .iter()
+                        .filter(|s| s.kind == "temp")
+                        .map(|s| s.value as f32)
+                        .reduce(f32::max);
+                    let hwmon_watts: f64 = sensors
+                        .iter()
+                        .filter(|s| s.kind == "power")
+                        .map(|s| s.value)
+                        .sum();
+                    let rapl_w = sample_rapl_watts().unwrap_or(0.0);
+                    let sensor_w = hwmon_watts + rapl_w;
+
+                    let pricing = load_power_pricing(&data_dir);
+                    let ups_cfg = load_ups_config(&data_dir);
+                    (
+                        curr,
+                        cpu_pct,
+                        mem_pct,
+                        load_1m,
+                        net_rx_bps,
+                        net_tx_bps,
+                        disk_read_bps,
+                        disk_write_bps,
+                        temp_max_c,
+                        sensor_w,
+                        pricing,
+                        ups_cfg,
+                    )
+                })
+                .await
+                else {
+                    break;
                 };
-                let net_rx_bps = curr.net_rx.saturating_sub(prev.net_rx) as f64 / dt_s;
-                let net_tx_bps = curr.net_tx.saturating_sub(prev.net_tx) as f64 / dt_s;
-                prev = curr;
+                prev = next_prev;
 
-                let mem_pct = read_mem_pct();
-                let load_1m = read_load_1m();
-                let disk_io = read_disk_io_stats();
-                let disk_read_bps: f64 = disk_io.disks.iter().map(|d| d.read_bytes_per_sec).sum();
-                let disk_write_bps: f64 = disk_io.disks.iter().map(|d| d.write_bytes_per_sec).sum();
-
-                let sensors = scan_hwmon_sensors();
-                let temp_max_c = sensors
-                    .iter()
-                    .filter(|s| s.kind == "temp")
-                    .map(|s| s.value as f32)
-                    .reduce(f32::max);
-                let hwmon_watts: f64 = sensors
-                    .iter()
-                    .filter(|s| s.kind == "power")
-                    .map(|s| s.value)
-                    .sum();
-                let rapl_w = sample_rapl_watts().unwrap_or(0.0);
-                let sensor_w = hwmon_watts + rapl_w;
-
-                let pricing = load_power_pricing(&mgr.data_dir);
-                let ups_cfg = load_ups_config(&mgr.data_dir);
                 let ups_w = if ups_cfg.enabled {
-                    probe_ups_status(&ups_cfg).await.realpower_watts
+                    probe_ups_status_cached(&ups_cfg, Duration::from_secs(20))
+                        .await
+                        .realpower_watts
                 } else {
                     None
                 };
@@ -184,9 +221,10 @@ impl MetricsHistoryManager {
                 });
 
                 tick_count += 1;
-                #[allow(clippy::manual_is_multiple_of)]
-                if tick_count % 10 == 0 {
-                    mgr.flush();
+                if tick_count >= 10 {
+                    tick_count = 0;
+                    let m = mgr.clone();
+                    let _ = tokio::task::spawn_blocking(move || m.flush()).await;
                 }
             }
         });

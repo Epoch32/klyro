@@ -2,9 +2,12 @@ use crate::service::ControlService;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::{OnceLock, RwLock};
+use std::time::{Duration, Instant};
 use tokio::process::Command;
 use tracing::{info, warn};
+
+static UPS_CACHE: OnceLock<RwLock<Option<(Instant, String, UpsStatusSnapshot)>>> = OnceLock::new();
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpsConfig {
@@ -227,7 +230,7 @@ pub async fn probe_ups_status(cfg: &UpsConfig) -> UpsStatusSnapshot {
     )
     .await;
 
-    match res {
+    let snap = match res {
         Ok(Ok(out)) if out.status.success() => {
             let vars = parse_upsc_output(&String::from_utf8_lossy(&out.stdout));
             snapshot_from_upsc(cfg, &vars)
@@ -271,7 +274,28 @@ pub async fn probe_ups_status(cfg: &UpsConfig) -> UpsStatusSnapshot {
             input_voltage: None,
             note: format!("Timed out contacting '{}'", cfg.ups_name),
         },
+    };
+    let cache = UPS_CACHE.get_or_init(|| RwLock::new(None));
+    if let Ok(mut guard) = cache.write() {
+        *guard = Some((Instant::now(), cfg.ups_name.clone(), snap.clone()));
     }
+    snap
+}
+
+/// Returns a cached UPS probe when fresh within `max_age` to avoid duplicate `upsc` polling.
+pub async fn probe_ups_status_cached(cfg: &UpsConfig, max_age: Duration) -> UpsStatusSnapshot {
+    if !cfg.enabled {
+        return probe_ups_status(cfg).await;
+    }
+    let cache = UPS_CACHE.get_or_init(|| RwLock::new(None));
+    if let Ok(guard) = cache.read()
+        && let Some((ts, name, snap)) = guard.as_ref()
+        && name == &cfg.ups_name
+        && ts.elapsed() < max_age
+    {
+        return snap.clone();
+    }
+    probe_ups_status(cfg).await
 }
 
 /// On-demand USB & local NUT UPS auto-detection.
@@ -322,7 +346,7 @@ pub fn spawn_ups_guardian(svc: ControlService) {
                 consecutive_critical = 0;
                 continue;
             }
-            let snap = probe_ups_status(&cfg).await;
+            let snap = probe_ups_status_cached(&cfg, Duration::from_secs(20)).await;
             let on_batt = snap.connected && (snap.state == "on_battery" || snap.state == "low_battery");
             let low_charge = snap
                 .battery_charge_pct
