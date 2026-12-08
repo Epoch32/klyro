@@ -37,6 +37,9 @@ pub struct EdgeConfig {
     pub upstreams: Vec<EdgeUpstreamRule>,
 }
 
+const MAX_CACHE_ENTRIES: usize = 1024;
+const MAX_CACHE_BYTES: usize = 128 * 1024 * 1024;
+
 #[derive(Clone)]
 struct CachedHttpResponse {
     status: StatusCode,
@@ -49,7 +52,7 @@ struct CachedHttpResponse {
 pub struct EdgeProxyState {
     pub config: Arc<EdgeConfig>,
     pub tunnels: TunnelRegistry,
-    cache: Arc<RwLock<BTreeMap<String, CachedHttpResponse>>>,
+    cache: Arc<RwLock<BTreeMap<String, Arc<CachedHttpResponse>>>>,
 }
 
 impl EdgeProxyState {
@@ -179,10 +182,18 @@ async fn handle_edge_request(
     let cache_key = format!("{host}:{path_and_query}");
 
     if cacheable {
-        if let Some(hit) = state.cache.read().expect("edge cache lock").get(&cache_key).cloned() {
-            if Instant::now() < hit.expires_at {
-                return build_response(hit.status, &hit.headers, hit.body, "HIT");
+        let now = Instant::now();
+        let hit = state
+            .cache
+            .read()
+            .expect("edge cache lock")
+            .get(&cache_key)
+            .cloned();
+        if let Some(hit) = hit {
+            if now < hit.expires_at {
+                return build_response(hit.status, &hit.headers, hit.body.clone(), "HIT");
             }
+            state.cache.write().expect("edge cache lock").remove(&cache_key);
         }
     }
 
@@ -246,19 +257,41 @@ async fn handle_edge_request(
         Err(e) => return (StatusCode::BAD_GATEWAY, e.to_string()).into_response(),
     };
 
-    if cacheable && status == StatusCode::OK {
-        state.cache.write().expect("edge cache lock").insert(
-            cache_key,
-            CachedHttpResponse {
-                status,
-                headers: headers.clone(),
-                body: resp_body.clone(),
-                expires_at: Instant::now() + state.config.cache_ttl,
-            },
-        );
+    if cacheable && status == StatusCode::OK && resp_body.len() <= MAX_CACHE_BYTES {
+        let now = Instant::now();
+        let entry = Arc::new(CachedHttpResponse {
+            status,
+            headers,
+            body: resp_body,
+            expires_at: now + state.config.cache_ttl,
+        });
+        {
+            let mut cache = state.cache.write().expect("edge cache lock");
+            cache.retain(|_, v| v.expires_at > now);
+            let mut total_bytes: usize = cache.values().map(|v| v.body.len()).sum();
+            while cache.len() >= MAX_CACHE_ENTRIES || total_bytes + entry.body.len() > MAX_CACHE_BYTES {
+                let Some(oldest_key) = cache
+                    .iter()
+                    .min_by_key(|(_, v)| v.expires_at)
+                    .map(|(k, _)| k.clone())
+                else {
+                    break;
+                };
+                if let Some(removed) = cache.remove(&oldest_key) {
+                    total_bytes = total_bytes.saturating_sub(removed.body.len());
+                }
+            }
+            cache.insert(cache_key, entry.clone());
+        }
+        return build_response(entry.status, &entry.headers, entry.body.clone(), "MISS");
     }
 
-    build_response(status, &headers, resp_body, if cacheable { "MISS" } else { "BYPASS" })
+    build_response(
+        status,
+        &headers,
+        resp_body,
+        if cacheable { "MISS" } else { "BYPASS" },
+    )
 }
 
 pub fn build_edge_router(state: EdgeProxyState) -> Router {
