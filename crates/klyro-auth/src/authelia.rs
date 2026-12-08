@@ -293,3 +293,35 @@ pub fn render_klyro_oidc_env(cfg: &AutheliaBootstrapConfig) -> String {
     }
     env
 }
+
+/// Runs `authelia crypto hash generate <algorithm>` (e.g. `"argon2"` or `"pbkdf2"`)
+/// and extracts the PHC `$argon2...` / `$pbkdf2...` digest string.
+pub async fn hash_authelia_secret(algorithm: &str, secret: &str) -> Result<String, String> {
+    let out = tokio::process::Command::new("authelia")
+        .args(["crypto", "hash", "generate", algorithm, "--password", secret])
+        .output()
+        .await
+        .map_err(|e| format!("failed to run authelia crypto hash ({algorithm}): {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "authelia {algorithm} hash failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    for line in stdout.lines() {
+        if let Some(rest) = line.strip_prefix("Digest:") {
+            let hash = rest.trim();
+            if hash.starts_with('$') {
+                return Ok(hash.to_string());
+            }
+        }
+        let trimmed = line.trim();
+        if trimmed.starts_with("$argon2") || trimmed.starts_with("$pbkdf2") {
+            return Ok(trimmed.to_string());
+        }
+    }
+    Err(format!(
+        "could not parse {algorithm} digest from authelia output: {stdout}"
+    ))
+}

@@ -7,34 +7,7 @@ use klyro_auth::{
 use std::fs;
 use std::path::Path;
 
-pub(crate) async fn hash_authelia_secret(algorithm: &str, secret: &str) -> Result<String, String> {
-    let out = tokio::process::Command::new("authelia")
-        .args(["crypto", "hash", "generate", algorithm, "--password", secret])
-        .output()
-        .await
-        .map_err(|e| format!("failed to run authelia crypto hash ({algorithm}): {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "authelia {algorithm} hash failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    for line in stdout.lines() {
-        if let Some(rest) = line.strip_prefix("Digest:") {
-            let hash = rest.trim();
-            if hash.starts_with('$') {
-                return Ok(hash.to_string());
-            }
-        }
-        if line.trim().starts_with("$argon2") || line.trim().starts_with("$pbkdf2") {
-            return Ok(line.trim().to_string());
-        }
-    }
-    Err(format!(
-        "could not parse {algorithm} digest from authelia output: {stdout}"
-    ))
-}
+pub(crate) use klyro_auth::hash_authelia_secret;
 
 fn read_existing_authelia_storage_key() -> Option<String> {
     let raw = fs::read_to_string("/etc/authelia/configuration.yml").ok()?;

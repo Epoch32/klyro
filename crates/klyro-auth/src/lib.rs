@@ -4,9 +4,9 @@ pub mod rbac;
 pub mod session;
 
 pub use authelia::{
-    AutheliaBootstrapConfig, CADDY_LOCAL_CA_PATH, is_local_domain, normalize_appliance_domain,
-    render_authelia_configuration, render_authelia_users_db, render_caddyfile,
-    render_klyro_oidc_env, session_cookie_domain,
+    AutheliaBootstrapConfig, CADDY_LOCAL_CA_PATH, hash_authelia_secret, is_local_domain,
+    normalize_appliance_domain, render_authelia_configuration, render_authelia_users_db,
+    render_caddyfile, render_klyro_oidc_env, session_cookie_domain,
 };
 pub use oidc::{OidcClient, OidcConfig, OidcDiscovery, generate_pkce_s256};
 pub use rbac::{AuthenticatedUser, GroupRoleMapping, Role};

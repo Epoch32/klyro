@@ -97,15 +97,8 @@ async fn cmd_enable_loopback(no_restart: bool, json: bool) -> Result<bool> {
             "{}\nKLYRO_OIDC_INTERNAL_URL={internal_url}\n",
             raw.trim_end()
         );
-        let tmp = format!("{OIDC_ENV_PATH}.tmp");
-        fs::write(&tmp, updated).with_context(|| format!("failed to write {tmp}"))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
-        }
-        fs::rename(&tmp, OIDC_ENV_PATH)
-            .with_context(|| format!("failed to replace {OIDC_ENV_PATH}"))?;
+        klyro_core::util::write_atomic(Path::new(OIDC_ENV_PATH), updated.as_bytes(), Some(0o600))
+            .with_context(|| format!("failed to write {OIDC_ENV_PATH}"))?;
         changed = true;
     }
 
@@ -292,30 +285,9 @@ async fn cmd_status(json: bool) -> Result<bool> {
 }
 
 async fn hash_argon2(password: &str) -> Result<String> {
-    let out = tokio::process::Command::new("authelia")
-        .args(["crypto", "hash", "generate", "argon2", "--password", password])
-        .output()
+    klyro_auth::hash_authelia_secret("argon2", password)
         .await
-        .context("failed to execute `authelia` binary — is Authelia installed?")?;
-    if !out.status.success() {
-        bail!(
-            "authelia crypto hash failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    for line in stdout.lines() {
-        if let Some(rest) = line.strip_prefix("Digest:") {
-            let digest = rest.trim();
-            if digest.starts_with('$') {
-                return Ok(digest.to_string());
-            }
-        }
-        if line.trim().starts_with("$argon2") {
-            return Ok(line.trim().to_string());
-        }
-    }
-    bail!("could not parse Argon2 digest from authelia output")
+        .map_err(|e| anyhow::anyhow!(e))
 }
 
 /// Pure function updating `users.<username>.password` in `/etc/authelia/users_database.yml`.
