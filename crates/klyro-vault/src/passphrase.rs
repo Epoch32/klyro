@@ -22,40 +22,70 @@ pub struct EncryptedBundle {
     pub ciphertext_b64: String,
 }
 
-fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
-    let mut k_block = [0u8; 64];
-    if key.len() > 64 {
-        let h = Sha256::digest(key);
-        k_block[..32].copy_from_slice(&h);
-    } else {
-        k_block[..key.len()].copy_from_slice(key);
-    }
-    let mut ipad = [0x36u8; 64];
-    let mut opad = [0x5cu8; 64];
-    for i in 0..64 {
-        ipad[i] ^= k_block[i];
-        opad[i] ^= k_block[i];
-    }
-    let mut inner = Sha256::new();
-    inner.update(ipad);
-    inner.update(data);
-    let inner_hash = inner.finalize();
+/// Precomputed RFC 2104 HMAC-SHA256 key states (`ipad` and `opad` hashed once).
+struct HmacSha256Key {
+    inner: Sha256,
+    outer: Sha256,
+}
 
-    let mut outer = Sha256::new();
-    outer.update(opad);
-    outer.update(inner_hash);
-    outer.finalize().into()
+impl HmacSha256Key {
+    fn new(key: &[u8]) -> Self {
+        let mut k_block = [0u8; 64];
+        if key.len() > 64 {
+            let h = Sha256::digest(key);
+            k_block[..32].copy_from_slice(&h);
+        } else {
+            k_block[..key.len()].copy_from_slice(key);
+        }
+        let mut ipad = [0x36u8; 64];
+        let mut opad = [0x5cu8; 64];
+        for i in 0..64 {
+            ipad[i] ^= k_block[i];
+            opad[i] ^= k_block[i];
+        }
+        let mut inner = Sha256::new();
+        inner.update(ipad);
+        let mut outer = Sha256::new();
+        outer.update(opad);
+        Self { inner, outer }
+    }
+
+    fn compute(&self, data: &[u8]) -> [u8; 32] {
+        let mut inner = self.inner.clone();
+        inner.update(data);
+        let inner_hash = inner.finalize();
+
+        let mut outer = self.outer.clone();
+        outer.update(inner_hash);
+        outer.finalize().into()
+    }
+}
+
+pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
+    HmacSha256Key::new(key).compute(data)
+}
+
+pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 /// Derives a 32-byte key via PBKDF2-HMAC-SHA256 (RFC 2898, single 32-byte block).
 fn pbkdf2_hmac_sha256(passphrase: &[u8], salt: &[u8], iterations: u32) -> Zeroizing<[u8; 32]> {
+    let hmac = HmacSha256Key::new(passphrase);
     let mut init_msg = Vec::with_capacity(salt.len() + 4);
     init_msg.extend_from_slice(salt);
     init_msg.extend_from_slice(&1u32.to_be_bytes());
-    let mut u = hmac_sha256(passphrase, &init_msg);
+    let mut u = hmac.compute(&init_msg);
     let mut out = u;
     for _ in 1..iterations.max(1) {
-        u = hmac_sha256(passphrase, &u);
+        u = hmac.compute(&u);
         for i in 0..32 {
             out[i] ^= u[i];
         }
@@ -78,8 +108,7 @@ pub fn encrypt_with_passphrase(
     rand::rngs::OsRng.fill_bytes(&mut nonce_bytes);
 
     let key = pbkdf2_hmac_sha256(passphrase.as_bytes(), &salt, DEFAULT_PBKDF2_ITERATIONS);
-    let cipher = Aes256Gcm::new_from_slice(&*key)
-        .map_err(|e| VaultError::Crypto(format!("aes init: {e}")))?;
+    let cipher = Aes256Gcm::new((&*key).into());
     let ciphertext = cipher
         .encrypt(
             Nonce::from_slice(&nonce_bytes),
@@ -124,8 +153,7 @@ pub fn decrypt_with_passphrase(
     }
 
     let key = pbkdf2_hmac_sha256(passphrase.as_bytes(), &salt, bundle.iterations);
-    let cipher = Aes256Gcm::new_from_slice(&*key)
-        .map_err(|e| VaultError::Crypto(format!("aes init: {e}")))?;
+    let cipher = Aes256Gcm::new((&*key).into());
     cipher
         .decrypt(
             Nonce::from_slice(&nonce_bytes),

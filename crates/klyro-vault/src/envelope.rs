@@ -40,15 +40,18 @@ impl MasterKey {
 
     /// Loads an existing base64-encoded master key from disk or generates one with `0600` perms.
     pub fn load_or_create(path: &Path) -> Result<Self, VaultError> {
-        if path.exists() {
-            let encoded = fs::read_to_string(path)?;
-            let decoded = B64
-                .decode(encoded.trim())
-                .map_err(|e| VaultError::Crypto(format!("invalid master key encoding: {e}")))?;
-            let bytes: [u8; 32] = decoded
-                .try_into()
-                .map_err(|_| VaultError::Crypto("master key must be exactly 32 bytes".into()))?;
-            return Ok(Self(bytes));
+        match fs::read_to_string(path) {
+            Ok(encoded) => {
+                let decoded = B64
+                    .decode(encoded.trim())
+                    .map_err(|e| VaultError::Crypto(format!("invalid master key encoding: {e}")))?;
+                let bytes: [u8; 32] = decoded
+                    .try_into()
+                    .map_err(|_| VaultError::Crypto("master key must be exactly 32 bytes".into()))?;
+                return Ok(Self(bytes));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
         }
 
         if let Some(parent) = path.parent() {
@@ -67,7 +70,12 @@ impl MasterKey {
 }
 
 fn hex_prefix(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    use std::fmt::Write;
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        let _ = write!(out, "{b:02x}");
+    }
+    out
 }
 
 /// Symmetric AEAD suite tagged on every [`SealedSecret`] for crypto-agility.
@@ -112,8 +120,7 @@ impl Vault {
         rng.fill_bytes(&mut dek_nonce);
         rng.fill_bytes(&mut data_nonce);
 
-        let kek_cipher = Aes256Gcm::new_from_slice(&self.master.0)
-            .map_err(|e| VaultError::Crypto(e.to_string()))?;
+        let kek_cipher = Aes256Gcm::new((&self.master.0).into());
         let wrapped_dek = kek_cipher
             .encrypt(
                 Nonce::from_slice(&dek_nonce),
@@ -156,11 +163,7 @@ impl Vault {
                 sealed.version
             )));
         }
-        match sealed.cipher {
-            CipherSuite::Aes256Gcm => {}
-        }
-        let kek_cipher = Aes256Gcm::new_from_slice(&self.master.0)
-            .map_err(|e| VaultError::Crypto(e.to_string()))?;
+        let kek_cipher = Aes256Gcm::new((&self.master.0).into());
         let mut dek = kek_cipher
             .decrypt(
                 Nonce::from_slice(&sealed.dek_nonce),

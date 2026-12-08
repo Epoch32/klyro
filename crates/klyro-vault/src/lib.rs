@@ -4,7 +4,8 @@ pub mod pki;
 
 pub use envelope::{CipherSuite, MasterKey, SealedSecret, Vault};
 pub use passphrase::{
-    EncryptedBundle, RECOVERY_BUNDLE_MAGIC, decrypt_with_passphrase, encrypt_with_passphrase,
+    EncryptedBundle, RECOVERY_BUNDLE_MAGIC, ct_eq, decrypt_with_passphrase,
+    encrypt_with_passphrase, hmac_sha256,
 };
 pub use pki::{ClusterCa, IssuedCert};
 
