@@ -75,46 +75,6 @@ pub(crate) fn ensure_authelia_systemd_unit() -> Result<(), String> {
         .map_err(|e| format!("write authelia.service: {e}"))
 }
 
-const DEFAULT_INTERNAL_OIDC_URL: &str = "http://127.0.0.1:9091/authelia";
-
-/// Ensures `KLYRO_OIDC_INTERNAL_URL` is present when `KLYRO_OIDC_ISSUER` is configured,
-/// returning `Some(updated)` if a change is needed or `None` if already present / unconfigured.
-pub fn ensure_oidc_env_loopback(raw: &str) -> Option<String> {
-    let has_issuer = raw
-        .lines()
-        .any(|l| l.trim().starts_with("KLYRO_OIDC_ISSUER="));
-    let has_internal = raw
-        .lines()
-        .any(|l| l.trim().starts_with("KLYRO_OIDC_INTERNAL_URL="));
-    if !has_issuer || has_internal {
-        return None;
-    }
-    let mut out = raw.trim_end().to_string();
-    out.push_str(&format!("\nKLYRO_OIDC_INTERNAL_URL={DEFAULT_INTERNAL_OIDC_URL}\n"));
-    Some(out)
-}
-
-/// Best-effort upgrade of `/etc/klyro/oidc.env` to include loopback OIDC URL.
-pub(crate) fn ensure_local_oidc_loopback() -> bool {
-    let path = Path::new("/etc/klyro/oidc.env");
-    let Ok(raw) = fs::read_to_string(path) else {
-        return false;
-    };
-    let Some(updated) = ensure_oidc_env_loopback(&raw) else {
-        return false;
-    };
-    let tmp = "/etc/klyro/oidc.env.tmp";
-    if fs::write(tmp, updated).is_ok() {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(tmp, fs::Permissions::from_mode(0o600));
-        }
-        return fs::rename(tmp, path).is_ok();
-    }
-    false
-}
-
 /// Replaces the `authentication_backend:` file block in a freshly rendered Authelia config
 /// with the active LLDAP block so re-bootstrapping SSO never drops an existing LLDAP directory.
 pub fn apply_lldap_backend_override(
@@ -486,15 +446,6 @@ pub async fn control_host_service(
 mod tests {
     use super::*;
     use crate::system::authelia::lldap::LldapStoredState;
-
-    #[test]
-    fn appends_loopback_oidc_url_once_when_missing() {
-        let env = "KLYRO_OIDC_ISSUER=https://example.com/authelia\nKLYRO_OIDC_CLIENT_ID=klyro-ui\n";
-        let upgraded = ensure_oidc_env_loopback(env).expect("should append");
-        assert!(upgraded.contains("KLYRO_OIDC_INTERNAL_URL=http://127.0.0.1:9091/authelia"));
-        assert!(ensure_oidc_env_loopback(&upgraded).is_none());
-        assert!(ensure_oidc_env_loopback("# empty\n").is_none());
-    }
 
     #[test]
     fn preserves_lldap_backend_when_rendering_bootstrap_config() {
