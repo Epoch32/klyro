@@ -9,6 +9,9 @@ use openraft::raft::{
     VoteRequest, VoteResponse,
 };
 use openraft::{BasicNode, Raft};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use std::future::Future;
 use tonic::transport::{Channel, ClientTlsConfig};
 use tonic::{Request, Response, Status};
 
@@ -48,6 +51,48 @@ impl GrpcRaftClient {
         }
         Ok(self.cached.as_mut().expect("cached client"))
     }
+
+    async fn call_json<Req, Resp, E>(
+        &mut self,
+        rpc: &Req,
+        kind: RaftRpcKind,
+    ) -> Result<Resp, Box<RPCError<u64, BasicNode, E>>>
+    where
+        Req: Serialize,
+        Resp: DeserializeOwned,
+        E: std::error::Error + 'static,
+    {
+        let json = serde_json::to_vec(rpc)
+            .map_err(|e| Box::new(RPCError::Network(NetworkError::new(&e))))?;
+        let client = self
+            .client()
+            .await
+            .map_err(|e| Box::new(RPCError::Unreachable(Unreachable::new(&e))))?;
+        let payload = RaftPayload { json };
+        let res = match kind {
+            RaftRpcKind::AppendEntries => client.append_entries(payload).await,
+            RaftRpcKind::InstallSnapshot => client.install_snapshot(payload).await,
+            RaftRpcKind::Vote => client.vote(payload).await,
+        };
+        let resp = match res {
+            Ok(r) => r.into_inner(),
+            Err(e) => {
+                self.cached = None;
+                return Err(Box::new(RPCError::Network(NetworkError::new(
+                    &std::io::Error::other(e.to_string()),
+                ))));
+            }
+        };
+        serde_json::from_slice(&resp.json)
+            .map_err(|e| Box::new(RPCError::Network(NetworkError::new(&e))))
+    }
+}
+
+#[derive(Clone, Copy)]
+enum RaftRpcKind {
+    AppendEntries,
+    InstallSnapshot,
+    Vote,
 }
 
 impl RaftNetworkFactory<TypeConfig> for GrpcRaftNetworkFactory {
@@ -75,21 +120,9 @@ impl RaftNetwork<TypeConfig> for GrpcRaftClient {
         rpc: AppendEntriesRequest<TypeConfig>,
         _option: RPCOption,
     ) -> Result<AppendEntriesResponse<u64>, RPCError<u64, BasicNode, RaftError<u64>>> {
-        let json = serde_json::to_vec(&rpc)
-            .map_err(|e| RPCError::Network(NetworkError::new(&e)))?;
-        let client = self
-            .client()
+        self.call_json(&rpc, RaftRpcKind::AppendEntries)
             .await
-            .map_err(|e| RPCError::Unreachable(Unreachable::new(&e)))?;
-        let resp = client
-            .append_entries(RaftPayload { json })
-            .await
-            .map_err(|e| {
-                self.cached = None;
-                RPCError::Network(NetworkError::new(&std::io::Error::other(e.to_string())))
-            })?
-            .into_inner();
-        serde_json::from_slice(&resp.json).map_err(|e| RPCError::Network(NetworkError::new(&e)))
+            .map_err(|e| *e)
     }
 
     async fn install_snapshot(
@@ -100,21 +133,9 @@ impl RaftNetwork<TypeConfig> for GrpcRaftClient {
         InstallSnapshotResponse<u64>,
         RPCError<u64, BasicNode, RaftError<u64, InstallSnapshotError>>,
     > {
-        let json = serde_json::to_vec(&rpc)
-            .map_err(|e| RPCError::Network(NetworkError::new(&e)))?;
-        let client = self
-            .client()
+        self.call_json(&rpc, RaftRpcKind::InstallSnapshot)
             .await
-            .map_err(|e| RPCError::Unreachable(Unreachable::new(&e)))?;
-        let resp = client
-            .install_snapshot(RaftPayload { json })
-            .await
-            .map_err(|e| {
-                self.cached = None;
-                RPCError::Network(NetworkError::new(&std::io::Error::other(e.to_string())))
-            })?
-            .into_inner();
-        serde_json::from_slice(&resp.json).map_err(|e| RPCError::Network(NetworkError::new(&e)))
+            .map_err(|e| *e)
     }
 
     async fn vote(
@@ -122,21 +143,9 @@ impl RaftNetwork<TypeConfig> for GrpcRaftClient {
         rpc: VoteRequest<u64>,
         _option: RPCOption,
     ) -> Result<VoteResponse<u64>, RPCError<u64, BasicNode, RaftError<u64>>> {
-        let json = serde_json::to_vec(&rpc)
-            .map_err(|e| RPCError::Network(NetworkError::new(&e)))?;
-        let client = self
-            .client()
+        self.call_json(&rpc, RaftRpcKind::Vote)
             .await
-            .map_err(|e| RPCError::Unreachable(Unreachable::new(&e)))?;
-        let resp = client
-            .vote(RaftPayload { json })
-            .await
-            .map_err(|e| {
-                self.cached = None;
-                RPCError::Network(NetworkError::new(&std::io::Error::other(e.to_string())))
-            })?
-            .into_inner();
-        serde_json::from_slice(&resp.json).map_err(|e| RPCError::Network(NetworkError::new(&e)))
+            .map_err(|e| *e)
     }
 }
 
@@ -152,48 +161,49 @@ impl RaftRpcService {
     }
 }
 
+async fn handle_json_rpc<Req, Resp, E, F, Fut>(
+    request: Request<RaftPayload>,
+    op: F,
+) -> Result<Response<RaftPayload>, Box<Status>>
+where
+    Req: DeserializeOwned,
+    Resp: Serialize,
+    E: std::fmt::Display,
+    F: FnOnce(Req) -> Fut,
+    Fut: Future<Output = Result<Resp, E>>,
+{
+    let rpc: Req = serde_json::from_slice(&request.into_inner().json)
+        .map_err(|e| Box::new(Status::invalid_argument(e.to_string())))?;
+    let resp = op(rpc)
+        .await
+        .map_err(|e| Box::new(Status::internal(e.to_string())))?;
+    let json = serde_json::to_vec(&resp).map_err(|e| Box::new(Status::internal(e.to_string())))?;
+    Ok(Response::new(RaftPayload { json }))
+}
+
 #[tonic::async_trait]
 impl RaftInternal for RaftRpcService {
     async fn append_entries(
         &self,
         request: Request<RaftPayload>,
     ) -> Result<Response<RaftPayload>, Status> {
-        let rpc: AppendEntriesRequest<TypeConfig> = serde_json::from_slice(&request.into_inner().json)
-            .map_err(|e| Status::invalid_argument(e.to_string()))?;
-        let resp = self
-            .raft
-            .append_entries(rpc)
+        handle_json_rpc(request, |rpc| self.raft.append_entries(rpc))
             .await
-            .map_err(|e| Status::internal(e.to_string()))?;
-        let json = serde_json::to_vec(&resp).map_err(|e| Status::internal(e.to_string()))?;
-        Ok(Response::new(RaftPayload { json }))
+            .map_err(|e| *e)
     }
 
     async fn vote(&self, request: Request<RaftPayload>) -> Result<Response<RaftPayload>, Status> {
-        let rpc: VoteRequest<u64> = serde_json::from_slice(&request.into_inner().json)
-            .map_err(|e| Status::invalid_argument(e.to_string()))?;
-        let resp = self
-            .raft
-            .vote(rpc)
+        handle_json_rpc(request, |rpc| self.raft.vote(rpc))
             .await
-            .map_err(|e| Status::internal(e.to_string()))?;
-        let json = serde_json::to_vec(&resp).map_err(|e| Status::internal(e.to_string()))?;
-        Ok(Response::new(RaftPayload { json }))
+            .map_err(|e| *e)
     }
 
     async fn install_snapshot(
         &self,
         request: Request<RaftPayload>,
     ) -> Result<Response<RaftPayload>, Status> {
-        let rpc: InstallSnapshotRequest<TypeConfig> =
-            serde_json::from_slice(&request.into_inner().json)
-                .map_err(|e| Status::invalid_argument(e.to_string()))?;
-        let resp = self
-            .raft
-            .install_snapshot(rpc)
+        handle_json_rpc(request, |rpc| self.raft.install_snapshot(rpc))
             .await
-            .map_err(|e| Status::internal(e.to_string()))?;
-        let json = serde_json::to_vec(&resp).map_err(|e| Status::internal(e.to_string()))?;
-        Ok(Response::new(RaftPayload { json }))
+            .map_err(|e| *e)
     }
 }
