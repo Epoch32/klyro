@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
-use wasmtime::{Caller, Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder};
+use wasmtime::{
+    Caller, Config, Engine, InstancePre, Linker, Module, Store, StoreLimits, StoreLimitsBuilder,
+};
 
 #[derive(Debug, Clone)]
 pub struct EdgeLimits {
@@ -48,11 +51,12 @@ struct EdgeState {
 }
 
 #[derive(Clone)]
-pub struct CompiledEdgeModule(Module);
+pub struct CompiledEdgeModule(InstancePre<EdgeState>);
 
 #[derive(Clone)]
 pub struct EdgeWorkerHost {
     engine: Engine,
+    linker: Arc<Linker<EdgeState>>,
     limits: EdgeLimits,
 }
 
@@ -61,17 +65,27 @@ impl EdgeWorkerHost {
         let mut cfg = Config::new();
         cfg.consume_fuel(true);
         let engine = Engine::new(&cfg).map_err(|e| format!("wasmtime engine init: {e}"))?;
-        Ok(Self { engine, limits })
+        let mut linker: Linker<EdgeState> = Linker::new(&engine);
+        bind_host_fns(&mut linker)?;
+        Ok(Self {
+            engine,
+            linker: Arc::new(linker),
+            limits,
+        })
     }
 
-    /// Compiles raw `.wasm` bytes or WAT text into a validated `CompiledEdgeModule`.
+    /// Compiles and pre-links raw `.wasm` bytes or WAT text into a validated `CompiledEdgeModule`.
     pub fn compile(&self, wasm_or_wat: &[u8]) -> Result<CompiledEdgeModule, String> {
         let module = Module::new(&self.engine, wasm_or_wat)
             .map_err(|e| format!("WASM/WAT compile error: {e}"))?;
         if module.get_export("handle").is_none() {
             return Err("WASM module must export a `handle` function (`(export \"handle\" ...)`)".into());
         }
-        Ok(CompiledEdgeModule(module))
+        let pre = self
+            .linker
+            .instantiate_pre(&module)
+            .map_err(|e| format!("WASM link error: {e}"))?;
+        Ok(CompiledEdgeModule(pre))
     }
 
     pub fn invoke(
@@ -81,7 +95,6 @@ impl EdgeWorkerHost {
         env: BTreeMap<String, String>,
         kv: BTreeMap<String, String>,
     ) -> Result<EdgeResponse, String> {
-        let module = &module.0;
         let start = Instant::now();
         let limits = StoreLimitsBuilder::new()
             .memory_size(self.limits.max_memory_bytes)
@@ -102,11 +115,9 @@ impl EdgeWorkerHost {
             .set_fuel(self.limits.max_fuel)
             .map_err(|e| format!("set_fuel failed: {e}"))?;
 
-        let mut linker: Linker<EdgeState> = Linker::new(&self.engine);
-        bind_host_fns(&mut linker)?;
-
-        let instance = linker
-            .instantiate(&mut store, module)
+        let instance = module
+            .0
+            .instantiate(&mut store)
             .map_err(|e| format!("WASM instantiate error: {e}"))?;
         let handle = instance
             .get_typed_func::<(), i32>(&mut store, "handle")
@@ -137,27 +148,70 @@ impl EdgeWorkerHost {
     }
 }
 
-fn read_guest_bytes(caller: &mut Caller<'_, EdgeState>, ptr: i32, len: i32) -> Option<Vec<u8>> {
+fn guest_slice(mem: &[u8], ptr: i32, len: i32) -> Option<&[u8]> {
     if ptr < 0 || !(0..=1_048_576).contains(&len) {
         return None;
     }
-    let mem = caller.get_export("memory")?.into_memory()?;
-    let mut buf = vec![0u8; len as usize];
-    mem.read(caller, ptr as usize, &mut buf).ok()?;
-    Some(buf)
+    let start = ptr as usize;
+    let end = start.checked_add(len as usize)?;
+    mem.get(start..end)
 }
 
-fn write_guest_bytes(caller: &mut Caller<'_, EdgeState>, ptr: i32, cap: i32, data: &[u8]) -> i32 {
+fn write_from_state(
+    caller: &mut Caller<'_, EdgeState>,
+    ptr: i32,
+    cap: i32,
+    select: impl FnOnce(&EdgeState) -> Option<&[u8]>,
+) -> i32 {
     if ptr < 0 || cap <= 0 {
         return -1;
     }
     let Some(mem) = caller.get_export("memory").and_then(|e| e.into_memory()) else {
         return -1;
     };
-    let n = data.len().min(cap as usize);
-    if mem.write(caller, ptr as usize, &data[..n]).is_err() {
+    let (mem_bytes, state) = mem.data_and_store_mut(caller);
+    let Some(src) = select(state) else {
+        return -1;
+    };
+    let n = src.len().min(cap as usize);
+    let start = ptr as usize;
+    let Some(dst) = mem_bytes.get_mut(start..start.saturating_add(n)) else {
+        return -1;
+    };
+    dst.copy_from_slice(&src[..n]);
+    n as i32
+}
+
+fn lookup_to_guest(
+    caller: &mut Caller<'_, EdgeState>,
+    k_ptr: i32,
+    k_len: i32,
+    out_ptr: i32,
+    out_cap: i32,
+    map_fn: impl FnOnce(&EdgeState) -> &BTreeMap<String, String>,
+) -> i32 {
+    if out_ptr < 0 || out_cap <= 0 {
         return -1;
     }
+    let Some(mem) = caller.get_export("memory").and_then(|e| e.into_memory()) else {
+        return -1;
+    };
+    let (mem_bytes, state) = mem.data_and_store_mut(caller);
+    let Some(k_bytes) = guest_slice(mem_bytes, k_ptr, k_len) else {
+        return -1;
+    };
+    let Ok(key) = std::str::from_utf8(k_bytes) else {
+        return -1;
+    };
+    let Some(val) = map_fn(state).get(key) else {
+        return -1;
+    };
+    let n = val.len().min(out_cap as usize);
+    let start = out_ptr as usize;
+    let Some(dst) = mem_bytes.get_mut(start..start.saturating_add(n)) else {
+        return -1;
+    };
+    dst.copy_from_slice(&val.as_bytes()[..n]);
     n as i32
 }
 
@@ -172,20 +226,25 @@ fn bind_host_fns(linker: &mut Linker<EdgeState>) -> Result<(), String> {
 
     linker
         .func_wrap("klyro", "resp_content_type", |mut c: Caller<'_, EdgeState>, ptr: i32, len: i32| {
-            if let Some(bytes) = read_guest_bytes(&mut c, ptr, len)
-                && let Ok(s) = String::from_utf8(bytes)
-            {
-                c.data_mut().content_type = s;
+            if let Some(mem) = c.get_export("memory").and_then(|e| e.into_memory()) {
+                let (mem_bytes, state) = mem.data_and_store_mut(&mut c);
+                if let Some(bytes) = guest_slice(mem_bytes, ptr, len)
+                    && let Ok(s) = std::str::from_utf8(bytes)
+                {
+                    state.content_type = s.to_owned();
+                }
             }
         })
         .map_err(|e| e.to_string())?;
 
     linker
         .func_wrap("klyro", "resp_write", |mut c: Caller<'_, EdgeState>, ptr: i32, len: i32| {
-            if let Some(bytes) = read_guest_bytes(&mut c, ptr, len) {
-                let body = &mut c.data_mut().resp_body;
-                if body.len().saturating_add(bytes.len()) <= 4 * 1024 * 1024 {
-                    body.extend_from_slice(&bytes);
+            if let Some(mem) = c.get_export("memory").and_then(|e| e.into_memory()) {
+                let (mem_bytes, state) = mem.data_and_store_mut(&mut c);
+                if let Some(bytes) = guest_slice(mem_bytes, ptr, len)
+                    && state.resp_body.len().saturating_add(bytes.len()) <= 4 * 1024 * 1024
+                {
+                    state.resp_body.extend_from_slice(bytes);
                 }
             }
         })
@@ -193,22 +252,19 @@ fn bind_host_fns(linker: &mut Linker<EdgeState>) -> Result<(), String> {
 
     linker
         .func_wrap("klyro", "req_method", |mut c: Caller<'_, EdgeState>, ptr: i32, cap: i32| -> i32 {
-            let bytes = c.data().req.method.as_bytes().to_vec();
-            write_guest_bytes(&mut c, ptr, cap, &bytes)
+            write_from_state(&mut c, ptr, cap, |s| Some(s.req.method.as_bytes()))
         })
         .map_err(|e| e.to_string())?;
 
     linker
         .func_wrap("klyro", "req_path", |mut c: Caller<'_, EdgeState>, ptr: i32, cap: i32| -> i32 {
-            let bytes = c.data().req.path.as_bytes().to_vec();
-            write_guest_bytes(&mut c, ptr, cap, &bytes)
+            write_from_state(&mut c, ptr, cap, |s| Some(s.req.path.as_bytes()))
         })
         .map_err(|e| e.to_string())?;
 
     linker
         .func_wrap("klyro", "req_body", |mut c: Caller<'_, EdgeState>, ptr: i32, cap: i32| -> i32 {
-            let bytes = c.data().req.body.clone();
-            write_guest_bytes(&mut c, ptr, cap, &bytes)
+            write_from_state(&mut c, ptr, cap, |s| Some(s.req.body.as_slice()))
         })
         .map_err(|e| e.to_string())?;
 
@@ -217,16 +273,7 @@ fn bind_host_fns(linker: &mut Linker<EdgeState>) -> Result<(), String> {
             "klyro",
             "env_get",
             |mut c: Caller<'_, EdgeState>, k_ptr: i32, k_len: i32, out_ptr: i32, out_cap: i32| -> i32 {
-                let Some(k_bytes) = read_guest_bytes(&mut c, k_ptr, k_len) else {
-                    return -1;
-                };
-                let Ok(key) = String::from_utf8(k_bytes) else {
-                    return -1;
-                };
-                let Some(val) = c.data().env.get(&key).cloned() else {
-                    return -1;
-                };
-                write_guest_bytes(&mut c, out_ptr, out_cap, val.as_bytes())
+                lookup_to_guest(&mut c, k_ptr, k_len, out_ptr, out_cap, |s| &s.env)
             },
         )
         .map_err(|e| e.to_string())?;
@@ -236,16 +283,7 @@ fn bind_host_fns(linker: &mut Linker<EdgeState>) -> Result<(), String> {
             "klyro",
             "kv_get",
             |mut c: Caller<'_, EdgeState>, k_ptr: i32, k_len: i32, out_ptr: i32, out_cap: i32| -> i32 {
-                let Some(k_bytes) = read_guest_bytes(&mut c, k_ptr, k_len) else {
-                    return -1;
-                };
-                let Ok(key) = String::from_utf8(k_bytes) else {
-                    return -1;
-                };
-                let Some(val) = c.data().kv.get(&key).cloned() else {
-                    return -1;
-                };
-                write_guest_bytes(&mut c, out_ptr, out_cap, val.as_bytes())
+                lookup_to_guest(&mut c, k_ptr, k_len, out_ptr, out_cap, |s| &s.kv)
             },
         )
         .map_err(|e| e.to_string())?;
@@ -255,18 +293,23 @@ fn bind_host_fns(linker: &mut Linker<EdgeState>) -> Result<(), String> {
             "klyro",
             "kv_set",
             |mut c: Caller<'_, EdgeState>, k_ptr: i32, k_len: i32, v_ptr: i32, v_len: i32| -> i32 {
-                let Some(k_bytes) = read_guest_bytes(&mut c, k_ptr, k_len) else {
+                let Some(mem) = c.get_export("memory").and_then(|e| e.into_memory()) else {
                     return -1;
                 };
-                let Some(v_bytes) = read_guest_bytes(&mut c, v_ptr, v_len) else {
-                    return -1;
-                };
-                let (Ok(key), Ok(val)) = (String::from_utf8(k_bytes), String::from_utf8(v_bytes))
+                let (mem_bytes, state) = mem.data_and_store_mut(&mut c);
+                let (Some(k_bytes), Some(v_bytes)) =
+                    (guest_slice(mem_bytes, k_ptr, k_len), guest_slice(mem_bytes, v_ptr, v_len))
                 else {
                     return -1;
                 };
-                c.data_mut().kv.insert(key.clone(), val.clone());
-                c.data_mut().kv_updates.insert(key, val);
+                let (Ok(key), Ok(val)) = (std::str::from_utf8(k_bytes), std::str::from_utf8(v_bytes))
+                else {
+                    return -1;
+                };
+                let key = key.to_owned();
+                let val = val.to_owned();
+                state.kv.insert(key.clone(), val.clone());
+                state.kv_updates.insert(key, val);
                 0
             },
         )
