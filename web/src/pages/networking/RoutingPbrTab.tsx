@@ -12,19 +12,13 @@ import {
 } from "../../apiRouter";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { isAdmin, refreshNetworking } from "../../store";
+import { fmtBytes } from "../../utils/format";
 import {
   KernelTablesPanel,
   PolicyRouteModal,
   StaticRouteModal,
   VpnGatewayModal
 } from "./RoutingPbrModals";
-
-function fmtBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MiB`;
-  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GiB`;
-}
 
 export function RoutingPbrTab() {
   const busy = signal(false);

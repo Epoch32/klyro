@@ -27,17 +27,7 @@ function fmtTime(date = new Date()): string {
   return `${m}:${s}`;
 }
 
-export function fmtMem(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  const gib = bytes / (1024 * 1024 * 1024);
-  if (gib >= 1024) return `${(gib / 1024).toFixed(2)} TiB`;
-  if (gib >= 1) return `${gib.toFixed(1)} GiB`;
-  const mib = bytes / (1024 * 1024);
-  if (mib >= 1) return `${Math.round(mib)} MiB`;
-  const kib = bytes / 1024;
-  if (kib >= 1) return `${Math.round(kib)} KiB`;
-  return `${bytes} B`;
-}
+export { fmtBytes as fmtMem } from "./utils/format";
 
 export function fmtUptime(secs: number): string {
   if (!secs || secs < 60) return `${secs || 0}s`;

@@ -2,14 +2,9 @@ import { Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import { Activity, RefreshCw } from "lucide-react";
 import { observatoryApi, type MetricPoint } from "../../api/observatory";
+import { fmtRate } from "../../utils/format";
 
 type RangeKey = "1h" | "6h" | "24h" | "7d" | "30d";
-
-function fmtRate(bps: number): string {
-  if (bps >= 1024 * 1024) return `${(bps / (1024 * 1024)).toFixed(1)} MB/s`;
-  if (bps >= 1024) return `${(bps / 1024).toFixed(0)} KB/s`;
-  return `${Math.round(bps)} B/s`;
-}
 
 function buildSvgPaths(values: number[], minVal: number, maxVal: number): { line: string; area: string } {
   const w = 360;

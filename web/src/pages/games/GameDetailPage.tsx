@@ -23,18 +23,10 @@ import { askConfirm } from "../../components/ConfirmDialog";
 import { CopyChip } from "../../components/CopyChip";
 import { WebTerminal } from "../../components/WebTerminal";
 import { canOperate, gamesRev, host, taskDrawerOpen } from "../../store";
+import { fmtBytes as fmtSteamBytes } from "../../utils/format";
 import { createUrlTab } from "../../utils/urlTab";
 import { GameFilesTab } from "./GameFilesTab";
 import { GameSettingsTab } from "./GameSettingsTab";
-
-function fmtSteamBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  const gib = 1024 * 1024 * 1024;
-  const mib = 1024 * 1024;
-  if (bytes >= gib) return `${(bytes / gib).toFixed(2)} GiB`;
-  if (bytes >= mib) return `${(bytes / mib).toFixed(1)} MiB`;
-  return `${Math.round(bytes / 1024)} KiB`;
-}
 
 export function GameDetailPage() {
   const params = useParams();

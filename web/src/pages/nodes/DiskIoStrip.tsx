@@ -8,13 +8,7 @@ import {
   type LuksVolumeInfo
 } from "../../api/diskOps";
 import { installHostComponent, isAdmin, refreshStorage } from "../../store";
-
-function fmtRate(bytesPerSec: number): string {
-  if (bytesPerSec >= 1024 * 1024 * 1024) return `${(bytesPerSec / (1024 ** 3)).toFixed(2)} GB/s`;
-  if (bytesPerSec >= 1024 * 1024) return `${(bytesPerSec / (1024 ** 2)).toFixed(1)} MB/s`;
-  if (bytesPerSec >= 1024) return `${(bytesPerSec / 1024).toFixed(0)} KB/s`;
-  return `${Math.round(bytesPerSec)} B/s`;
-}
+import { fmtRate } from "../../utils/format";
 
 export function DiskIoStrip(props: { onChanged?: () => void }) {
   const ioRows = signal<DiskIoEntry[]>([]);

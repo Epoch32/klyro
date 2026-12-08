@@ -7,12 +7,10 @@ import {
   type UpsDetectResult
 } from "../../api/observatory";
 import { installHostComponent, isAdmin } from "../../store";
+import { fmtDuration } from "../../utils/format";
 
 function fmtRuntime(secs: number | null | undefined): string {
-  if (typeof secs !== "number" || secs <= 0) return "—";
-  const m = Math.floor(secs / 60);
-  const s = secs % 60;
-  return `${m}m ${s}s`;
+  return typeof secs === "number" && secs > 0 ? fmtDuration(secs) : "—";
 }
 
 export function UpsTab(props: {

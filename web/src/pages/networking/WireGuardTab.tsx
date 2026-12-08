@@ -18,6 +18,7 @@ import {
   type WireGuardSnapshot
 } from "../../api";
 import { askConfirm } from "../../components/ConfirmDialog";
+import { downloadBlob } from "../../utils/format";
 import { CopyChip } from "../../components/CopyChip";
 import { Modal } from "../../components/Modal";
 import { QrCode } from "../../components/QrCode";
@@ -174,14 +175,8 @@ export function WireGuardTab() {
   }
 
   function downloadConf(bundle: CreatedWireGuardPeerBundle) {
-    const blob = new Blob([bundle.client_config], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
     const safe = bundle.peer.name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-") || "klyro-vpn";
-    a.href = url;
-    a.download = `${safe}.conf`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(`${safe}.conf`, bundle.client_config, "text/plain;charset=utf-8");
   }
 
   async function copyConf(text: string) {

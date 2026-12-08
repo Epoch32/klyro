@@ -2,31 +2,7 @@ import { For, Show, computed, signal } from "@epoch32/visage";
 import { Activity, CheckCircle2, ChevronDown, ChevronRight, Loader2, X, XCircle } from "lucide-react";
 import type { TaskRecord } from "../api";
 import { fmtAgo, runningTasksCount, taskDrawerOpen, tasks } from "../store";
-
-function fmtBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return "0 B";
-  const gib = 1024 * 1024 * 1024;
-  const mib = 1024 * 1024;
-  const kib = 1024;
-  if (bytes >= gib) return `${(bytes / gib).toFixed(2)} GiB`;
-  if (bytes >= mib) return `${(bytes / mib).toFixed(1)} MiB`;
-  if (bytes >= kib) return `${Math.round(bytes / kib)} KiB`;
-  return `${bytes} B`;
-}
-
-function fmtSpeed(bps: number): string {
-  if (bps >= 1024 * 1024) return `${(bps / (1024 * 1024)).toFixed(1)} MB/s`;
-  if (bps >= 1024) return `${Math.round(bps / 1024)} KB/s`;
-  return `${bps} B/s`;
-}
-
-function fmtEta(secs: number): string {
-  if (secs <= 0) return "<1s";
-  if (secs < 60) return `${secs}s`;
-  const m = Math.floor(secs / 60);
-  const s = secs % 60;
-  return s > 0 ? `${m}m ${s}s` : `${m}m`;
-}
+import { fmtBytes, fmtDuration as fmtEta, fmtRate as fmtSpeed } from "../utils/format";
 
 function TaskCard({
   initial,

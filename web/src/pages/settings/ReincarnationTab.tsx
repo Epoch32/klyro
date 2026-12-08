@@ -4,6 +4,7 @@ import { Download, RotateCcw, Shield, Upload } from "lucide-react";
 import { apiFetch as req } from "../../api";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { isAdmin, refreshCore } from "../../store";
+import { downloadBlob } from "../../utils/format";
 import { bindSelectValue } from "../../utils/selectSync";
 
 interface RecoverySummary {
@@ -71,13 +72,7 @@ export function ReincarnationTab() {
         })
       });
 
-      const blob = new Blob([JSON.stringify(res.bundle, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = res.filename;
-      a.click();
-      URL.revokeObjectURL(url);
+      downloadBlob(res.filename, JSON.stringify(res.bundle, null, 2), "application/json");
 
       exportPass.set("");
       exportConfirm.set("");

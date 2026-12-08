@@ -21,6 +21,7 @@ import {
   type QosRuleView
 } from "../../apiRouter";
 import { isAdmin, networks } from "../../store";
+import { downloadBlob, fmtBytes } from "../../utils/format";
 import { bindSelectValue } from "../../utils/selectSync";
 import { QosShaperModal } from "./QosModal";
 
@@ -32,13 +33,6 @@ const BPF_PRESETS = [
   { label: "ICMP / Ping", filter: "icmp" },
   { label: "WireGuard", filter: "udp port 51820" }
 ];
-
-function fmtBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MiB`;
-  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GiB`;
-}
 
 export function QosDiagnosticsTab() {
   const busy = signal(false);
@@ -170,14 +164,7 @@ export function QosDiagnosticsTab() {
         duration_secs: Number(capSecs()) || 5,
         max_packets: Number(capPkts()) || 500
       });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      downloadBlob(filename, blob);
       toast.success(`Downloaded ${filename} (${fmtBytes(blob.size)})`);
     } catch (err: any) {
       toast.error(err?.message || "Packet capture failed");
