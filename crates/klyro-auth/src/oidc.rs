@@ -5,16 +5,20 @@ use base64::Engine;
 use base64::engine::general_purpose::{STANDARD as BASE64_STD, URL_SAFE_NO_PAD};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
+use hyper::body::Incoming;
 use hyper::header::{AUTHORIZATION, CONTENT_TYPE};
-use hyper::{Method, Request, Uri};
+use hyper::{Method, Request, Response, Uri};
 use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
+use tokio::sync::OnceCell;
 use tokio_rustls::TlsConnector;
 
 const PENDING_AUTH_TTL_SECS: u64 = 300;
+static TLS_CONNECTOR: OnceCell<TlsConnector> = OnceCell::const_new();
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OidcConfig {
@@ -65,15 +69,12 @@ pub struct OidcDiscovery {
     pub authorization_endpoint: String,
     pub token_endpoint: String,
     pub userinfo_endpoint: String,
-    #[serde(default)]
-    pub end_session_endpoint: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 struct TokenResponse {
     access_token: String,
     #[serde(default)]
-    #[allow(dead_code)]
     id_token: Option<String>,
 }
 
@@ -93,6 +94,7 @@ struct UserInfoResponse {
 #[derive(Debug, Clone)]
 struct PendingAuth {
     code_verifier: String,
+    nonce: String,
     return_to: String,
     expires_at: u64,
 }
@@ -132,6 +134,7 @@ impl OidcClient {
                 state.clone(),
                 PendingAuth {
                     code_verifier: verifier,
+                    nonce: nonce.clone(),
                     return_to: safe_return,
                     expires_at: now + PENDING_AUTH_TTL_SECS,
                 },
@@ -145,14 +148,11 @@ impl OidcClient {
             '?'
         };
         Ok(format!(
-            "{}{sep}response_type=code&client_id={}&redirect_uri={}&scope={}&state={}&nonce={}&code_challenge={}&code_challenge_method=S256",
+            "{}{sep}response_type=code&client_id={}&redirect_uri={}&scope={}&state={state}&nonce={nonce}&code_challenge={challenge}&code_challenge_method=S256",
             disc.authorization_endpoint,
             url_encode(&self.config.client_id),
             url_encode(&self.config.redirect_uri),
             url_encode(&scope),
-            url_encode(&state),
-            url_encode(&nonce),
-            url_encode(&challenge),
         ))
     }
 
@@ -188,7 +188,7 @@ impl OidcClient {
             "grant_type=authorization_code&code={}&redirect_uri={}&code_verifier={}",
             url_encode(code),
             url_encode(&self.config.redirect_uri),
-            url_encode(&pending.code_verifier),
+            pending.code_verifier,
         );
 
         let token_raw = self
@@ -201,6 +201,9 @@ impl OidcClient {
             .await?;
         let token_resp: TokenResponse = serde_json::from_slice(&token_raw)
             .map_err(|e| AuthError::Oidc(format!("invalid token response: {e}")))?;
+        if let Some(id_token) = token_resp.id_token.as_deref() {
+            verify_id_token_nonce(id_token, &pending.nonce)?;
+        }
 
         let userinfo_raw = self
             .backend_request(
@@ -334,6 +337,74 @@ pub fn url_encode(input: &str) -> String {
     out
 }
 
+fn verify_id_token_nonce(id_token: &str, expected_nonce: &str) -> Result<(), AuthError> {
+    #[derive(Deserialize)]
+    struct Claims {
+        #[serde(default)]
+        nonce: Option<String>,
+    }
+    let payload_b64 = id_token
+        .split('.')
+        .nth(1)
+        .ok_or_else(|| AuthError::Oidc("malformed OIDC id_token JWT".into()))?;
+    let raw = URL_SAFE_NO_PAD
+        .decode(payload_b64)
+        .map_err(|e| AuthError::Oidc(format!("invalid id_token payload encoding: {e}")))?;
+    let claims: Claims = serde_json::from_slice(&raw)
+        .map_err(|e| AuthError::Oidc(format!("invalid id_token claims JSON: {e}")))?;
+    match claims.nonce.as_deref() {
+        Some(n) if n == expected_nonce => Ok(()),
+        _ => Err(AuthError::InvalidState),
+    }
+}
+
+async fn cached_tls_connector() -> &'static TlsConnector {
+    TLS_CONNECTOR
+        .get_or_init(|| async {
+            tokio::task::spawn_blocking(|| {
+                let mut root_store = rustls::RootCertStore::empty();
+                for ca_path in [
+                    std::env::var("KLYRO_OIDC_CA_CERT").ok(),
+                    Some("/etc/ssl/certs/ca-certificates.crt".into()),
+                    Some("/etc/ssl/cert.pem".into()),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    if let Ok(pem) = std::fs::read(&ca_path) {
+                        let mut reader = std::io::BufReader::new(pem.as_slice());
+                        for cert in rustls_pemfile::certs(&mut reader).flatten() {
+                            let _ = root_store.add(cert);
+                        }
+                    }
+                }
+                let tls_cfg = rustls::ClientConfig::builder()
+                    .with_root_certificates(root_store)
+                    .with_no_client_auth();
+                TlsConnector::from(Arc::new(tls_cfg))
+            })
+            .await
+            .expect("tls connector init task")
+        })
+        .await
+}
+
+async fn send_http1<S>(io: S, req: Request<Full<Bytes>>) -> Result<Response<Incoming>, AuthError>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(io))
+        .await
+        .map_err(|e| AuthError::Oidc(format!("HTTP/1 handshake: {e}")))?;
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    sender
+        .send_request(req)
+        .await
+        .map_err(|e| AuthError::Oidc(format!("HTTP request failed: {e}")))
+}
+
 async fn http_request(
     method: Method,
     raw_url: &str,
@@ -389,53 +460,16 @@ async fn http_request(
         .map_err(|e| AuthError::Oidc(format!("connect to {host}:{port}: {e}")))?;
 
     let resp = if scheme == "https" {
-        let mut root_store = rustls::RootCertStore::empty();
-        for ca_path in [
-            std::env::var("KLYRO_OIDC_CA_CERT").ok(),
-            Some("/etc/ssl/certs/ca-certificates.crt".into()),
-            Some("/etc/ssl/cert.pem".into()),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if let Ok(pem) = std::fs::read(&ca_path) {
-                let mut reader = std::io::BufReader::new(pem.as_slice());
-                for cert in rustls_pemfile::certs(&mut reader).flatten() {
-                    let _ = root_store.add(cert);
-                }
-            }
-        }
-        let tls_cfg = rustls::ClientConfig::builder()
-            .with_root_certificates(root_store)
-            .with_no_client_auth();
-        let connector = TlsConnector::from(Arc::new(tls_cfg));
+        let connector = cached_tls_connector().await;
         let server_name = rustls::pki_types::ServerName::try_from(host.to_string())
             .map_err(|e| AuthError::Oidc(format!("invalid TLS server name '{host}': {e}")))?;
         let tls = connector
             .connect(server_name, tcp)
             .await
             .map_err(|e| AuthError::Oidc(format!("TLS handshake with {host}:{port}: {e}")))?;
-        let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tls))
-            .await
-            .map_err(|e| AuthError::Oidc(format!("HTTP/1 handshake: {e}")))?;
-        tokio::spawn(async move {
-            let _ = conn.await;
-        });
-        sender
-            .send_request(req)
-            .await
-            .map_err(|e| AuthError::Oidc(format!("HTTP request failed: {e}")))?
+        send_http1(tls, req).await?
     } else {
-        let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tcp))
-            .await
-            .map_err(|e| AuthError::Oidc(format!("HTTP/1 handshake: {e}")))?;
-        tokio::spawn(async move {
-            let _ = conn.await;
-        });
-        sender
-            .send_request(req)
-            .await
-            .map_err(|e| AuthError::Oidc(format!("HTTP request failed: {e}")))?
+        send_http1(tcp, req).await?
     };
 
     let status = resp.status();
