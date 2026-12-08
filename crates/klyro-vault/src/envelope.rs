@@ -26,7 +26,7 @@ impl MasterKey {
 
     pub fn key_id(&self) -> String {
         let digest = Sha256::digest(self.0);
-        format!("kek-{}", hex_prefix(&digest[..8]))
+        format!("kek-{}", klyro_core::util::hex_encode(&digest[..8]))
     }
 
     /// Derives a domain-separated 32-byte subkey without exposing raw master key bytes.
@@ -67,15 +67,6 @@ impl MasterKey {
         }
         Ok(key)
     }
-}
-
-fn hex_prefix(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        let _ = write!(out, "{b:02x}");
-    }
-    out
 }
 
 /// Symmetric AEAD suite tagged on every [`SealedSecret`] for crypto-agility.

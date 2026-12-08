@@ -163,57 +163,12 @@ pub fn sha256_bytes(input: &[u8]) -> [u8; 32] {
     hasher.finalize().into()
 }
 
-pub fn hex_encode(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        use std::fmt::Write as _;
-        let _ = write!(&mut out, "{b:02x}");
-    }
-    out
-}
+pub use klyro_core::util::hex_encode;
+pub use klyro_vault::hmac_sha256;
+use klyro_vault::ct_eq;
 
 pub fn random_hex_secret(num_bytes: usize) -> String {
     let mut buf = vec![0u8; num_bytes];
     rand::thread_rng().fill_bytes(&mut buf);
     hex_encode(&buf)
-}
-
-/// RFC 2104 HMAC-SHA256.
-pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
-    let mut k_block = [0u8; 64];
-    if key.len() > 64 {
-        let hashed = sha256_bytes(key);
-        k_block[..32].copy_from_slice(&hashed);
-    } else {
-        k_block[..key.len()].copy_from_slice(key);
-    }
-
-    let mut ipad = [0x36u8; 64];
-    let mut opad = [0x5cu8; 64];
-    for i in 0..64 {
-        ipad[i] ^= k_block[i];
-        opad[i] ^= k_block[i];
-    }
-
-    let mut inner = Sha256::new();
-    inner.update(ipad);
-    inner.update(msg);
-    let inner_hash = inner.finalize();
-
-    let mut outer = Sha256::new();
-    outer.update(opad);
-    outer.update(inner_hash);
-    outer.finalize().into()
-}
-
-/// Constant-time byte slice equality comparison.
-fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
 }

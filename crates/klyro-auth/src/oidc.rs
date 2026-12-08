@@ -324,18 +324,7 @@ fn sanitize_return_to(raw: Option<&str>) -> String {
     }
 }
 
-pub fn url_encode(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for b in input.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
-            out.push(b as char);
-        } else {
-            use std::fmt::Write as _;
-            let _ = write!(&mut out, "%{b:02X}");
-        }
-    }
-    out
-}
+pub use klyro_core::util::url_encode;
 
 fn verify_id_token_nonce(id_token: &str, expected_nonce: &str) -> Result<(), AuthError> {
     #[derive(Deserialize)]

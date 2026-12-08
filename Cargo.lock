@@ -1799,6 +1799,8 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "klyro-core",
+ "klyro-vault",
  "rand 0.8.8",
  "rustls",
  "rustls-pemfile",
@@ -2068,6 +2070,7 @@ version = "0.42.0"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
+ "klyro-core",
  "rand 0.8.8",
  "rcgen",
  "serde",
