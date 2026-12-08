@@ -522,16 +522,10 @@ export const api = {
     }),
   createJoinToken: () =>
     apiFetch<JoinTokenResponse>("/v1/cluster/join-token", { method: "POST" }),
-  listConsoleSessions: () => apiFetch<{ sessions: ConsoleSessionInfo[] }>("/v1/console/sessions"),
   createConsoleSession: (target = "host", cols = 100, rows = 28) =>
     apiFetch<{ session: ConsoleSessionInfo; scrollback?: string }>("/v1/console/sessions", {
       method: "POST",
       body: JSON.stringify({ target, cols, rows })
-    }),
-  sendConsoleInput: (id: string, payload: { data?: string; cols?: number; rows?: number }) =>
-    apiFetch<{ ok: boolean }>(`/v1/console/sessions/${encodeURIComponent(id)}/input`, {
-      method: "POST",
-      body: JSON.stringify(payload)
     }),
   closeConsoleSession: (id: string) =>
     apiFetch<{ closed: boolean }>(`/v1/console/sessions/${encodeURIComponent(id)}`, {

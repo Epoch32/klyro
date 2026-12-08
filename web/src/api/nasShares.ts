@@ -46,8 +46,6 @@ export const nasSharesApi = {
     apiFetch<{ ok: boolean; message: string }>(`/v1/nas/shares/${encodeURIComponent(id)}`, {
       method: "DELETE"
     }),
-  apply: () =>
-    apiFetch<{ ok: boolean; message: string }>("/v1/nas/shares/apply", { method: "POST" }),
   upsertSmbUser: (username: string, password: string) =>
     apiFetch<{ ok: boolean; message: string }>("/v1/nas/shares/smb-users", {
       method: "POST",
