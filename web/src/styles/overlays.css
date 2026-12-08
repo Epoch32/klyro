@@ -27,8 +27,7 @@
 }
 
 /* Visage CommandDialog Universal Palette (.v-cmd-*) */
-.v-cmd-overlay,
-.v-palette-overlay {
+.v-cmd-overlay {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.82);
@@ -37,8 +36,7 @@
   animation: klyro-fade-in 0.14s ease;
 }
 
-.v-cmd-dialog,
-.v-palette-box {
+.v-cmd-dialog {
   width: calc(100% - 32px);
   max-width: 600px !important;
   background: var(--surface);

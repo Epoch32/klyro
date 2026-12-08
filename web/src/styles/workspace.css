@@ -89,30 +89,6 @@
   animation: klyro-spin 1s linear infinite;
 }
 
-/* Real Host Hardware Strip */
-.host-hero {
-  padding: 18px 22px;
-}
-
-.host-hero-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 18px;
-}
-
-.host-metric {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.host-metric-val {
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--text);
-}
-
 .service-pills {
   display: flex;
   flex-wrap: wrap;
@@ -340,32 +316,6 @@
   overflow: hidden;
 }
 
-.term-hidden-input {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-  pointer-events: none;
-}
-
-.term-pre {
-  height: 100%;
-  width: 100%;
-  margin: 0;
-  padding: 14px 16px;
-  overflow-y: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
-  color: #e6e6eb;
-  font-size: 12.5px;
-  line-height: 1.5;
-}
-
-.term-cursor {
-  color: var(--accent);
-  animation: klyro-pulse 1.1s steps(2, start) infinite;
-}
-
 .term-hint {
   padding: 7px 14px;
   font-size: 11.5px;
@@ -402,9 +352,6 @@
 }
 
 @media (max-width: 1140px) {
-  .host-hero-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .overview-split,
   .guide-grid,
   .console-layout {
