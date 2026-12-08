@@ -17,6 +17,7 @@ import {
   taskDrawerOpen
 } from "../store";
 import { createUrlTab } from "../utils/urlTab";
+import { normalizeOciRef } from "../utils/format";
 import { NodeDisksTab } from "./nodes/NodeDisksTab";
 import { FilesTab } from "./storage/FilesTab";
 import { IscsiTab } from "./storage/IscsiTab";
@@ -54,16 +55,6 @@ export function StoragePage() {
     } finally {
       busy.set(false);
     }
-  }
-
-  function normalizeOciRef(raw: string): string {
-    const trimmed = raw.trim().replace(/^oci:/i, "");
-    const withTag = trimmed.includes(":") ? trimmed : `${trimmed}:latest`;
-    const firstSeg = withTag.split("/")[0] || "";
-    const hasRegistry = withTag.includes("/") && (firstSeg.includes(".") || firstSeg.includes(":"));
-    if (hasRegistry) return withTag;
-    if (withTag.includes("/")) return `docker.io/${withTag}`;
-    return `docker.io/library/${withTag}`;
   }
 
   async function handleCustomPull(e: Event) {

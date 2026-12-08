@@ -41,3 +41,13 @@ export function downloadBlob(
   a.remove();
   URL.revokeObjectURL(url);
 }
+
+export function normalizeOciRef(raw: string): string {
+  const trimmed = raw.trim().replace(/^oci:/i, "");
+  const withTag = trimmed.includes(":") ? trimmed : `${trimmed}:latest`;
+  const firstSeg = withTag.split("/")[0] || "";
+  const hasRegistry = withTag.includes("/") && (firstSeg.includes(".") || firstSeg.includes(":"));
+  if (hasRegistry) return withTag;
+  if (withTag.includes("/")) return `docker.io/${withTag}`;
+  return `docker.io/library/${withTag}`;
+}

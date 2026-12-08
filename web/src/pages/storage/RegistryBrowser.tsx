@@ -2,6 +2,7 @@ import { computed, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import { Check, Download, Plus, RefreshCw, Search } from "lucide-react";
 import { api, type RegistryItem } from "../../api";
+import { normalizeOciRef } from "../../utils/format";
 import { canOperate, storage, taskDrawerOpen } from "../../store";
 
 function fmtStars(n: number | null | undefined): string {
@@ -46,9 +47,7 @@ export function RegistryBrowser({
     const aliases = localAliases();
     if (item.kind === "oci" && tagOverride && item.source === "hub.docker.com") {
       const repo = item.label;
-      const full = repo.includes("/")
-        ? `docker.io/${repo}:${tagOverride}`
-        : `docker.io/library/${repo}:${tagOverride}`;
+      const full = normalizeOciRef(`${repo}:${tagOverride}`);
       return aliases.has(`${repo}:${tagOverride}`) || aliases.has(full);
     }
     const ociRef = item.download_url.startsWith("oci:") ? item.download_url.slice(4) : "";
@@ -100,9 +99,7 @@ export function RegistryBrowser({
     if (item.kind === "oci" && item.source === "hub.docker.com") {
       const tag = selectedTag()[item.label] || "latest";
       const repo = item.label;
-      const fullRef = repo.includes("/")
-        ? `docker.io/${repo}:${tag}`
-        : `docker.io/library/${repo}:${tag}`;
+      const fullRef = normalizeOciRef(`${repo}:${tag}`);
       pullId = `${repo}:${tag}`;
       pullUrl = `oci:${fullRef}`;
     } else if (item.kind === "vm") {
