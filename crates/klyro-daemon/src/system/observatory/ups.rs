@@ -365,6 +365,20 @@ pub fn spawn_ups_guardian(svc: ControlService) {
                 );
                 if consecutive_critical >= 2 {
                     info!("UPS threshold reached — executing graceful Klyro host shutdown");
+                    if svc.alerts.rules().ups_alerts {
+                        svc.alerts
+                            .emit(
+                                "ups",
+                                "ups:auto_shutdown",
+                                crate::system::alerts::AlertSeverity::Critical,
+                                "UPS critical — shutting down host",
+                                format!(
+                                    "Battery charge {:?}% / runtime {:?}s reached shutdown threshold; stopping workloads and powering off.",
+                                    snap.battery_charge_pct, snap.runtime_secs
+                                ),
+                            )
+                            .await;
+                    }
                     if cfg.stop_workloads_first {
                         let st = svc.raft.state();
                         for (id, wk) in &st.workloads {

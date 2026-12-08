@@ -138,6 +138,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
     let metrics_history = system::MetricsHistoryManager::new(&cfg.data_dir);
     let syslog = system::SyslogReceiverManager::new(&cfg.data_dir);
     let wasm_functions = system::WasmFunctionsManager::new(&cfg.data_dir);
+    let alerts = system::AlertManager::open(&cfg.data_dir, vault.clone());
     let wireguard = system::WireGuardManager::open(&cfg.data_dir);
     let sources_path = std::env::var_os("KLYRO_APT_SOURCES")
         .map(PathBuf::from)
@@ -172,6 +173,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
         snapshots,
         metrics_history,
         syslog,
+        alerts,
         wasm_functions,
         wireguard,
         updater,

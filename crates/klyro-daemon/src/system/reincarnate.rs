@@ -21,6 +21,7 @@ const DATA_FILES: &[&str] = &[
     "lldap.json",
     "backups.json",
     "cloud-mounts.json",
+    "alerts.json",
 ];
 
 use klyro_core::util::REINCARNATION_SYSTEM_PATHS as SYSTEM_FILES;

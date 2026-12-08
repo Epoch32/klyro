@@ -1,3 +1,4 @@
+pub(crate) mod alerts;
 pub(crate) mod authelia;
 pub(crate) mod backups;
 pub(crate) mod cloud_mounts;
@@ -26,6 +27,8 @@ mod tasks;
 pub(crate) mod wasm_functions;
 pub(crate) mod wireguard;
 
+pub use alerts::AlertManager;
+pub use alerts::evaluator::spawn_alert_evaluator;
 pub use backups::BackupManager;
 pub use backups::engine::spawn_backup_scheduler;
 pub use cloud_mounts::CloudMountManager;

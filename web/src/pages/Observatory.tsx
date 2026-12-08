@@ -2,6 +2,7 @@ import { Show, signal } from "@epoch32/visage";
 import { Tabs, toast } from "@epoch32/visage/ui";
 import { observatoryApi, type ObservatoryOverview } from "../api/observatory";
 import { createUrlTab } from "../utils/urlTab";
+import { AlertsTab } from "./observatory/AlertsTab";
 import { HistoryTab } from "./observatory/HistoryTab";
 import { SensorsPowerTab } from "./observatory/SensorsPowerTab";
 import { SyslogTab } from "./observatory/SyslogTab";
@@ -12,6 +13,7 @@ export function ObservatoryPage() {
     "sensors",
     "history",
     "ups",
+    "alerts",
     "syslog"
   ]);
   const overview = signal<ObservatoryOverview | null>(null);
@@ -36,7 +38,7 @@ export function ObservatoryPage() {
         <div>
           <h1 class="page-title">Monitoring</h1>
           <p class="panel-sub">
-            Temperatures, power cost, optional battery backup (UPS), performance history, and network logs
+            Temperatures, power cost, optional battery backup (UPS), proactive alerts, history, and network logs
           </p>
         </div>
       </header>
@@ -79,6 +81,13 @@ export function ObservatoryPage() {
                   <UpsTab overview={overview} onRefresh={() => void refreshOverview()} />
                 )}
               </Show>
+            )
+          },
+          {
+            value: "alerts",
+            label: "Alerts",
+            content: () => (
+              <Show when={() => activeTab() === "alerts"}>{() => <AlertsTab />}</Show>
             )
           },
           {

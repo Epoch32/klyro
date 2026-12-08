@@ -95,7 +95,11 @@ pub fn spawn_workload_backup(
             }
             Err(err) => {
                 svc.tasks.append_log(&tid, err.clone(), None);
-                svc.tasks.finish_task(&tid, false, err);
+                svc.tasks.finish_task(&tid, false, err.clone());
+                if svc.alerts.rules().backup_failure_alerts {
+                    let sev = crate::system::alerts::AlertSeverity::Warning;
+                    svc.alerts.emit("backup", &format!("backup_fail:{workload_id}"), sev, format!("Backup failed for '{workload_id}'"), err).await;
+                }
             }
         }
         svc.tasks.notify_state_changed("offloads");
@@ -403,7 +407,11 @@ pub fn spawn_workload_restore(
             }
             Err(err) => {
                 svc.tasks.append_log(&tid, err.clone(), None);
-                svc.tasks.finish_task(&tid, false, err);
+                svc.tasks.finish_task(&tid, false, err.clone());
+                if svc.alerts.rules().backup_failure_alerts {
+                    let sev = crate::system::alerts::AlertSeverity::Warning;
+                    svc.alerts.emit("backup", &format!("restore_fail:{target_id}"), sev, format!("Restore failed for '{target_id}'"), err).await;
+                }
             }
         }
         svc.tasks.notify_state_changed("workloads");

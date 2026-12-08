@@ -1,3 +1,4 @@
+mod alerts;
 mod authelia;
 mod backups;
 mod cloud_mounts;
@@ -494,6 +495,7 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .merge(nas_replication::replication_router())
         .merge(nas_iscsi::iscsi_router())
         .merge(observatory::observatory_router())
+        .merge(alerts::alerts_router())
         .merge(remote_access::remote_access_router())
         .with_state(svc);
 
