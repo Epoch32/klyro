@@ -73,6 +73,12 @@ macro_rules! string_newtype {
             }
         }
 
+        impl std::borrow::Borrow<str> for $name {
+            fn borrow(&self) -> &str {
+                &self.0
+            }
+        }
+
         impl<'de> Deserialize<'de> for $name {
             fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
                 Self::parse(String::deserialize(deserializer)?).map_err(de::Error::custom)
@@ -172,17 +178,19 @@ impl ProviderRef {
     }
 }
 
+fn validate_prefixed_id(s: &str, prefix: &str, label: &str) -> Result<(), String> {
+    s.strip_prefix(prefix)
+        .is_some_and(is_valid_identifier)
+        .then_some(())
+        .ok_or_else(|| format!("invalid {label} '{s}': expected '{prefix}<id>'"))
+}
+
 string_newtype!(
     OffloadRef,
     schema_name = "OffloadRef",
     pattern = "^offload\\.[a-z][a-z0-9_-]*$",
     desc = "Reference to an offload route declared in offloads.toml (e.g., 'offload.video_transcode').",
-    validate = |s| {
-        s.strip_prefix("offload.")
-            .is_some_and(is_valid_identifier)
-            .then_some(())
-            .ok_or_else(|| format!("invalid OffloadRef '{s}': expected 'offload.<id>'"))
-    }
+    validate = |s| validate_prefixed_id(s, "offload.", "OffloadRef")
 );
 
 impl OffloadRef {
@@ -196,12 +204,7 @@ string_newtype!(
     schema_name = "NetworkRef",
     pattern = "^sdn\\.[a-z][a-z0-9_-]*$",
     desc = "Reference to a Klyro Linux SDN network (e.g., 'sdn.default').",
-    validate = |s| {
-        s.strip_prefix("sdn.")
-            .is_some_and(is_valid_identifier)
-            .then_some(())
-            .ok_or_else(|| format!("invalid NetworkRef '{s}': expected 'sdn.<id>'"))
-    }
+    validate = |s| validate_prefixed_id(s, "sdn.", "NetworkRef")
 );
 
 string_newtype!(
@@ -211,15 +214,15 @@ string_newtype!(
     desc = "Valid DNS hostname or wildcard domain (e.g., 'stream.example.com', 's3.offload.klyro').",
     validate = |s| {
         let trimmed = s.strip_prefix("*.").unwrap_or(s);
-        let labels: Vec<&str> = trimmed.split('.').collect();
-        let valid = labels.len() >= 2
-            && labels.iter().all(|l| {
-                !l.is_empty()
-                    && !l.starts_with('-')
-                    && !l.ends_with('-')
-                    && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-            });
-        valid
+        let mut count = 0usize;
+        let all_ok = trimmed.split('.').all(|l| {
+            count += 1;
+            !l.is_empty()
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+                && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        });
+        (count >= 2 && all_ok)
             .then_some(())
             .ok_or_else(|| format!("invalid hostname '{s}'"))
     }

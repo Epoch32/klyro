@@ -156,13 +156,13 @@ impl ConfigBundle {
         self.files.push(path.to_path_buf());
 
         if table.contains_key("provider") {
-            let parsed: ProvidersManifest = toml::from_str(raw).map_err(parse_err)?;
+            let parsed: ProvidersManifest = toml::Value::Table(table).try_into().map_err(parse_err)?;
             insert_entries(&mut self.providers, &mut self.duplicate_diagnostics, "provider", path, &parsed.provider);
         } else if table.contains_key("offload") {
-            let parsed: OffloadsManifest = toml::from_str(raw).map_err(parse_err)?;
+            let parsed: OffloadsManifest = toml::Value::Table(table).try_into().map_err(parse_err)?;
             insert_entries(&mut self.offloads, &mut self.duplicate_diagnostics, "offload", path, &parsed.offload);
         } else if table.contains_key("workload") {
-            let parsed: WorkloadsManifest = toml::from_str(raw).map_err(parse_err)?;
+            let parsed: WorkloadsManifest = toml::Value::Table(table).try_into().map_err(parse_err)?;
             insert_entries(&mut self.workloads, &mut self.duplicate_diagnostics, "workload", path, &parsed.workload);
         } else {
             return Err(KlyroError::UnknownManifestKind { path: path.to_path_buf() });
@@ -194,10 +194,10 @@ impl ConfigBundle {
         expected_engine: &str,
         report: &mut ValidationReport,
     ) -> Option<&'a OffloadRoute> {
-        let id = offload_ref
+        match offload_ref
             .strip_prefix("offload.")
-            .and_then(|s| Identifier::parse(s).ok());
-        match id.and_then(|k| self.offloads.get(&k)) {
+            .and_then(|id| self.offloads.get(id))
+        {
             Some((_, route)) if route.engine_name() == expected_engine => Some(route),
             Some((_, other)) => {
                 report.error(
@@ -273,10 +273,7 @@ impl ConfigBundle {
         for backend in policy.referenced_backends() {
             if let Some(prov_id) = backend.provider_id() {
                 uses_cloud = true;
-                let exists = Identifier::parse(prov_id)
-                    .ok()
-                    .is_some_and(|id| self.providers.contains_key(&id));
-                if !exists {
+                if !self.providers.contains_key(prov_id) {
                     report.error(file, subject, format!("references unknown provider '{backend}'"));
                 }
             }
@@ -358,8 +355,8 @@ impl ConfigBundle {
                         self.validate_routing_policy(file, &subject, policy, report);
                     }
                     for pref in &edge.edge_providers {
-                        match pref.provider_id().and_then(|s| Identifier::parse(s).ok()) {
-                            Some(pid) => match self.providers.get(&pid) {
+                        match pref.provider_id() {
+                            Some(pid) => match self.providers.get(pid) {
                                 Some((_, Provider::KlyroWorker(w)))
                                     if !w.capabilities.contains(&WorkerCapability::HttpEdge) =>
                                 {
