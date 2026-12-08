@@ -381,9 +381,6 @@ fn validate_port_forward(pf: &mut PortForwardRule) -> Result<(), String> {
 /// Render an idempotent, isolated `nftables` ruleset for Klyro (`inet klyro_fw` + `ip klyro_nat`).
 pub fn render_nft_ruleset(cfg: &FirewallConfig) -> String {
     let mut out = String::new();
-    for legacy in ["inet nexus_fw", "ip nexus_nat", "inet nexus_wg", "ip nexus_wg_nat"] {
-        out.push_str(&format!("add table {legacy}\ndelete table {legacy}\n"));
-    }
     let has_forwards = cfg.port_forwards.iter().any(|p| p.enabled);
 
     if cfg.enabled || has_forwards {
