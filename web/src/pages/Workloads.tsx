@@ -14,7 +14,7 @@ import {
   Terminal
 } from "lucide-react";
 import { api, type WorkloadItem } from "../api";
-import { askConfirm } from "../components/ConfirmDialog";
+import { confirmAndDeleteWorkload } from "./workloads/deleteWorkload";
 import { CopyChip } from "../components/CopyChip";
 import {
   canOperate,
@@ -130,26 +130,11 @@ export function WorkloadsPage() {
   }
 
   async function handleDelete(id: string) {
-    const ok = await askConfirm({
-      title: `Delete workload '${id}'?`,
-      description:
-        "This stops the workload, removes it from Raft cluster state, and releases its SDN IP lease.",
-      confirmLabel: "Delete Workload",
-      danger: true,
-      requireText: id
+    await confirmAndDeleteWorkload(id, {
+      onStart: () => setWorkloadBusy(id, "delete"),
+      onDeleted: () => selectedIds.update((prev) => prev.filter((x) => x !== id)),
+      onFinally: () => setWorkloadBusy(id, null)
     });
-    if (!ok) return;
-    setWorkloadBusy(id, "delete");
-    try {
-      await api.deleteWorkload(id);
-      selectedIds.update((prev) => prev.filter((x) => x !== id));
-      await refreshCore();
-      toast.info(`Deleted workload '${id}'`);
-    } catch (err: any) {
-      toast.error(err?.message || `Failed to delete '${id}'`);
-    } finally {
-      setWorkloadBusy(id, null);
-    }
   }
 
   return (

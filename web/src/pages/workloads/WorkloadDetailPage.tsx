@@ -12,6 +12,7 @@ import {
 } from "../../components/CloudInitForm";
 import { AnsiLogViewer } from "../../components/AnsiLogViewer";
 import { askConfirm } from "../../components/ConfirmDialog";
+import { confirmAndDeleteWorkload } from "./deleteWorkload";
 import { CopyChip } from "../../components/CopyChip";
 import { VncDisplay } from "../../components/VncDisplay";
 import { WebTerminal } from "../../components/WebTerminal";
@@ -158,22 +159,9 @@ export function WorkloadDetailPage(props: { params: { id: string } }) {
   }
 
   async function doDelete() {
-    const ok = await askConfirm({
-      title: `Delete workload '${id}'?`,
-      description:
-        "This stops the workload, removes it from Raft cluster state, and releases its SDN IP lease.",
-      confirmLabel: "Delete Workload",
-      danger: true,
-      requireText: id
-    });
-    if (!ok) return;
-    try {
-      await api.deleteWorkload(id);
-      await refreshCore();
-      toast.info(`Deleted workload '${id}'`);
+    const deleted = await confirmAndDeleteWorkload(id);
+    if (deleted) {
       navigate("/workloads");
-    } catch (err: any) {
-      toast.error(err?.message || `Failed to delete '${id}'`);
     }
   }
 
