@@ -1,3 +1,4 @@
+use super::disk_ops::{validate_block_device, validate_managed_mountpoint};
 use super::nvme_ioctl::probe_nvme_smart_ioctl;
 use crate::system::TaskHub;
 use crate::system::host::resolve_binary;
@@ -436,36 +437,11 @@ pub async fn list_host_disks() -> Result<HostDisksSnapshot, String> {
     })
 }
 
-fn validate_block_device(dev: &str) -> Result<String, String> {
-    let trimmed = dev.trim();
-    if !trimmed.starts_with("/dev/") || trimmed.contains("..") {
-        return Err(format!("invalid block device path '{dev}'"));
-    }
-    let tail = &trimmed[5..];
-    if tail.is_empty()
-        || !tail
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '/'))
-    {
-        return Err(format!("invalid block device path '{dev}'"));
-    }
-    Ok(trimmed.to_string())
-}
-
 fn validate_safe_mountpoint(mp: &str) -> Result<String, String> {
-    let trimmed = mp.trim().trim_end_matches('/');
-    if trimmed.contains("..") || trimmed.is_empty() {
+    if mp.trim().is_empty() {
         return Err(format!("invalid mountpoint '{mp}'"));
     }
-    let allowed = trimmed.starts_with("/mnt/")
-        || trimmed.starts_with("/srv/")
-        || trimmed.starts_with("/var/lib/klyro/");
-    if !allowed {
-        return Err(
-            "mountpoint must be under /mnt/, /srv/, or /var/lib/klyro/ for host safety".into(),
-        );
-    }
-    Ok(trimmed.to_string())
+    validate_managed_mountpoint(mp)
 }
 
 pub async fn mount_host_device(

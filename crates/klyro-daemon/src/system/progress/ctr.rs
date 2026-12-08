@@ -237,23 +237,7 @@ async fn stream_cr_lf_lines<R: tokio::io::AsyncRead + Unpin>(
     }
 }
 
-fn strip_ansi(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\x1b' && chars.peek() == Some(&'[') {
-            chars.next();
-            for ch in chars.by_ref() {
-                if ch.is_ascii_alphabetic() {
-                    break;
-                }
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
+use klyro_core::util::strip_ansi;
 
 #[cfg(test)]
 mod tests {
