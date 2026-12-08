@@ -126,9 +126,7 @@ fn aad_for(mapper_name: &str) -> String {
 }
 
 fn cryptsetup_present() -> bool {
-    ["/sbin/cryptsetup", "/usr/sbin/cryptsetup", "/usr/bin/cryptsetup"]
-        .iter()
-        .any(|p| Path::new(p).exists())
+    crate::system::host::binary_exists("cryptsetup")
 }
 
 async fn run_cryptsetup_with_stdin(args: &[&str], secret: &[u8]) -> Result<(), String> {

@@ -114,9 +114,7 @@ pub fn save_ups_config(data_dir: &Path, mut cfg: UpsConfig) -> Result<UpsConfig,
 }
 
 pub fn nut_installed() -> bool {
-    ["/usr/bin/upsc", "/bin/upsc", "/usr/sbin/upsd"]
-        .iter()
-        .any(|p| Path::new(p).exists())
+    crate::system::host::binary_exists("upsc") || crate::system::host::binary_exists("upsd")
 }
 
 pub fn parse_upsc_output(stdout: &str) -> HashMap<String, String> {

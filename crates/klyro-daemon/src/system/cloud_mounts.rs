@@ -157,19 +157,10 @@ pub fn is_path_mounted(proc_mounts: &str, mount_path: &str) -> bool {
 }
 
 pub fn detect_mount_tools() -> (bool, bool) {
-    let has_rclone = find_bin("rclone").is_some();
-    let has_fuse = find_bin("fusermount3").is_some() || find_bin("fusermount").is_some();
+    let has_rclone = super::host::binary_exists("rclone");
+    let has_fuse =
+        super::host::binary_exists("fusermount3") || super::host::binary_exists("fusermount");
     (has_rclone, has_fuse)
-}
-
-fn find_bin(name: &str) -> Option<PathBuf> {
-    for dir in ["/usr/bin", "/bin", "/usr/local/bin", "/usr/sbin", "/sbin"] {
-        let p = Path::new(dir).join(name);
-        if p.is_file() {
-            return Some(p);
-        }
-    }
-    None
 }
 
 pub fn validate_cache_size(raw: &str) -> Result<String, String> {
@@ -211,10 +202,10 @@ pub async fn mount_cloud_route(
             .ok_or_else(|| "mount state disappeared".into());
     }
 
-    let rclone = find_bin("rclone").ok_or_else(|| {
+    let rclone = super::host::resolve_binary("rclone").ok_or_else(|| {
         "rclone is not installed on this host — click 'Install rclone + FUSE3' first".to_string()
     })?;
-    if find_bin("fusermount3").is_none() && find_bin("fusermount").is_none() {
+    if !super::host::binary_exists("fusermount3") && !super::host::binary_exists("fusermount") {
         return Err(
             "fuse3 is not installed on this host — click 'Install rclone + FUSE3' first".into(),
         );
@@ -339,12 +330,14 @@ pub async fn unmount_cloud_route(svc: &ControlService, route_id: &str) -> Result
         .cloud_mounts
         .get(route_id)
         .ok_or_else(|| format!("cloud mount '{route_id}' not found"))?;
-    if let Some(fm) = find_bin("fusermount3").or_else(|| find_bin("fusermount")) {
+    if let Some(fm) = super::host::resolve_binary("fusermount3")
+        .or_else(|| super::host::resolve_binary("fusermount"))
+    {
         let _ = Command::new(fm)
             .args(["-uz", &spec.mount_path])
             .status()
             .await;
-    } else if let Some(um) = find_bin("umount") {
+    } else if let Some(um) = super::host::resolve_binary("umount") {
         let _ = Command::new(um).args(["-l", &spec.mount_path]).status().await;
     }
     let pid = svc

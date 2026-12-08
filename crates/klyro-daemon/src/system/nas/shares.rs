@@ -216,10 +216,6 @@ pub fn parse_smbstatus_brief(stdout: &str) -> Vec<SmbSessionInfo> {
     sessions
 }
 
-fn bin_present(paths: &[&str]) -> bool {
-    paths.iter().any(|p| Path::new(p).exists())
-}
-
 pub async fn list_smb_users() -> Vec<String> {
     let Ok(out) = Command::new("pdbedit").arg("-L").output().await else {
         return Vec::new();
@@ -247,8 +243,8 @@ pub async fn list_smb_sessions() -> Vec<SmbSessionInfo> {
 }
 
 pub async fn inspect_shares_overview(data_dir: &Path) -> SharesOverview {
-    let samba_installed = bin_present(&["/usr/sbin/smbd", "/sbin/smbd"]);
-    let nfs_installed = bin_present(&["/usr/sbin/exportfs", "/sbin/exportfs"]);
+    let samba_installed = crate::system::host::binary_exists("smbd");
+    let nfs_installed = crate::system::host::binary_exists("exportfs");
     let smb_users = if samba_installed {
         list_smb_users().await
     } else {
@@ -277,7 +273,7 @@ pub async fn apply_nas_share_configs(shares: &[NasShare]) -> Result<String, Stri
     }
 
     // 1. Samba config
-    if bin_present(&["/usr/sbin/smbd", "/sbin/smbd"]) {
+    if crate::system::host::binary_exists("smbd") {
         let smb_conf = render_smb_shares_conf(shares);
         let _ = std::fs::create_dir_all("/etc/samba");
         std::fs::write("/etc/samba/klyro-shares.conf", smb_conf)
@@ -301,7 +297,7 @@ pub async fn apply_nas_share_configs(shares: &[NasShare]) -> Result<String, Stri
     }
 
     // 2. NFS exports
-    if bin_present(&["/usr/sbin/exportfs", "/sbin/exportfs"]) {
+    if crate::system::host::binary_exists("exportfs") {
         let exports = render_nfs_exports(shares);
         let _ = std::fs::create_dir_all("/etc/exports.d");
         std::fs::write("/etc/exports.d/klyro.exports", exports)

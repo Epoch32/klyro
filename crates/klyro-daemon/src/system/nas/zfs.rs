@@ -140,9 +140,7 @@ pub fn validate_zfs_compression(raw: &str) -> Result<String, String> {
 }
 
 pub fn zfs_tools_installed() -> bool {
-    ["/sbin/zpool", "/usr/sbin/zpool", "/usr/bin/zpool"]
-        .iter()
-        .any(|p| Path::new(p).exists())
+    crate::system::host::binary_exists("zpool")
 }
 
 fn parse_u64_dash(s: &str) -> u64 {

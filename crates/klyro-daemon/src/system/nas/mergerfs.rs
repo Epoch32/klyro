@@ -229,10 +229,6 @@ pub fn render_snapraid_conf(cfg: &SnapraidConfig) -> String {
     lines.join("\n")
 }
 
-fn bin_exists(paths: &[&str]) -> bool {
-    paths.iter().any(|p| Path::new(p).exists())
-}
-
 async fn df_space(path: &str) -> (u64, u64, u64) {
     let Ok(out) = Command::new("df")
         .args(["-B1", "--output=size,used,avail", path])
@@ -281,8 +277,8 @@ pub async fn inspect_pooling_overview(data_dir: &Path) -> PoolingOverview {
     let snapraid = load_snapraid_config(data_dir);
     let preview = render_snapraid_conf(&snapraid);
     PoolingOverview {
-        mergerfs_installed: bin_exists(&["/usr/bin/mergerfs", "/bin/mergerfs"]),
-        snapraid_installed: bin_exists(&["/usr/bin/snapraid", "/usr/local/bin/snapraid"]),
+        mergerfs_installed: crate::system::host::binary_exists("mergerfs"),
+        snapraid_installed: crate::system::host::binary_exists("snapraid"),
         pools,
         snapraid,
         snapraid_conf_preview: preview,

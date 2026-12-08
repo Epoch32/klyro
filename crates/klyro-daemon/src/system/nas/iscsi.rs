@@ -159,9 +159,7 @@ fn save_targets(data_dir: &Path, list: &[IscsiTarget]) -> Result<(), String> {
 }
 
 fn targetcli_present() -> bool {
-    ["/usr/bin/targetcli", "/usr/sbin/targetcli", "/sbin/targetcli"]
-        .iter()
-        .any(|p| Path::new(p).exists())
+    crate::system::host::binary_exists("targetcli")
 }
 
 fn is_active_in_lio(iqn: &str) -> bool {

@@ -117,16 +117,12 @@ fn save_store(data_dir: &Path, store: &ReplicationStore) -> Result<(), String> {
     std::fs::write(store_path(data_dir), json).map_err(|e| e.to_string())
 }
 
-fn bin_present(paths: &[&str]) -> bool {
-    paths.iter().any(|p| Path::new(p).exists())
-}
-
 pub fn inspect_replication_overview(data_dir: &Path) -> ReplicationOverview {
     let store = load_store(data_dir);
     ReplicationOverview {
-        rsync_installed: bin_present(&["/usr/bin/rsync", "/bin/rsync"]),
-        rclone_installed: bin_present(&["/usr/bin/rclone", "/usr/local/bin/rclone"]),
-        zfs_installed: bin_present(&["/sbin/zfs", "/usr/sbin/zfs", "/usr/bin/zfs"]),
+        rsync_installed: crate::system::host::binary_exists("rsync"),
+        rclone_installed: crate::system::host::binary_exists("rclone"),
+        zfs_installed: crate::system::host::binary_exists("zfs"),
         jobs: store.jobs,
         history: store.history,
     }

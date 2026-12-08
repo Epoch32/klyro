@@ -1,8 +1,9 @@
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{OnceLock, RwLock};
 
 /* -------------------------------------------------------------------------- */
 /* Real Host Hardware, NICs, Storage & Service Introspection                  */
@@ -223,27 +224,36 @@ pub(crate) fn systemd_active(unit: &str) -> Option<String> {
     if txt.is_empty() { None } else { Some(txt) }
 }
 
-pub(crate) fn resolve_binary(bin: &str) -> Option<std::path::PathBuf> {
-    if let Ok(out) = Command::new("which")
-        .arg(bin)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
+static BIN_CACHE: OnceLock<RwLock<HashMap<String, PathBuf>>> = OnceLock::new();
+
+pub(crate) fn resolve_binary(bin: &str) -> Option<PathBuf> {
+    let cache = BIN_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Ok(guard) = cache.read()
+        && let Some(hit) = guard.get(bin)
+        && hit.is_file()
     {
-        if out.status.success() {
-            let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if !p.is_empty() {
-                return Some(std::path::PathBuf::from(p));
-            }
-        }
+        return Some(hit.clone());
     }
-    for dir in ["/usr/sbin", "/sbin", "/usr/bin", "/usr/local/sbin", "/usr/local/bin"] {
-        let candidate = Path::new(dir).join(bin);
-        if candidate.is_file() {
-            return Some(candidate);
-        }
+
+    let path_env = std::env::var_os("PATH");
+    let found = path_env
+        .as_deref()
+        .into_iter()
+        .flat_map(std::env::split_paths)
+        .chain(
+            ["/usr/sbin", "/sbin", "/usr/bin", "/usr/local/sbin", "/usr/local/bin"]
+                .into_iter()
+                .map(PathBuf::from),
+        )
+        .map(|dir| dir.join(bin))
+        .find(|p| p.is_file());
+
+    if let Some(ref path) = found
+        && let Ok(mut guard) = cache.write()
+    {
+        guard.insert(bin.to_string(), path.clone());
     }
-    None
+    found
 }
 
 pub(crate) fn binary_exists(bin: &str) -> bool {

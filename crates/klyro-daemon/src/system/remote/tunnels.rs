@@ -63,12 +63,8 @@ fn load_cf_cfg(data_dir: &Path) -> CloudflaredConfig {
         .unwrap_or_default()
 }
 
-fn bin_present(paths: &[&str]) -> bool {
-    paths.iter().any(|p| Path::new(p).exists())
-}
-
 pub async fn inspect_cloudflared_status(data_dir: &Path) -> CloudflaredStatus {
-    let installed = bin_present(&["/usr/bin/cloudflared", "/usr/local/bin/cloudflared"]);
+    let installed = crate::system::host::binary_exists("cloudflared");
     let cfg = load_cf_cfg(data_dir);
     let running = if installed {
         Command::new("systemctl")
@@ -106,7 +102,7 @@ pub async fn update_cloudflared(
     let json = serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?;
     std::fs::write(cf_cfg_path(data_dir), json).map_err(|e| e.to_string())?;
 
-    if !bin_present(&["/usr/bin/cloudflared", "/usr/local/bin/cloudflared"]) {
+    if !crate::system::host::binary_exists("cloudflared") {
         return Ok(inspect_cloudflared_status(data_dir).await);
     }
 
@@ -205,7 +201,7 @@ pub fn parse_tailscale_status_json(raw: &str) -> TailscaleStatus {
 }
 
 pub async fn inspect_tailscale_status() -> TailscaleStatus {
-    if !bin_present(&["/usr/bin/tailscale", "/usr/local/bin/tailscale"]) {
+    if !crate::system::host::binary_exists("tailscale") {
         return TailscaleStatus {
             installed: false,
             backend_state: "NotInstalled".into(),
