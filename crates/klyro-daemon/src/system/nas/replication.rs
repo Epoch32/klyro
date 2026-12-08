@@ -1,7 +1,20 @@
 use crate::system::{TaskHub, now_unix_ms};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
+
+static STORE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+static RUNNING_JOBS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+fn store_lock() -> std::sync::MutexGuard<'static, ()> {
+    STORE_LOCK.get_or_init(|| Mutex::new(())).lock().expect("repl store lock")
+}
+
+fn running_jobs() -> &'static Mutex<HashSet<String>> {
+    RUNNING_JOBS.get_or_init(|| Mutex::new(HashSet::new()))
+}
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
@@ -141,6 +154,7 @@ pub fn upsert_replication_job(data_dir: &Path, mut job: ReplicationJob) -> Resul
         job.ssh_port = 22;
     }
 
+    let _g = store_lock();
     let mut store = load_store(data_dir);
     if let Some(existing) = store.jobs.iter_mut().find(|j| j.id == job.id) {
         job.last_run_ms = existing.last_run_ms;
@@ -156,6 +170,7 @@ pub fn upsert_replication_job(data_dir: &Path, mut job: ReplicationJob) -> Resul
 
 pub fn delete_replication_job(data_dir: &Path, id: &str) -> Result<String, String> {
     let valid = validate_job_id(id)?;
+    let _g = store_lock();
     let mut store = load_store(data_dir);
     let before = store.jobs.len();
     store.jobs.retain(|j| j.id != valid);
@@ -386,12 +401,20 @@ pub fn spawn_replication_run(
     dry_run: bool,
 ) -> Result<String, String> {
     let valid_id = validate_job_id(job_id)?;
-    let store = load_store(&data_dir);
-    let job = store
-        .jobs
-        .into_iter()
-        .find(|j| j.id == valid_id)
-        .ok_or_else(|| format!("replication job '{valid_id}' not found"))?;
+    let job = {
+        let _g = store_lock();
+        load_store(&data_dir)
+            .jobs
+            .into_iter()
+            .find(|j| j.id == valid_id)
+            .ok_or_else(|| format!("replication job '{valid_id}' not found"))?
+    };
+    {
+        let mut active = running_jobs().lock().expect("repl active lock");
+        if !active.insert(valid_id.clone()) {
+            return Err(format!("replication job '{valid_id}' is already running"));
+        }
+    }
 
     let label = if dry_run {
         format!("Dry-run sync '{}' ({})", job.name, job.engine)
@@ -427,29 +450,33 @@ pub fn spawn_replication_run(
             }
         };
 
-        let mut st = load_store(&data_dir);
-        if !dry_run
-            && let Some(j) = st.jobs.iter_mut().find(|j| j.id == job.id)
         {
-            j.last_run_ms = finished_ms;
-            j.last_ok = Some(ok);
-            j.last_summary = summary.clone();
+            let _g = store_lock();
+            let mut st = load_store(&data_dir);
+            if !dry_run
+                && let Some(j) = st.jobs.iter_mut().find(|j| j.id == job.id)
+            {
+                j.last_run_ms = finished_ms;
+                j.last_ok = Some(ok);
+                j.last_summary = summary.clone();
+            }
+            st.history.insert(
+                0,
+                ReplicationRunRecord {
+                    job_id: job.id.clone(),
+                    job_name: job.name,
+                    engine: job.engine,
+                    started_ms,
+                    finished_ms,
+                    dry_run,
+                    ok,
+                    summary,
+                },
+            );
+            st.history.truncate(50);
+            let _ = save_store(&data_dir, &st);
         }
-        st.history.insert(
-            0,
-            ReplicationRunRecord {
-                job_id: job.id,
-                job_name: job.name,
-                engine: job.engine,
-                started_ms,
-                finished_ms,
-                dry_run,
-                ok,
-                summary,
-            },
-        );
-        st.history.truncate(50);
-        let _ = save_store(&data_dir, &st);
+        running_jobs().lock().expect("repl active lock").remove(&job.id);
     });
 
     Ok(task_id)

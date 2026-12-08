@@ -5,6 +5,7 @@ use klyro_raft::StateCommand;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 use tokio::process::Command;
 use tracing::{info, warn};
@@ -28,21 +29,21 @@ struct SnapshotsIndex {
 #[derive(Clone)]
 pub struct LocalSnapshotManager {
     root_dir: PathBuf,
+    index: Arc<RwLock<SnapshotsIndex>>,
 }
 
 impl LocalSnapshotManager {
     pub fn new(data_dir: &Path) -> Self {
+        let root_dir = data_dir.join("snapshots");
+        let initial = klyro_core::util::load_json_or_default(&root_dir.join("index.json"));
         Self {
-            root_dir: data_dir.join("snapshots"),
+            root_dir,
+            index: Arc::new(RwLock::new(initial)),
         }
     }
 
     fn index_path(&self) -> PathBuf {
         self.root_dir.join("index.json")
-    }
-
-    fn load_index(&self) -> SnapshotsIndex {
-        klyro_core::util::load_json_or_default(&self.index_path())
     }
 
     fn save_index(&self, idx: &SnapshotsIndex) {
@@ -51,31 +52,37 @@ impl LocalSnapshotManager {
 
     pub fn list_for_workload(&self, workload_id: &str) -> Vec<LocalSnapshotRecord> {
         let mut items: Vec<LocalSnapshotRecord> = self
-            .load_index()
+            .index
+            .read()
+            .expect("snapshots index read")
             .snapshots
-            .into_iter()
+            .iter()
             .filter(|s| s.workload_id == workload_id)
+            .cloned()
             .collect();
         items.sort_by_key(|s| std::cmp::Reverse(s.created_at_ms));
         items
     }
 
     pub fn get(&self, workload_id: &str, snap_id: &str) -> Option<LocalSnapshotRecord> {
-        self.load_index()
+        self.index
+            .read()
+            .expect("snapshots index read")
             .snapshots
-            .into_iter()
+            .iter()
             .find(|s| s.workload_id == workload_id && s.id == snap_id)
+            .cloned()
     }
 
     pub fn record(&self, rec: LocalSnapshotRecord) {
-        let mut idx = self.load_index();
+        let mut idx = self.index.write().expect("snapshots index write");
         idx.snapshots.retain(|s| !(s.workload_id == rec.workload_id && s.id == rec.id));
         idx.snapshots.push(rec);
         self.save_index(&idx);
     }
 
     pub fn remove_record(&self, workload_id: &str, snap_id: &str) -> Option<LocalSnapshotRecord> {
-        let mut idx = self.load_index();
+        let mut idx = self.index.write().expect("snapshots index write");
         let pos = idx
             .snapshots
             .iter()

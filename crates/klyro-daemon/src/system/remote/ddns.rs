@@ -2,9 +2,18 @@ use crate::system::now_unix_ms;
 use klyro_vault::{SealedSecret, Vault};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tokio::process::Command;
+
+static DDNS_STORE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+fn ddns_store_lock() -> std::sync::MutexGuard<'static, ()> {
+    DDNS_STORE_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .expect("ddns store lock")
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DdnsRecord {
@@ -144,6 +153,7 @@ pub fn upsert_ddns_record(
         return Err("hostname is required".into());
     }
 
+    let _g = ddns_store_lock();
     let mut list = load_ddns_records(data_dir);
     let prev = list.iter().find(|r| r.id == id).cloned();
 
@@ -199,6 +209,7 @@ pub fn upsert_ddns_record(
 
 pub fn delete_ddns_record(data_dir: &Path, id: &str) -> Result<String, String> {
     let valid = validate_ddns_id(id)?;
+    let _g = ddns_store_lock();
     let mut list = load_ddns_records(data_dir);
     let before = list.len();
     list.retain(|r| r.id != valid);
@@ -407,42 +418,56 @@ pub async fn sync_ddns_entry(
     force: bool,
 ) -> Result<DdnsRecordView, String> {
     let valid = validate_ddns_id(id)?;
-    let mut list = load_ddns_records(data_dir);
-    let Some(idx) = list.iter().position(|r| r.id == valid) else {
-        return Err(format!("DDNS entry '{valid}' not found"));
+    let (entry, token, secret) = {
+        let _g = ddns_store_lock();
+        let list = load_ddns_records(data_dir);
+        let entry = list
+            .into_iter()
+            .find(|r| r.id == valid)
+            .ok_or_else(|| format!("DDNS entry '{valid}' not found"))?;
+        let token = entry
+            .token_sealed
+            .as_ref()
+            .and_then(|s| vault.unseal(&format!("remote/ddns/{valid}/token"), s).ok())
+            .and_then(|b| String::from_utf8(b).ok())
+            .unwrap_or_default();
+        let secret = entry
+            .secret_sealed
+            .as_ref()
+            .and_then(|s| vault.unseal(&format!("remote/ddns/{valid}/secret"), s).ok())
+            .and_then(|b| String::from_utf8(b).ok())
+            .unwrap_or_default();
+        (entry, token, secret)
     };
+
     let ip = detect_public_ipv4()
         .await
         .ok_or_else(|| "could not detect public IPv4 address".to_string())?;
-    if !force && list[idx].last_ip == ip && list[idx].last_ok == Some(true) {
-        list[idx].last_sync_ms = now_unix_ms();
-        let view = DdnsRecordView::from(&list[idx]);
-        let _ = save_ddns_records(data_dir, &list);
-        return Ok(view);
-    }
+    let res = if !force && entry.last_ip == ip && entry.last_ok == Some(true) {
+        None
+    } else {
+        Some(execute_provider_update(&entry, &token, &secret, &ip).await)
+    };
 
-    let token = list[idx]
-        .token_sealed
-        .as_ref()
-        .and_then(|s| vault.unseal(&format!("remote/ddns/{valid}/token"), s).ok())
-        .and_then(|b| String::from_utf8(b).ok())
-        .unwrap_or_default();
-    let secret = list[idx]
-        .secret_sealed
-        .as_ref()
-        .and_then(|s| vault.unseal(&format!("remote/ddns/{valid}/secret"), s).ok())
-        .and_then(|b| String::from_utf8(b).ok())
-        .unwrap_or_default();
-
-    let res = execute_provider_update(&list[idx], &token, &secret, &ip).await;
+    let _g = ddns_store_lock();
+    let mut list = load_ddns_records(data_dir);
+    let idx = list
+        .iter()
+        .position(|r| r.id == valid)
+        .ok_or_else(|| format!("DDNS entry '{valid}' was deleted during sync"))?;
     list[idx].last_sync_ms = now_unix_ms();
     match res {
-        Ok(msg) => {
+        None => {
+            let view = DdnsRecordView::from(&list[idx]);
+            let _ = save_ddns_records(data_dir, &list);
+            return Ok(view);
+        }
+        Some(Ok(msg)) => {
             list[idx].last_ip = ip;
             list[idx].last_ok = Some(true);
             list[idx].last_message = msg;
         }
-        Err(err) => {
+        Some(Err(err)) => {
             list[idx].last_ok = Some(false);
             list[idx].last_message = err.clone();
             let _ = save_ddns_records(data_dir, &list);
