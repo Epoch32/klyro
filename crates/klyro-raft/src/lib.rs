@@ -75,16 +75,22 @@ impl KlyroRaft {
         bootstrap_self: bool,
         client_tls: Option<ClientTlsConfig>,
     ) -> Result<Self, RaftStoreError> {
-        if let Some(parent) = db_path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let db = Arc::new(
-            Database::create(db_path).map_err(|e| RaftStoreError::Redb(Box::new(e.into())))?,
-        );
-        let log_store =
-            RedbLogStore::new(db.clone()).map_err(|e| RaftStoreError::Redb(Box::new(e)))?;
-        let state_machine =
-            RedbStateMachine::new(db).map_err(|e| RaftStoreError::Raft(e.to_string()))?;
+        let db_path = db_path.to_path_buf();
+        let (log_store, state_machine) = tokio::task::spawn_blocking(move || {
+            if let Some(parent) = db_path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let db = Arc::new(
+                Database::create(&db_path).map_err(|e| RaftStoreError::Redb(Box::new(e.into())))?,
+            );
+            let log_store =
+                RedbLogStore::new(db.clone()).map_err(|e| RaftStoreError::Redb(Box::new(e)))?;
+            let state_machine =
+                RedbStateMachine::new(db).map_err(|e| RaftStoreError::Raft(e.to_string()))?;
+            Ok::<_, RaftStoreError>((log_store, state_machine))
+        })
+        .await
+        .map_err(|e| RaftStoreError::Raft(e.to_string()))??;
 
         let config = Arc::new(
             Config {
