@@ -1,9 +1,10 @@
 use klyro_core::manifest::PricingSpec;
+use klyro_core::util::write_atomic;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -105,12 +106,18 @@ struct PersistedLedger {
     routes: BTreeMap<String, RouteUsage>,
 }
 
-fn current_month_key() -> String {
+#[derive(Serialize)]
+struct PersistedLedgerRef<'a> {
+    month_key: &'a str,
+    routes: &'a BTreeMap<String, RouteUsage>,
+}
+
+/// Returns `(year, month)` packed as `year * 16 + month` from Unix epoch days.
+fn current_ym_packed() -> u32 {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    // Civil year-month from Unix epoch days (Howard Hinnant algorithm)
     let days = (secs / 86_400) as i64;
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
@@ -121,41 +128,35 @@ fn current_month_key() -> String {
     let mp = (5 * doy + 2) / 153;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = if m <= 2 { y + 1 } else { y };
-    format!("{year:04}-{m:02}")
+    ((year as u32) << 4) | (m as u32)
+}
+
+fn format_ym_packed(ym: u32) -> String {
+    format!("{:04}-{:02}", ym >> 4, ym & 0x0f)
 }
 
 struct LedgerInner {
+    ym_packed: u32,
     month_key: String,
     routes: BTreeMap<String, RouteUsage>,
-    persist_path: Option<PathBuf>,
 }
 
 impl LedgerInner {
     fn maybe_roll_month(&mut self) {
-        let now_key = current_month_key();
-        if self.month_key != now_key {
-            self.month_key = now_key;
+        let now_ym = current_ym_packed();
+        if self.ym_packed != now_ym {
+            self.ym_packed = now_ym;
+            self.month_key = format_ym_packed(now_ym);
             self.routes.clear();
         }
     }
 
-    fn flush(&self) {
-        let Some(ref path) = self.persist_path else {
-            return;
+    fn snapshot_json(&self) -> Option<Vec<u8>> {
+        let payload = PersistedLedgerRef {
+            month_key: &self.month_key,
+            routes: &self.routes,
         };
-        if let Some(parent) = path.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        let payload = PersistedLedger {
-            month_key: self.month_key.clone(),
-            routes: self.routes.clone(),
-        };
-        if let Ok(json) = serde_json::to_string_pretty(&payload) {
-            let tmp = path.with_extension("json.tmp");
-            if fs::write(&tmp, &json).is_ok() {
-                let _ = fs::rename(&tmp, path);
-            }
-        }
+        serde_json::to_vec(&payload).ok()
     }
 }
 
@@ -164,6 +165,7 @@ impl LedgerInner {
 #[derive(Clone)]
 pub struct SpendLedger {
     inner: Arc<RwLock<LedgerInner>>,
+    persist: Option<Arc<(PathBuf, Mutex<()>)>>,
 }
 
 impl Default for SpendLedger {
@@ -174,17 +176,20 @@ impl Default for SpendLedger {
 
 impl SpendLedger {
     pub fn new() -> Self {
+        let ym = current_ym_packed();
         Self {
             inner: Arc::new(RwLock::new(LedgerInner {
-                month_key: current_month_key(),
+                ym_packed: ym,
+                month_key: format_ym_packed(ym),
                 routes: BTreeMap::new(),
-                persist_path: None,
             })),
+            persist: None,
         }
     }
 
     pub fn open(path: PathBuf) -> Self {
-        let now_key = current_month_key();
+        let ym = current_ym_packed();
+        let now_key = format_ym_packed(ym);
         let loaded = fs::read_to_string(&path)
             .ok()
             .and_then(|raw| serde_json::from_str::<PersistedLedger>(&raw).ok())
@@ -193,10 +198,25 @@ impl SpendLedger {
         let routes = loaded.map(|p| p.routes).unwrap_or_default();
         Self {
             inner: Arc::new(RwLock::new(LedgerInner {
+                ym_packed: ym,
                 month_key: now_key,
                 routes,
-                persist_path: Some(path),
             })),
+            persist: Some(Arc::new((path, Mutex::new(())))),
+        }
+    }
+
+    fn flush(&self) {
+        let Some(ref persist) = self.persist else {
+            return;
+        };
+        let _io_guard = persist.1.lock().expect("spend ledger persist lock");
+        let bytes = {
+            let guard = self.inner.read().expect("spend ledger lock");
+            guard.snapshot_json()
+        };
+        if let Some(bytes) = bytes {
+            let _ = write_atomic(&persist.0, &bytes, None);
         }
     }
 
@@ -211,15 +231,17 @@ impl SpendLedger {
         egress_bytes: u64,
         compute_seconds: f64,
     ) -> RouteUsage {
-        let mut guard = self.inner.write().expect("spend ledger lock");
-        guard.maybe_roll_month();
-        let entry = guard.routes.entry(route_id.to_string()).or_default();
-        entry.spend_usd += spend_usd.max(0.0);
-        entry.egress_bytes = entry.egress_bytes.saturating_add(egress_bytes);
-        entry.requests = entry.requests.saturating_add(1);
-        entry.compute_seconds += compute_seconds.max(0.0);
-        let out = entry.clone();
-        guard.flush();
+        let out = {
+            let mut guard = self.inner.write().expect("spend ledger lock");
+            guard.maybe_roll_month();
+            let entry = guard.routes.entry(route_id.to_string()).or_default();
+            entry.spend_usd += spend_usd.max(0.0);
+            entry.egress_bytes = entry.egress_bytes.saturating_add(egress_bytes);
+            entry.requests = entry.requests.saturating_add(1);
+            entry.compute_seconds += compute_seconds.max(0.0);
+            entry.clone()
+        };
+        self.flush();
         out
     }
 
@@ -232,45 +254,49 @@ impl SpendLedger {
         storage_per_gb_month_usd: f64,
         now_ms: u64,
     ) -> RouteUsage {
-        let mut guard = self.inner.write().expect("spend ledger lock");
-        guard.maybe_roll_month();
-        let entry = guard.routes.entry(route_id.to_string()).or_default();
-        if entry.last_storage_sample_ms > 0
-            && now_ms > entry.last_storage_sample_ms
-            && storage_per_gb_month_usd > 0.0
-        {
-            let elapsed_secs =
-                ((now_ms - entry.last_storage_sample_ms) as f64 / 1000.0).min(31.0 * 86_400.0);
-            let avg_bytes = (entry.stored_bytes as f64 + stored_bytes as f64) / 2.0;
-            let gb_months = (avg_bytes / 1_000_000_000.0) * (elapsed_secs / (30.0 * 86_400.0));
-            let delta_usd = (gb_months * storage_per_gb_month_usd).max(0.0);
-            entry.storage_spend_usd += delta_usd;
-            entry.spend_usd += delta_usd;
-        }
-        entry.stored_bytes = stored_bytes;
-        entry.last_storage_sample_ms = now_ms;
-        let out = entry.clone();
-        guard.flush();
+        let out = {
+            let mut guard = self.inner.write().expect("spend ledger lock");
+            guard.maybe_roll_month();
+            let entry = guard.routes.entry(route_id.to_string()).or_default();
+            if entry.last_storage_sample_ms > 0
+                && now_ms > entry.last_storage_sample_ms
+                && storage_per_gb_month_usd > 0.0
+            {
+                let elapsed_secs =
+                    ((now_ms - entry.last_storage_sample_ms) as f64 / 1000.0).min(31.0 * 86_400.0);
+                let avg_bytes = (entry.stored_bytes as f64 + stored_bytes as f64) / 2.0;
+                let gb_months = (avg_bytes / 1_000_000_000.0) * (elapsed_secs / (30.0 * 86_400.0));
+                let delta_usd = (gb_months * storage_per_gb_month_usd).max(0.0);
+                entry.storage_spend_usd += delta_usd;
+                entry.spend_usd += delta_usd;
+            }
+            entry.stored_bytes = stored_bytes;
+            entry.last_storage_sample_ms = now_ms;
+            entry.clone()
+        };
+        self.flush();
         out
     }
 
     pub fn usage(&self, route_id: &str) -> RouteUsage {
         let guard = self.inner.read().expect("spend ledger lock");
-        if guard.month_key != current_month_key() {
+        if guard.ym_packed != current_ym_packed() {
             return RouteUsage::default();
         }
         guard.routes.get(route_id).cloned().unwrap_or_default()
     }
 
     pub fn reset_route(&self, route_id: &str) {
-        let mut guard = self.inner.write().expect("spend ledger lock");
-        guard.routes.remove(route_id);
-        guard.flush();
+        {
+            let mut guard = self.inner.write().expect("spend ledger lock");
+            guard.routes.remove(route_id);
+        }
+        self.flush();
     }
 
     pub fn snapshot_all(&self) -> BTreeMap<String, RouteUsage> {
         let guard = self.inner.read().expect("spend ledger lock");
-        if guard.month_key != current_month_key() {
+        if guard.ym_packed != current_ym_packed() {
             return BTreeMap::new();
         }
         guard.routes.clone()
