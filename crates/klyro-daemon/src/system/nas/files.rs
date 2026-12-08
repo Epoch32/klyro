@@ -3,8 +3,9 @@ use super::shares::load_shares;
 use crate::system::{now_unix_ms, probe_storage_pools};
 use klyro_vault::{SealedSecret, Vault};
 use serde::{Deserialize, Serialize};
+use klyro_core::util::MissingPathPolicy;
 use std::collections::HashSet;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use tokio::process::Command;
 
 #[derive(Debug, Clone, Serialize)]
@@ -118,38 +119,8 @@ pub fn find_root_path(data_dir: &Path, root_id: &str) -> Result<PathBuf, String>
 }
 
 pub fn resolve_safe_path(root: &Path, rel: &str) -> Result<PathBuf, String> {
-    let canon_root = std::fs::canonicalize(root)
-        .map_err(|e| format!("root '{}' unavailable: {e}", root.display()))?;
-    let clean = rel.trim().trim_start_matches('/');
-    let mut joined = canon_root.clone();
-    for comp in Path::new(clean).components() {
-        match comp {
-            Component::Normal(seg) => joined.push(seg),
-            Component::CurDir => {}
-            _ => return Err("path traversal is not allowed".into()),
-        }
-    }
-    if joined.exists() {
-        let canon_target = std::fs::canonicalize(&joined).map_err(|e| e.to_string())?;
-        if !canon_target.starts_with(&canon_root) {
-            return Err("symlink escapes storage root".into());
-        }
-        Ok(canon_target)
-    } else {
-        // Verify nearest existing ancestor stays inside root
-        let mut anc = joined.parent();
-        while let Some(p) = anc {
-            if p.exists() {
-                let cp = std::fs::canonicalize(p).map_err(|e| e.to_string())?;
-                if !cp.starts_with(&canon_root) {
-                    return Err("target path escapes storage root".into());
-                }
-                break;
-            }
-            anc = p.parent();
-        }
-        Ok(joined)
-    }
+    klyro_core::util::resolve_safe_path(root, rel, MissingPathPolicy::AllowMissingAncestors)
+        .map(|(resolved, _)| resolved)
 }
 
 pub fn guess_mime(path: &Path) -> &'static str {

@@ -7,9 +7,10 @@ use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use klyro_core::manifest::{MountMode, Workload};
+use klyro_core::util::MissingPathPolicy;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::{Component, Path as StdPath, PathBuf};
+use std::path::{Path as StdPath, PathBuf};
 use std::time::UNIX_EPOCH;
 
 const MAX_READ_BYTES: u64 = 1024 * 1024; // 1 MiB text editor cap
@@ -123,59 +124,12 @@ pub(crate) fn resolve_safe_path(
     rel: &str,
     allow_missing_leaf: bool,
 ) -> Result<(PathBuf, String), String> {
-    if rel.contains('\0') {
-        return Err("path contains NUL byte".into());
-    }
-    let canon_root = fs::canonicalize(root_dir)
-        .map_err(|_| format!("root directory '{}' does not exist", root_dir.display()))?;
-
-    let mut clean_parts: Vec<String> = Vec::new();
-    for comp in StdPath::new(rel.trim().trim_start_matches('/')).components() {
-        match comp {
-            Component::CurDir | Component::RootDir => {}
-            Component::Normal(s) => {
-                let piece = s.to_string_lossy().to_string();
-                if piece.contains('\0') {
-                    return Err("invalid path segment".into());
-                }
-                clean_parts.push(piece);
-            }
-            Component::ParentDir | Component::Prefix(_) => {
-                return Err("path traversal ('..') is not allowed".into());
-            }
-        }
-    }
-
-    let mut candidate = canon_root.clone();
-    for part in &clean_parts {
-        candidate.push(part);
-    }
-
-    let resolved = if candidate.exists() {
-        let c = fs::canonicalize(&candidate).map_err(|e| format!("resolve path: {e}"))?;
-        if !c.starts_with(&canon_root) {
-            return Err("symlink escapes workload root directory".into());
-        }
-        c
-    } else if allow_missing_leaf {
-        let parent = candidate
-            .parent()
-            .ok_or_else(|| "invalid target path".to_string())?;
-        let c_parent =
-            fs::canonicalize(parent).map_err(|_| "parent directory does not exist".to_string())?;
-        if !c_parent.starts_with(&canon_root) {
-            return Err("parent directory escapes workload root".into());
-        }
-        let leaf = candidate
-            .file_name()
-            .ok_or_else(|| "filename is required".to_string())?;
-        c_parent.join(leaf)
+    let policy = if allow_missing_leaf {
+        MissingPathPolicy::RequireParentExists
     } else {
-        return Err("file or directory not found".into());
+        MissingPathPolicy::RequireExists
     };
-
-    let norm_rel = clean_parts.join("/");
-    Ok((resolved, norm_rel))
+    klyro_core::util::resolve_safe_path(root_dir, rel, policy)
 }
 
 fn find_root(

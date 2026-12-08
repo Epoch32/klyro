@@ -3,7 +3,7 @@ use serde::de::DeserializeOwned;
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, Read as _, Seek as _, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// Encodes raw bytes as lowercase hexadecimal without intermediate per-byte allocations.
 pub fn hex_encode(bytes: &[u8]) -> String {
@@ -101,6 +101,106 @@ pub fn read_tail_string(path: &Path, max_bytes: u64) -> Option<String> {
         return Some(text[idx + 1..].to_string());
     }
     Some(text.into_owned())
+}
+
+/// Controls how [`resolve_safe_path`] handles paths whose leaf does not yet exist on disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MissingPathPolicy {
+    /// Reject missing paths (`not found`).
+    RequireExists,
+    /// Allow a missing leaf only when its immediate parent directory already exists inside root.
+    RequireParentExists,
+    /// Allow missing intermediate directories as long as the nearest existing ancestor is inside root.
+    AllowMissingAncestors,
+}
+
+/// Resolves `rel` safely inside `root`, rejecting NUL bytes, traversal (`..`), and symlink escapes.
+/// Returns `(resolved_host_path, normalized_relative_path)`.
+pub fn resolve_safe_path(
+    root: &Path,
+    rel: &str,
+    policy: MissingPathPolicy,
+) -> Result<(PathBuf, String), String> {
+    if rel.contains('\0') {
+        return Err("path contains NUL byte".into());
+    }
+    let canon_root = fs::canonicalize(root)
+        .map_err(|e| format!("root directory '{}' unavailable: {e}", root.display()))?;
+
+    let mut clean_parts: Vec<String> = Vec::new();
+    let mut candidate = canon_root.clone();
+    for comp in Path::new(rel.trim().trim_start_matches('/')).components() {
+        match comp {
+            Component::CurDir | Component::RootDir => {}
+            Component::Normal(seg) => {
+                let piece = seg.to_string_lossy();
+                if piece.contains('\0') {
+                    return Err("invalid path segment".into());
+                }
+                clean_parts.push(piece.into_owned());
+                candidate.push(seg);
+            }
+            Component::ParentDir | Component::Prefix(_) => {
+                return Err("path traversal ('..') is not allowed".into());
+            }
+        }
+    }
+
+    let resolved = if candidate.symlink_metadata().is_ok() {
+        let canon = fs::canonicalize(&candidate).map_err(|e| format!("resolve path: {e}"))?;
+        if !canon.starts_with(&canon_root) {
+            return Err("symlink escapes root directory".into());
+        }
+        canon
+    } else {
+        match policy {
+            MissingPathPolicy::RequireExists => {
+                return Err("file or directory not found".into());
+            }
+            MissingPathPolicy::RequireParentExists => {
+                let parent = candidate
+                    .parent()
+                    .ok_or_else(|| "invalid target path".to_string())?;
+                let c_parent = fs::canonicalize(parent)
+                    .map_err(|_| "parent directory does not exist".to_string())?;
+                if !c_parent.starts_with(&canon_root) {
+                    return Err("parent directory escapes root directory".into());
+                }
+                let leaf = candidate
+                    .file_name()
+                    .ok_or_else(|| "filename is required".to_string())?;
+                c_parent.join(leaf)
+            }
+            MissingPathPolicy::AllowMissingAncestors => {
+                let mut tail = Vec::new();
+                let mut cur = candidate.as_path();
+                let canon_anc = loop {
+                    if cur.exists() {
+                        let cp = fs::canonicalize(cur).map_err(|e| format!("resolve path: {e}"))?;
+                        if !cp.starts_with(&canon_root) {
+                            return Err("target path escapes root directory".into());
+                        }
+                        break cp;
+                    }
+                    let Some(name) = cur.file_name() else {
+                        return Err("target path escapes root directory".into());
+                    };
+                    tail.push(name.to_os_string());
+                    let Some(parent) = cur.parent() else {
+                        return Err("target path escapes root directory".into());
+                    };
+                    cur = parent;
+                };
+                let mut out = canon_anc;
+                for seg in tail.into_iter().rev() {
+                    out.push(seg);
+                }
+                out
+            }
+        }
+    };
+
+    Ok((resolved, clean_parts.join("/")))
 }
 
 #[cfg(test)]

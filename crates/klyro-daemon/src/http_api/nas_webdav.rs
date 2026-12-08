@@ -8,7 +8,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use axum::Router;
 use klyro_auth::Role;
-use std::path::{Component, Path as StdPath, PathBuf};
+use klyro_core::util::MissingPathPolicy;
+use std::path::{Path as StdPath, PathBuf};
 
 pub(crate) fn webdav_router() -> Router<ControlService> {
     Router::new()
@@ -38,15 +39,9 @@ async fn http_webdav_path(
 }
 
 fn safe_join(base: &StdPath, rel: &str) -> Result<PathBuf, StatusCode> {
-    let mut out = base.to_path_buf();
-    for comp in StdPath::new(rel).components() {
-        match comp {
-            Component::Normal(seg) => out.push(seg),
-            Component::CurDir => {}
-            _ => return Err(StatusCode::BAD_REQUEST),
-        }
-    }
-    Ok(out)
+    klyro_core::util::resolve_safe_path(base, rel, MissingPathPolicy::AllowMissingAncestors)
+        .map(|(resolved, _)| resolved)
+        .map_err(|_| StatusCode::BAD_REQUEST)
 }
 
 fn xml_escape(s: &str) -> String {
