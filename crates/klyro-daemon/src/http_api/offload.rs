@@ -132,7 +132,7 @@ pub(crate) async fn http_create_provider(
         })
         .await
         .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let _ = svc.sync_live_engines(&svc.raft.state());
+    let _ = svc.sync_offload_engines(&svc.raft.state());
 
     Ok(Json(serde_json::json!({
         "id": id.as_str(),
@@ -158,7 +158,7 @@ pub(crate) async fn http_delete_provider(
         })
         .await
         .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let _ = svc.sync_live_engines(&svc.raft.state());
+    let _ = svc.sync_offload_engines(&svc.raft.state());
     Ok(Json(serde_json::json!({ "deleted": true, "id": id })))
 }
 
@@ -272,7 +272,7 @@ pub(crate) async fn http_create_offload(
     if body.engine.trim().eq_ignore_ascii_case("s3") || body.engine.trim().is_empty() {
         let _ = super::offload_ops::ensure_route_s3_credentials(&svc, id.as_str(), false).await;
     }
-    let _ = svc.sync_live_engines(&svc.raft.state());
+    let _ = svc.sync_offload_engines(&svc.raft.state());
     if body.engine.trim().eq_ignore_ascii_case("s3") || body.engine.trim().is_empty() {
         let svc_bg = svc.clone();
         let route_bg = id.as_str().to_string();
@@ -311,7 +311,7 @@ pub(crate) async fn http_delete_offload(
         })
         .await
         .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let _ = svc.sync_live_engines(&svc.raft.state());
+    let _ = svc.sync_offload_engines(&svc.raft.state());
     Ok(Json(serde_json::json!({ "deleted": true, "id": id })))
 }
 

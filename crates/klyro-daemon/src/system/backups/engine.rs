@@ -552,7 +552,7 @@ async fn run_restore_task(
         })
         .await
         .map_err(|e| format!("raft commit failed: {e}"))?;
-    let _ = svc.sync_live_engines(&svc.raft.state());
+    svc.sync_workload_dns(&svc.raft.state());
     let _ = fs::remove_dir_all(&stage_dir);
     Ok(())
 }

@@ -87,7 +87,7 @@ pub(crate) async fn ensure_route_s3_credentials(
         })
         .await
         .map_err(|e| e.to_string())?;
-    let _ = svc.sync_live_engines(&svc.raft.state());
+    let _ = svc.sync_offload_engines(&svc.raft.state());
     Ok(creds)
 }
 

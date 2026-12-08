@@ -216,7 +216,7 @@ pub(crate) async fn http_branch_checkpoint(
         })
         .await
         .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let _ = svc.sync_live_engines(&svc.raft.state());
+    svc.sync_workload_dns(&svc.raft.state());
     let _ = svc.sync_dnsmasq().await;
 
     let mut started = false;

@@ -276,7 +276,7 @@ pub(crate) async fn http_create_workload(
         })
         .await
         .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let _ = svc.sync_live_engines(&svc.raft.state());
+    svc.sync_workload_dns(&svc.raft.state());
 
     let summary = svc
         .workloads
@@ -316,7 +316,7 @@ pub(crate) async fn http_delete_workload(
         })
         .await
         .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let _ = svc.sync_live_engines(&svc.raft.state());
+    svc.sync_workload_dns(&svc.raft.state());
     let svc_dns = svc.clone();
     tokio::spawn(async move {
         let _ = svc_dns.sync_dnsmasq().await;
@@ -353,7 +353,7 @@ pub(crate) async fn http_import_compose(
             })
             .await
             .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-        let _ = svc.sync_live_engines(&svc.raft.state());
+        svc.sync_workload_dns(&svc.raft.state());
     }
 
     Ok(Json(serde_json::json!({

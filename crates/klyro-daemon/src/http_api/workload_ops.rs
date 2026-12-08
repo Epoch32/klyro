@@ -209,7 +209,7 @@ pub(crate) async fn http_migrate_workload(
         })
         .await
         .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let _ = svc.sync_live_engines(&svc.raft.state());
+    svc.sync_workload_dns(&svc.raft.state());
 
     let mut started_local = false;
     if body.target_node == local_node

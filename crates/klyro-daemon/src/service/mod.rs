@@ -74,8 +74,8 @@ impl ControlService {
         (leader, members)
     }
 
-    /// Hot-reloads router tables, S3 buckets/SigV4 upstreams, and split-DNS from committed Raft state.
-    pub fn sync_live_engines(&self, state: &ClusterState) -> Result<(), String> {
+    /// Hot-reloads router tables and S3 buckets/SigV4 upstreams from committed Raft state.
+    pub fn sync_offload_engines(&self, state: &ClusterState) -> Result<(), String> {
         self.router
             .reload(state.providers.clone(), state.offloads.clone())
             .map_err(|e| e.to_string())?;
@@ -137,20 +137,32 @@ impl ControlService {
             }
         }
         self.s3_state.reload(buckets, backends);
+        Ok(())
+    }
 
-        // Register workload DNS entries + persistent custom records on the split-DNS zone.
-        for (id, wk) in &state.workloads {
-            if let Ok(plan) = self.workloads.plan(id, wk)
-                && !plan.dns_name.is_empty()
-            {
-                self.dns_zone.register(&plan.dns_name, plan.ip);
-            }
-        }
+    fn register_custom_dns_records(&self) {
         for (fqdn, ip_str) in self.dnsmasq.settings().custom_records {
             if let Ok(ip) = ip_str.parse::<Ipv4Addr>() {
                 self.dns_zone.register(fqdn, ip);
             }
         }
+    }
+
+    /// Registers workload DNS entries + persistent custom records on the split-DNS zone.
+    pub fn sync_workload_dns(&self, state: &ClusterState) {
+        for (id, wk) in &state.workloads {
+            if let Some(dns) = wk.dns_name() {
+                let (ip, _, _) = self.workloads.allocate_ip(id, wk.network().as_str());
+                self.dns_zone.register(dns.as_str(), ip);
+            }
+        }
+        self.register_custom_dns_records();
+    }
+
+    /// Hot-reloads router tables, S3 buckets/SigV4 upstreams, and split-DNS from committed Raft state.
+    pub fn sync_live_engines(&self, state: &ClusterState) -> Result<(), String> {
+        self.sync_offload_engines(state)?;
+        self.sync_workload_dns(state);
         Ok(())
     }
 
@@ -191,11 +203,7 @@ impl ControlService {
                 self.dns_zone.register(&h.fqdn, h.ip);
             }
         }
-        for (fqdn, ip_str) in self.dnsmasq.settings().custom_records {
-            if let Ok(ip) = ip_str.parse::<Ipv4Addr>() {
-                self.dns_zone.register(fqdn, ip);
-            }
-        }
+        self.register_custom_dns_records();
         self.dnsmasq.sync(&hosts).await
     }
 }

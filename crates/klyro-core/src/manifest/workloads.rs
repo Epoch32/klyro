@@ -123,6 +123,15 @@ impl Workload {
         }
     }
 
+    pub fn network(&self) -> &NetworkRef {
+        match self {
+            Self::Vm(v) => &v.network,
+            Self::Lxc(v) => &v.network,
+            Self::Oci(v) => &v.network,
+            Self::Kubernetes(v) => &v.network,
+        }
+    }
+
     pub fn start_on_boot(&self) -> bool {
         match self {
             Self::Vm(v) => v.start_on_boot,

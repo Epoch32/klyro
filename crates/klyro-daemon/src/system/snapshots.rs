@@ -264,7 +264,7 @@ pub async fn rollback_local_snapshot(
         })
         .await
         .map_err(|e| e.to_string())?;
-    let _ = svc.sync_live_engines(&svc.raft.state());
+    svc.sync_workload_dns(&svc.raft.state());
 
     if restart {
         svc.workloads

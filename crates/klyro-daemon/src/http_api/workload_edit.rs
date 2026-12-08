@@ -363,7 +363,7 @@ pub(crate) async fn http_update_workload(
         }
     }
 
-    let _ = svc.sync_live_engines(&svc.raft.state());
+    svc.sync_workload_dns(&svc.raft.state());
     let _ = svc.sync_dnsmasq().await;
 
     let mut live_nic_note = String::new();
