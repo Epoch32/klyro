@@ -71,6 +71,7 @@ async fn main() -> Result<()> {
 
     // Start automated encrypted workload backup scheduler, hourly S3 storage meter & boot orchestrator
     klyro_daemon::system::spawn_backup_scheduler(svc.clone());
+    klyro_daemon::system::spawn_replication_scheduler(svc.data_dir.clone(), svc.tasks.clone());
     klyro_daemon::system::spawn_storage_meter(svc.clone());
     klyro_daemon::system::spawn_boot_orchestrator(svc.clone());
 

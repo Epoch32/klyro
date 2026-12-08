@@ -29,6 +29,7 @@ pub use backups::engine::spawn_backup_scheduler;
 pub use cloud_mounts::CloudMountManager;
 pub use console::{ConsoleEvent, ConsoleManager, ConsoleSessionInfo, CreateConsoleRequest};
 pub use dns_filter::DnsFilterManager;
+pub use nas::replication::spawn_replication_scheduler;
 pub use snapshots::{LocalSnapshotManager, spawn_boot_orchestrator};
 pub use storage_meter::{sample_route_storage, spawn_storage_meter, storage_rate_for_route};
 pub use wasm_functions::WasmFunctionsManager;

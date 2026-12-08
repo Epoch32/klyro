@@ -21,6 +21,7 @@ import { NodeDisksTab } from "./nodes/NodeDisksTab";
 import { FilesTab } from "./storage/FilesTab";
 import { PoolingTab } from "./storage/PoolingTab";
 import { RegistryBrowser } from "./storage/RegistryBrowser";
+import { ReplicationTab } from "./storage/ReplicationTab";
 import { SharesTab } from "./storage/SharesTab";
 import { ZfsTab } from "./storage/ZfsTab";
 
@@ -31,7 +32,8 @@ export function StoragePage() {
     "zfs",
     "pooling",
     "shares",
-    "files"
+    "files",
+    "replication"
   ]);
   const customOpen = signal(false);
   const customKind = signal<"vm" | "lxc" | "oci">("vm");
@@ -294,6 +296,13 @@ export function StoragePage() {
             label: "File Manager",
             content: () => (
               <Show when={() => activeTab() === "files"}>{() => <FilesTab />}</Show>
+            )
+          },
+          {
+            value: "replication",
+            label: "Replication",
+            content: () => (
+              <Show when={() => activeTab() === "replication"}>{() => <ReplicationTab />}</Show>
             )
           }
         ]}

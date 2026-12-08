@@ -13,6 +13,7 @@ mod host_manage;
 mod host_pci;
 mod nas_files;
 mod nas_mergerfs;
+mod nas_replication;
 mod nas_shares;
 mod nas_webdav;
 mod nas_zfs;
@@ -432,6 +433,7 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .merge(nas_shares::shares_router())
         .merge(nas_webdav::webdav_router())
         .merge(nas_files::nas_files_router())
+        .merge(nas_replication::replication_router())
         .with_state(svc);
 
     api_routes.merge(auth_routes).fallback(serve_web_ui)
