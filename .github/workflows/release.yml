@@ -180,22 +180,17 @@ jobs:
         env:
           KLYRO_GPG_KEY_ID: ${{ steps.gpg.outputs.key_id }}
           KLYRO_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          KLYRO_TAG: ${{ needs.meta.outputs.tag }}
+          KLYRO_REPO: ${{ github.repository }}
         run: |
           ./packaging/repo/build-apt-repo.sh stable bookworm amd64 arm64
-          mkdir -p pages-site/apt
+          mkdir -p pages-site/apt pages-site/downloads
           cp -a dist/apt-repo/. pages-site/apt/
-          cat > pages-site/index.html <<'HTML'
-          <!doctype html>
-          <html lang="en">
-          <head><meta charset="utf-8"><title>Klyro APT Repository</title></head>
-          <body style="font-family:system-ui,sans-serif;max-width:680px;margin:48px auto;padding:0 18px;background:#0a0a0c;color:#f3f3f7">
-            <h1>Klyro Debian APT Repository</h1>
-            <p>Install Klyro on Debian 12/13 (amd64 / arm64):</p>
-            <pre style="background:#131317;padding:14px;border-radius:10px;overflow:auto">curl -fsSL https://raw.githubusercontent.com/Epoch32/klyro/main/packaging/debian/install.sh | sudo bash</pre>
-            <p><a href="https://github.com/Epoch32/klyro/releases" style="color:#b4a7e8">View GitHub Releases →</a></p>
-          </body>
-          </html>
-          HTML
+          cp -f dist/deb/*.tar.gz pages-site/downloads/ 2>/dev/null || true
+          if ls pages-site/downloads/*.tar.gz >/dev/null 2>&1; then
+            (cd pages-site/downloads && sha256sum *.tar.gz > SHA256SUMS.txt)
+          fi
+          python3 ./packaging/repo/render-apt-pages.py pages-site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
