@@ -271,7 +271,9 @@ async fn apply_single_target(vault: &Vault, target: &IscsiTarget) -> Result<(), 
     if target.backstore_kind == "fileio"
         && let Some(parent) = Path::new(&target.backing_path).parent()
     {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| e.to_string())?;
     }
     let chap_secret = if target.chap_enabled {
         target
@@ -283,22 +285,41 @@ async fn apply_single_target(vault: &Vault, target: &IscsiTarget) -> Result<(), 
         None
     };
 
+    // Execute all targetcli commands in a single Python process over stdin so we avoid
+    // 6-10 Python startups per target and keep CHAP passwords out of argv/`ps`.
+    let mut script = String::new();
     for args in plan_targetcli_commands(target, chap_secret.as_deref()) {
-        let out = Command::new("targetcli")
-            .args(&args)
-            .output()
+        script.push_str(&args.join(" "));
+        script.push('\n');
+    }
+    script.push_str("exit\n");
+
+    let mut child = Command::new("targetcli")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("targetcli failed: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        use tokio::io::AsyncWriteExt;
+        stdin
+            .write_all(script.as_bytes())
             .await
-            .map_err(|e| format!("targetcli failed: {e}"))?;
-        if !out.status.success() {
-            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            // Ignore benign "already exists" on idempotent re-apply
-            if !stderr.to_ascii_lowercase().contains("already exists") {
-                return Err(if stderr.is_empty() {
-                    format!("targetcli {} failed", args.join(" "))
-                } else {
-                    stderr
-                });
-            }
+            .map_err(|e| format!("targetcli stdin failed: {e}"))?;
+    }
+    let out = child
+        .wait_with_output()
+        .await
+        .map_err(|e| format!("targetcli wait failed: {e}"))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let fatal_lines: Vec<&str> = stderr
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.to_ascii_lowercase().contains("already exists"))
+            .collect();
+        if !fatal_lines.is_empty() {
+            return Err(fatal_lines.join("; "));
         }
     }
     Ok(())
