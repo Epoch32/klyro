@@ -18,6 +18,7 @@ import {
 } from "../store";
 import { createUrlTab } from "../utils/urlTab";
 import { NodeDisksTab } from "./nodes/NodeDisksTab";
+import { FilesTab } from "./storage/FilesTab";
 import { PoolingTab } from "./storage/PoolingTab";
 import { RegistryBrowser } from "./storage/RegistryBrowser";
 import { SharesTab } from "./storage/SharesTab";
@@ -29,7 +30,8 @@ export function StoragePage() {
     "disks",
     "zfs",
     "pooling",
-    "shares"
+    "shares",
+    "files"
   ]);
   const customOpen = signal(false);
   const customKind = signal<"vm" | "lxc" | "oci">("vm");
@@ -285,6 +287,13 @@ export function StoragePage() {
             label: "NAS Shares",
             content: () => (
               <Show when={() => activeTab() === "shares"}>{() => <SharesTab />}</Show>
+            )
+          },
+          {
+            value: "files",
+            label: "File Manager",
+            content: () => (
+              <Show when={() => activeTab() === "files"}>{() => <FilesTab />}</Show>
             )
           }
         ]}

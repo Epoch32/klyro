@@ -1,3 +1,4 @@
+pub mod files;
 pub mod mergerfs;
 pub mod shares;
 pub mod zfs;
