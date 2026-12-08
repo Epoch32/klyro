@@ -383,15 +383,43 @@ fn probe_host_services(kvm_available: bool) -> Vec<HostServiceInfo> {
         installable: true,
     });
 
-    for (unit, label, bin_hint) in [
+    const SYSTEMD_UNITS: &[(&str, &str, &str)] = &[
         ("containerd", "containerd OCI", "containerd"),
         ("caddy", "Caddy HTTPS Proxy", "caddy"),
         ("authelia", "Authelia OIDC", "authelia"),
         ("lldap", "LLDAP Directory", "lldap"),
         ("avahi-daemon", "Avahi mDNS (.local)", "avahi-daemon"),
-    ] {
+    ];
+    let unit_states: Vec<Option<String>> = Command::new("systemctl")
+        .arg("is-active")
+        .args(SYSTEMD_UNITS.iter().map(|(u, _, _)| *u))
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .map(|out| {
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .map(|line| {
+                    let txt = line.trim();
+                    if txt.is_empty() {
+                        None
+                    } else {
+                        Some(txt.to_string())
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    for (idx, &(unit, label, bin_hint)) in SYSTEMD_UNITS.iter().enumerate() {
         let bin_ok = binary_exists(bin_hint);
-        let (state, detail) = match systemd_active(unit) {
+        let active_state = unit_states
+            .get(idx)
+            .cloned()
+            .flatten()
+            .or_else(|| if unit_states.is_empty() { systemd_active(unit) } else { None });
+        let (state, detail) = match active_state {
             Some(s) if s == "active" => ("active".into(), "systemd unit active".into()),
             Some(s) if s != "unknown" => {
                 if bin_ok {
