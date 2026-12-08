@@ -409,10 +409,11 @@ pub(crate) async fn http_inspect_workload(
         .get(&id)
         .cloned()
         .ok_or_else(|| api_err(StatusCode::NOT_FOUND, format!("workload '{id}' not found")))?;
-    let summary = svc
+    let plan = svc
         .workloads
-        .summary(&id, &wk)
+        .plan(&id, &wk)
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
+    let summary = svc.workloads.summary_from_plan(&id, &plan);
     let config_preview = summary.config_preview.clone();
     let cloud_init = match &wk {
         Workload::Vm(vm) => Some(
@@ -475,35 +476,32 @@ pub(crate) async fn http_inspect_workload(
         .collect();
     let leases = svc.dnsmasq.read_active_leases();
     let mut nics = Vec::new();
-    let mut primary_dhcp_ip = None;
-    if let Ok(plan) = svc.workloads.plan(&id, &wk) {
-        let primary_mac = if matches!(wk, Workload::Vm(_)) {
-            klyro_vmm::deterministic_mac(&id)
-        } else {
-            String::new()
-        };
-        primary_dhcp_ip = match_dhcp_lease(&leases, &id, &summary.dns_name, &primary_mac);
+    let primary_mac = if matches!(wk, Workload::Vm(_)) {
+        klyro_vmm::deterministic_mac(&id)
+    } else {
+        String::new()
+    };
+    let primary_dhcp_ip = match_dhcp_lease(&leases, &id, &summary.dns_name, &primary_mac);
+    nics.push(HttpWorkloadNic {
+        index: 0,
+        network: network.clone().unwrap_or_else(|| "sdn.default".into()),
+        bridge: plan.bridge,
+        ip: plan.ip.to_string(),
+        dhcp_ip: primary_dhcp_ip.clone(),
+        mac: primary_mac,
+        primary: true,
+    });
+    for (idx, nic) in plan.extra_nics.into_iter().enumerate() {
+        let nic_dhcp = match_dhcp_lease(&leases, &format!("{id}-nic{}", idx + 1), "", &nic.mac);
         nics.push(HttpWorkloadNic {
-            index: 0,
-            network: network.clone().unwrap_or_else(|| "sdn.default".into()),
-            bridge: plan.bridge,
-            ip: plan.ip.to_string(),
-            dhcp_ip: primary_dhcp_ip.clone(),
-            mac: primary_mac,
-            primary: true,
+            index: idx + 1,
+            network: nic.network,
+            bridge: nic.bridge,
+            ip: nic.ip.to_string(),
+            dhcp_ip: nic_dhcp,
+            mac: nic.mac,
+            primary: false,
         });
-        for (idx, nic) in plan.extra_nics.into_iter().enumerate() {
-            let nic_dhcp = match_dhcp_lease(&leases, &format!("{id}-nic{}", idx + 1), "", &nic.mac);
-            nics.push(HttpWorkloadNic {
-                index: idx + 1,
-                network: nic.network,
-                bridge: nic.bridge,
-                ip: nic.ip.to_string(),
-                dhcp_ip: nic_dhcp,
-                mac: nic.mac,
-                primary: false,
-            });
-        }
     }
     let mut http_wk = to_http_workload(summary);
     http_wk.dhcp_ip = primary_dhcp_ip;

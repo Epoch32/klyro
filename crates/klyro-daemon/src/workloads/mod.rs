@@ -409,10 +409,9 @@ impl WorkloadSupervisor {
         }
     }
 
-    pub fn summary(&self, id: &str, workload: &Workload) -> Result<WorkloadSummary, String> {
-        let plan = self.plan(id, workload)?;
+    pub fn summary_from_plan(&self, id: &str, plan: &WorkloadPlan) -> WorkloadSummary {
         let entry = self.refresh_entry(id);
-        Ok(WorkloadSummary {
+        WorkloadSummary {
             id: id.to_string(),
             kind: plan.kind.clone(),
             state: entry.state,
@@ -422,10 +421,15 @@ impl WorkloadSupervisor {
             vcpus: plan.vcpus,
             memory_bytes: plan.memory_bytes,
             command_line: plan.command_line(),
-            config_preview: plan.config_preview,
+            config_preview: plan.config_preview.clone(),
             log_path: plan.log_path.display().to_string(),
             message: entry.last_error.unwrap_or_default(),
-        })
+        }
+    }
+
+    pub fn summary(&self, id: &str, workload: &Workload) -> Result<WorkloadSummary, String> {
+        let plan = self.plan(id, workload)?;
+        Ok(self.summary_from_plan(id, &plan))
     }
 
     pub fn list(&self, workloads: &BTreeMap<String, Workload>) -> Vec<WorkloadSummary> {
@@ -464,6 +468,16 @@ impl WorkloadSupervisor {
     }
 
     pub(crate) fn refresh_entry(&self, id: &str) -> RuntimeEntry {
+        {
+            let map = self.runtimes.read().unwrap();
+            if let Some(entry) = map.get(id) {
+                let stale_pid = entry.state == WorkloadState::Running
+                    && entry.pid.is_some_and(|pid| !process_alive(pid));
+                if !stale_pid {
+                    return entry.clone();
+                }
+            }
+        }
         let mut map = self.runtimes.write().unwrap();
         let entry = map.entry(id.to_string()).or_insert(RuntimeEntry {
             state: WorkloadState::Stopped,

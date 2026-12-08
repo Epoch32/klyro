@@ -24,21 +24,20 @@ impl WorkloadSupervisor {
         dns_zone: &SplitDnsZone,
         dry_run: bool,
     ) -> Result<WorkloadSummary, String> {
+        if !dry_run && self.refresh_entry(id).state == WorkloadState::Running {
+            let mut summary = self.summary(id, workload)?;
+            summary.message = format!("Workload '{id}' is already running.");
+            return Ok(summary);
+        }
+
         let mut plan = self.plan(id, workload)?;
         if !plan.dns_name.is_empty() {
             dns_zone.register(&plan.dns_name, plan.ip);
         }
 
         if dry_run {
-            let mut summary = self.summary(id, workload)?;
+            let mut summary = self.summary_from_plan(id, &plan);
             summary.message = format!("Dry run: would execute `{}`", plan.command_line());
-            return Ok(summary);
-        }
-
-        let current = self.refresh_entry(id);
-        if current.state == WorkloadState::Running {
-            let mut summary = self.summary(id, workload)?;
-            summary.message = format!("Workload '{id}' is already running.");
             return Ok(summary);
         }
 
