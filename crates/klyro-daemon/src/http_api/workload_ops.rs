@@ -26,7 +26,7 @@ pub(crate) async fn http_update_cloud_init(
     Json(body): Json<UpdateCloudInitBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
     svc.auth.authorize(&headers, Role::Operator)?;
-    let mut st = svc.raft.state();
+    let mut st = (*svc.raft.state()).clone();
     let Some(wk) = st.workloads.get_mut(&id) else {
         return Err(api_err(StatusCode::NOT_FOUND, format!("workload '{id}' not found")));
     };
@@ -170,7 +170,7 @@ pub(crate) async fn http_migrate_workload(
         ));
     }
 
-    let mut st = svc.raft.state();
+    let mut st = (*svc.raft.state()).clone();
     let Some(wk) = st.workloads.get_mut(&id) else {
         return Err(api_err(
             StatusCode::NOT_FOUND,

@@ -349,9 +349,9 @@ pub fn spawn_ups_guardian(svc: ControlService) {
                 if consecutive_critical >= 2 {
                     info!("UPS threshold reached — executing graceful Klyro host shutdown");
                     if cfg.stop_workloads_first {
-                        let workloads = svc.raft.state().workloads;
-                        for (id, wk) in workloads {
-                            let _ = svc.workloads.stop(&id, &wk, false).await;
+                        let st = svc.raft.state();
+                        for (id, wk) in &st.workloads {
+                            let _ = svc.workloads.stop(id, wk, false).await;
                         }
                     }
                     if cfg.sync_filesystems {

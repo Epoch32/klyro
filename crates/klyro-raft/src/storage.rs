@@ -237,11 +237,26 @@ impl RaftLogStorage<TypeConfig> for RedbLogStore {
     }
 }
 
+mod arc_cluster_state {
+    use super::ClusterState;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::sync::Arc;
+
+    pub fn serialize<S: Serializer>(val: &Arc<ClusterState>, s: S) -> Result<S::Ok, S::Error> {
+        val.as_ref().serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<ClusterState>, D::Error> {
+        ClusterState::deserialize(d).map(Arc::new)
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct PersistedSm {
     last_applied: Option<LogId<u64>>,
     last_membership: StoredMembership<u64, openraft::BasicNode>,
-    data: ClusterState,
+    #[serde(with = "arc_cluster_state")]
+    data: Arc<ClusterState>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -282,8 +297,8 @@ impl RedbStateMachine {
         })
     }
 
-    pub fn snapshot_state(&self) -> ClusterState {
-        self.inner.read().expect("sm lock").data.clone()
+    pub fn snapshot_state(&self) -> Arc<ClusterState> {
+        Arc::clone(&self.inner.read().expect("sm lock").data)
     }
 
     fn persist(&self, sm: &PersistedSm) -> Result<(), StorageError<u64>> {
@@ -312,7 +327,7 @@ impl RedbStateMachine {
 impl RaftSnapshotBuilder<TypeConfig> for RedbStateMachine {
     async fn build_snapshot(&mut self) -> Result<Snapshot<TypeConfig>, StorageError<u64>> {
         let sm = self.inner.read().expect("sm lock").clone();
-        let data = serde_json::to_vec(&sm.data).map_err(|e| {
+        let data = serde_json::to_vec(sm.data.as_ref()).map_err(|e| {
             io_err(openraft::ErrorSubject::Snapshot(None), openraft::ErrorVerb::Write, e)
         })?;
         let mut seq = self.snapshot_seq.write().expect("seq lock");
@@ -381,7 +396,7 @@ impl RaftStateMachine<TypeConfig> for RedbStateMachine {
                         offloads: sm.data.offloads.len(),
                         workloads: sm.data.workloads.len(),
                     },
-                    EntryPayload::Normal(cmd) => sm.data.apply(cmd),
+                    EntryPayload::Normal(cmd) => Arc::make_mut(&mut sm.data).apply(cmd),
                     EntryPayload::Membership(m) => {
                         sm.last_membership = StoredMembership::new(Some(entry.log_id), m);
                         StateResponse::Applied {
@@ -418,7 +433,7 @@ impl RaftStateMachine<TypeConfig> for RedbStateMachine {
         let updated = PersistedSm {
             last_applied: meta.last_log_id,
             last_membership: meta.last_membership.clone(),
-            data,
+            data: Arc::new(data),
         };
         {
             *self.inner.write().expect("sm lock") = updated.clone();

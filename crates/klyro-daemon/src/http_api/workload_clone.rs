@@ -85,7 +85,7 @@ pub(crate) async fn http_clone_workload(
     Identifier::parse(&new_id)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, format!("invalid new_id: {e}")))?;
 
-    let mut st = svc.raft.state();
+    let mut st = (*svc.raft.state()).clone();
     if st.workloads.contains_key(&new_id) {
         return Err(api_err(
             StatusCode::CONFLICT,

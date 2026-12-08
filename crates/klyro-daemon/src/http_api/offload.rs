@@ -122,7 +122,7 @@ pub(crate) async fn http_create_provider(
         pricing: Some(klyro_telemetry::default_pricing_for_endpoint(endpoint)),
     });
 
-    let mut st = svc.raft.state();
+    let mut st = (*svc.raft.state()).clone();
     st.providers.insert(id.as_str().to_string(), provider);
     svc.raft
         .commit(StateCommand::ApplyBundle {
@@ -146,7 +146,7 @@ pub(crate) async fn http_delete_provider(
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
     svc.auth.authorize(&headers, Role::Admin)?;
-    let mut st = svc.raft.state();
+    let mut st = (*svc.raft.state()).clone();
     if st.providers.remove(&id).is_none() {
         return Err(api_err(StatusCode::NOT_FOUND, format!("provider '{id}' not found")));
     }
@@ -253,7 +253,7 @@ pub(crate) async fn http_create_offload(
         }
     };
 
-    let mut st = svc.raft.state();
+    let mut st = (*svc.raft.state()).clone();
     if !st.providers.contains_key(&provider_id) {
         return Err(api_err(
             StatusCode::BAD_REQUEST,
@@ -299,7 +299,7 @@ pub(crate) async fn http_delete_offload(
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
     svc.auth.authorize(&headers, Role::Admin)?;
-    let mut st = svc.raft.state();
+    let mut st = (*svc.raft.state()).clone();
     if st.offloads.remove(&id).is_none() {
         return Err(api_err(StatusCode::NOT_FOUND, format!("offload route '{id}' not found")));
     }

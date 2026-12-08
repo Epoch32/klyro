@@ -266,7 +266,7 @@ pub(crate) async fn http_create_workload(
         }
     };
 
-    let mut st = svc.raft.state();
+    let mut st = (*svc.raft.state()).clone();
     st.workloads.insert(id.as_str().to_string(), workload.clone());
     svc.raft
         .commit(StateCommand::ApplyBundle {
@@ -303,7 +303,7 @@ pub(crate) async fn http_delete_workload(
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
     svc.auth.authorize(&headers, Role::Admin)?;
-    let mut st = svc.raft.state();
+    let mut st = (*svc.raft.state()).clone();
     let Some(wk) = st.workloads.remove(&id) else {
         return Err(api_err(StatusCode::NOT_FOUND, format!("workload '{id}' not found")));
     };
@@ -341,7 +341,7 @@ pub(crate) async fn http_import_compose(
         .collect();
 
     if !body.dry_run {
-        let mut st = svc.raft.state();
+        let mut st = (*svc.raft.state()).clone();
         for (k, w) in manifest.workload.iter() {
             st.workloads.insert(k.as_str().to_string(), w.clone());
         }

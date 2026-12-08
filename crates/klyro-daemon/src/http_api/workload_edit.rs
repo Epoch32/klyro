@@ -111,7 +111,7 @@ pub(crate) async fn http_update_workload(
     Json(body): Json<UpdateWorkloadBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
     svc.auth.authorize(&headers, Role::Operator)?;
-    let mut st = svc.raft.state();
+    let mut st = (*svc.raft.state()).clone();
     let Some(wk) = st.workloads.get_mut(&id) else {
         return Err(api_err(
             StatusCode::NOT_FOUND,
@@ -413,7 +413,7 @@ pub(crate) async fn http_quick_share_mount(
     svc.auth.authorize(&headers, Role::Operator)?;
     let req = body.map(|b| b.0).unwrap_or_default();
 
-    let mut st = svc.raft.state();
+    let mut st = (*svc.raft.state()).clone();
     let Some(wk) = st.workloads.get_mut(&id) else {
         return Err(api_err(
             StatusCode::NOT_FOUND,

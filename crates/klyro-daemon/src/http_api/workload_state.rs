@@ -174,7 +174,7 @@ pub(crate) async fn http_branch_checkpoint(
     let new_id = Identifier::parse(body.new_id.trim())
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, format!("invalid branch ID: {e}")))?;
 
-    let mut st = svc.raft.state();
+    let mut st = (*svc.raft.state()).clone();
     if st.workloads.contains_key(new_id.as_str()) {
         return Err(api_err(
             StatusCode::CONFLICT,

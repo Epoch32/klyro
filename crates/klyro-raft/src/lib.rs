@@ -166,7 +166,8 @@ impl KlyroRaft {
     }
 
     pub fn members(&self) -> (Option<u64>, Vec<ClusterMember>) {
-        let m = self.raft.metrics().borrow().clone();
+        let metrics_rx = self.raft.metrics();
+        let m = metrics_rx.borrow();
         let leader = m.current_leader;
         let membership = m.membership_config.membership();
         let voters: BTreeSet<u64> = membership.voter_ids().collect();
@@ -191,12 +192,13 @@ impl KlyroRaft {
         Ok((resp.log_id.index, resp.data))
     }
 
-    pub fn state(&self) -> ClusterState {
+    pub fn state(&self) -> Arc<ClusterState> {
         self.state_machine.snapshot_state()
     }
 
     pub fn status(&self) -> RaftStatus {
-        let m = self.raft.metrics().borrow().clone();
+        let metrics_rx = self.raft.metrics();
+        let m = metrics_rx.borrow();
         RaftStatus {
             node_id: self.node_id,
             leader_id: m.current_leader,

@@ -542,7 +542,7 @@ async fn run_restore_task(
     }
 
     // 5. Commit restored manifest into Raft
-    let mut st = svc.raft.state();
+    let mut st = (*svc.raft.state()).clone();
     st.workloads.insert(target_id.to_string(), workload);
     svc.raft
         .commit(StateCommand::ApplyBundle {

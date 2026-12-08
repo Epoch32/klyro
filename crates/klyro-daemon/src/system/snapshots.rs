@@ -262,7 +262,7 @@ pub async fn rollback_local_snapshot(
         Workload::Oci(_) | Workload::Kubernetes(_) => {}
     }
 
-    let mut st = svc.raft.state();
+    let mut st = (*svc.raft.state()).clone();
     st.workloads
         .insert(workload_id.to_string(), restored_wk.clone());
     svc.raft
