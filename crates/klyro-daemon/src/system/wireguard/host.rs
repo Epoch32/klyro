@@ -64,14 +64,9 @@ pub fn missing_cidrs_for_peer(peer: &WireGuardPeer, current_split: &[String]) ->
     if peer.tunnel_mode == "full" {
         return Vec::new();
     }
-    let recorded: Vec<String> = if peer.allowed_ips.is_empty() {
-        vec!["10.88.0.0/24".into(), "10.89.0.0/24".into()]
-    } else {
-        peer.allowed_ips.clone()
-    };
     current_split
         .iter()
-        .filter(|cidr| !recorded.iter().any(|have| cidr_covered_by(cidr, have)))
+        .filter(|cidr| !peer.allowed_ips.iter().any(|have| cidr_covered_by(cidr, have)))
         .cloned()
         .collect()
 }

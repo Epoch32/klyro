@@ -186,15 +186,7 @@ impl WireGuardManager {
                     public_key: p.public_key.clone(),
                     assigned_ip: p.assigned_ip.clone(),
                     tunnel_mode: p.tunnel_mode.clone(),
-                    allowed_ips: if p.allowed_ips.is_empty() {
-                        if p.tunnel_mode == "full" {
-                            vec!["0.0.0.0/0".into(), "::/0".into()]
-                        } else {
-                            vec!["10.88.0.0/24".into(), "10.89.0.0/24".into()]
-                        }
-                    } else {
-                        p.allowed_ips.clone()
-                    },
+                    allowed_ips: p.allowed_ips.clone(),
                     missing_cidrs,
                     enabled: p.enabled,
                     created_at_ms: p.created_at_ms,
