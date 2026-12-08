@@ -9,7 +9,9 @@ use axum::Json;
 use futures_util::StreamExt;
 use klyro_auth::Role;
 use std::convert::Infallible;
+use std::io::SeekFrom;
 use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 pub(crate) async fn http_workload_logs(
     State(svc): State<ControlService>,
@@ -139,6 +141,25 @@ pub(crate) async fn http_restart_workload(
 }
 
 
+async fn read_log_delta(path: &std::path::Path, offset: &mut u64) -> Option<String> {
+    let mut file = tokio::fs::File::open(path).await.ok()?;
+    let len = file.metadata().await.ok()?.len();
+    if len < *offset {
+        *offset = 0;
+    }
+    if len == *offset {
+        return None;
+    }
+    file.seek(SeekFrom::Start(*offset)).await.ok()?;
+    let mut buf = Vec::with_capacity((len - *offset).min(256 * 1024) as usize);
+    file.read_to_end(&mut buf).await.ok()?;
+    if buf.is_empty() {
+        return None;
+    }
+    *offset += buf.len() as u64;
+    Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
 pub(crate) async fn http_workload_logs_stream(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
@@ -152,29 +173,21 @@ pub(crate) async fn http_workload_logs_stream(
     let console_path = svc.data_dir.join("run").join("vmm").join(format!("{id}.console.log"));
     let (tx, rx) = tokio::sync::mpsc::channel::<String>(64);
     tokio::spawn(async move {
-        let mut last_log_len = 0usize;
-        let mut last_con_len = 0usize;
+        let mut last_log_len = 0u64;
+        let mut last_con_len = 0u64;
         for _ in 0..3600 {
             if tx.is_closed() {
                 break;
             }
-            if let Ok(content) = tokio::fs::read_to_string(&log_path).await
-                && content.len() > last_log_len
+            if let Some(delta) = read_log_delta(&log_path, &mut last_log_len).await
+                && tx.send(delta).await.is_err()
             {
-                let delta = content[last_log_len..].to_string();
-                last_log_len = content.len();
-                if tx.send(delta).await.is_err() {
-                    break;
-                }
+                break;
             }
-            if let Ok(content) = tokio::fs::read_to_string(&console_path).await
-                && content.len() > last_con_len
+            if let Some(delta) = read_log_delta(&console_path, &mut last_con_len).await
+                && tx.send(delta).await.is_err()
             {
-                let delta = content[last_con_len..].to_string();
-                last_con_len = content.len();
-                if tx.send(delta).await.is_err() {
-                    break;
-                }
+                break;
             }
             tokio::time::sleep(Duration::from_millis(800)).await;
         }
