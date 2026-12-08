@@ -374,28 +374,6 @@ fi
 mkdir -p /usr/local/bin /etc/authelia /var/lib/authelia
 install -m 0755 "$BIN" /usr/local/bin/authelia
 ln -sf /usr/local/bin/authelia /usr/bin/authelia
-if [ ! -f /lib/systemd/system/authelia.service ] && [ ! -f /etc/systemd/system/authelia.service ]; then
-  cat > /etc/systemd/system/authelia.service <<'UNIT'
-[Unit]
-Description=Authelia OIDC & Authentication Portal (Klyro Bundled)
-After=network-online.target
-Wants=network-online.target
-ConditionPathExists=/etc/authelia/configuration.yml
-
-[Service]
-Type=simple
-ExecStartPre=/bin/sh -c 'test -f /etc/authelia/oidc_rsa.pem || (openssl genrsa -out /etc/authelia/oidc_rsa.pem 2048 && chmod 0600 /etc/authelia/oidc_rsa.pem)'
-ExecStart=/usr/bin/authelia --config /etc/authelia/configuration.yml
-Restart=on-failure
-RestartSec=3s
-StateDirectory=authelia
-ConfigurationDirectory=authelia
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-  systemctl daemon-reload >/dev/null 2>&1 || true
-fi
 "#
     );
 
@@ -408,6 +386,16 @@ fi
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return Err(format!("authelia install failed: {err}"));
+    }
+
+    if !Path::new("/lib/systemd/system/authelia.service").exists()
+        && !Path::new("/etc/systemd/system/authelia.service").exists()
+    {
+        super::sso::ensure_authelia_systemd_unit()?;
+        let _ = tokio::process::Command::new("systemctl")
+            .arg("daemon-reload")
+            .output()
+            .await;
     }
 
     tasks.append_log(
@@ -512,26 +500,6 @@ if [ -n "$PW_BIN" ]; then
   install -m 0755 "$PW_BIN" /usr/local/bin/lldap_set_password
   ln -sf /usr/local/bin/lldap_set_password /usr/bin/lldap_set_password
 fi
-if [ ! -f /lib/systemd/system/lldap.service ] && [ ! -f /etc/systemd/system/lldap.service ]; then
-  cat > /etc/systemd/system/lldap.service <<'UNIT'
-[Unit]
-Description=LLDAP Lightweight LDAP Directory (Klyro Bundled)
-After=network-online.target
-Wants=network-online.target
-ConditionPathExists=/etc/lldap/lldap_config.toml
-
-[Service]
-Type=simple
-ExecStart=/usr/local/bin/lldap run --config-file /etc/lldap/lldap_config.toml
-Restart=on-failure
-RestartSec=3s
-StateDirectory=lldap
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-  systemctl daemon-reload >/dev/null 2>&1 || true
-fi
 "#
     );
     let out = tokio::process::Command::new("sh")
@@ -544,6 +512,16 @@ fi
             "lldap install failed: {}",
             String::from_utf8_lossy(&out.stderr).trim()
         ));
+    }
+
+    if !Path::new("/lib/systemd/system/lldap.service").exists()
+        && !Path::new("/etc/systemd/system/lldap.service").exists()
+    {
+        super::authelia::lldap::ensure_lldap_systemd_unit(Path::new("/usr/local/bin/lldap"))?;
+        let _ = tokio::process::Command::new("systemctl")
+            .arg("daemon-reload")
+            .output()
+            .await;
     }
 
     tasks.update_progress(

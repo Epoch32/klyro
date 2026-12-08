@@ -50,6 +50,31 @@ fn read_existing_authelia_storage_key() -> Option<String> {
     None
 }
 
+pub(crate) const AUTHELIA_SYSTEMD_UNIT: &str = "\
+[Unit]
+Description=Authelia OIDC & Authentication Portal (Klyro Bundled)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/authelia/configuration.yml
+
+[Service]
+Type=simple
+ExecStartPre=/bin/sh -c 'test -f /etc/authelia/oidc_rsa.pem || (openssl genrsa -out /etc/authelia/oidc_rsa.pem 2048 && chmod 0600 /etc/authelia/oidc_rsa.pem)'
+ExecStart=/usr/bin/authelia --config /etc/authelia/configuration.yml
+Restart=on-failure
+RestartSec=3s
+StateDirectory=authelia
+ConfigurationDirectory=authelia
+
+[Install]
+WantedBy=multi-user.target
+";
+
+pub(crate) fn ensure_authelia_systemd_unit() -> Result<(), String> {
+    fs::write("/etc/systemd/system/authelia.service", AUTHELIA_SYSTEMD_UNIT)
+        .map_err(|e| format!("write authelia.service: {e}"))
+}
+
 const DEFAULT_INTERNAL_OIDC_URL: &str = "http://127.0.0.1:9091/authelia";
 
 /// Ensures `KLYRO_OIDC_INTERNAL_URL` is present when `KLYRO_OIDC_ISSUER` is configured,
@@ -247,24 +272,7 @@ pub async fn configure_sso_files_and_start(
         .map_err(|e| format!("read /etc/authelia/oidc_rsa.pem: {e}"))?;
     cfg.oidc_rsa_pem = Some(pem);
 
-    let unit_path = Path::new("/etc/systemd/system/authelia.service");
-    let unit = "[Unit]\n\
-Description=Authelia OIDC & Authentication Portal (Klyro Bundled)\n\
-After=network-online.target\n\
-Wants=network-online.target\n\
-ConditionPathExists=/etc/authelia/configuration.yml\n\
-\n\
-[Service]\n\
-Type=simple\n\
-ExecStart=/usr/bin/authelia --config /etc/authelia/configuration.yml\n\
-Restart=on-failure\n\
-RestartSec=3s\n\
-StateDirectory=authelia\n\
-ConfigurationDirectory=authelia\n\
-\n\
-[Install]\n\
-WantedBy=multi-user.target\n";
-    fs::write(unit_path, unit).map_err(|e| format!("write authelia.service: {e}"))?;
+    ensure_authelia_systemd_unit()?;
 
     let mut rendered_authelia = render_authelia_configuration(&cfg);
     if let Some(lldap_state) = super::authelia::lldap::load_lldap_state(Path::new("/var/lib/klyro"))
