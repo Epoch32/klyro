@@ -3,6 +3,7 @@ import { toast } from "@epoch32/visage/ui";
 import { api, type PendingPackage, type SnapshotItem } from "../../api";
 import {
   isAdmin,
+  refreshSnapshots,
   runApplyUpdates,
   runCheckUpdates,
   runRollback,
@@ -15,6 +16,8 @@ export function NodeSnapshotsTab() {
   const channel = signal("stable");
   const mirrorUrl = signal("");
   const savingChannel = signal(false);
+
+  void refreshSnapshots();
 
   async function handleSaveChannel(e: Event) {
     e.preventDefault();

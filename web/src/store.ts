@@ -292,6 +292,15 @@ export async function refreshStorage(): Promise<void> {
   }
 }
 
+export async function refreshSnapshots(): Promise<void> {
+  try {
+    const res = await api.snapshots();
+    snapshots.set(res.snapshots);
+  } catch {
+    // non-fatal
+  }
+}
+
 export async function refreshCore(): Promise<void> {
   try {
     const [st, cl, wl, off, tk] = await Promise.all([
@@ -307,28 +316,7 @@ export async function refreshCore(): Promise<void> {
     offloads.set(off);
     tasks.set(tk.tasks);
 
-    const sideLoads: Promise<unknown>[] = [
-      refreshHost(),
-      refreshNetworking(),
-      refreshStorage(),
-      api
-        .snapshots()
-        .then((res) => snapshots.set(res.snapshots))
-        .catch(() => {})
-    ];
-    if (auth()?.user?.role === "admin") {
-      sideLoads.push(
-        api
-          .listTokens()
-          .then((res) => tokens.set(res.tokens))
-          .catch(() => {}),
-        api
-          .listSecrets()
-          .then((res) => secretPaths.set(res.paths))
-          .catch(() => {})
-      );
-    }
-    await Promise.all(sideLoads);
+    await Promise.all([refreshHost(), refreshNetworking(), refreshStorage()]);
   } catch (err: any) {
     toast.error(err?.message || "Failed to load cluster state");
   }
