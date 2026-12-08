@@ -221,40 +221,33 @@ pub fn render_snapraid_conf(cfg: &SnapraidConfig) -> String {
     lines.join("\n")
 }
 
-async fn df_space(path: &str) -> (u64, u64, u64) {
-    let Ok(out) = Command::new("df")
-        .args(["-B1", "--output=size,used,avail", path])
-        .output()
-        .await
-    else {
-        return (0, 0, 0);
-    };
-    if !out.status.success() {
-        return (0, 0, 0);
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
-    let Some(line) = text.lines().nth(1) else {
-        return (0, 0, 0);
-    };
-    let cols: Vec<u64> = line
-        .split_whitespace()
-        .filter_map(|v| v.parse::<u64>().ok())
-        .collect();
-    if cols.len() >= 3 {
-        (cols[0], cols[1], cols[2])
-    } else {
-        (0, 0, 0)
-    }
-}
-
 pub async fn inspect_pooling_overview(data_dir: &Path) -> PoolingOverview {
-    let proc_mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+    let proc_mounts = tokio::fs::read_to_string("/proc/mounts")
+        .await
+        .unwrap_or_default();
     let specs = load_mergerfs_specs(data_dir);
+    let any_mounted = specs
+        .iter()
+        .any(|s| is_path_mounted(&proc_mounts, &s.mountpoint));
+    let df_by_mount: std::collections::HashMap<String, (u64, u64, u64)> = if any_mounted {
+        tokio::task::spawn_blocking(crate::system::host::probe_storage_pools)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| (p.mountpoint, (p.total_bytes, p.used_bytes, p.avail_bytes)))
+            .collect()
+    } else {
+        std::collections::HashMap::new()
+    };
+
     let mut pools = Vec::with_capacity(specs.len());
     for spec in specs {
         let mounted = is_path_mounted(&proc_mounts, &spec.mountpoint);
         let (total_bytes, used_bytes, avail_bytes) = if mounted {
-            df_space(&spec.mountpoint).await
+            df_by_mount
+                .get(spec.mountpoint.trim_end_matches('/'))
+                .copied()
+                .unwrap_or((0, 0, 0))
         } else {
             (0, 0, 0)
         };
