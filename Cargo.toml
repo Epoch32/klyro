@@ -32,11 +32,13 @@ members = [
 ]
 
 [workspace.package]
-version = "0.43.3"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/Epoch32/klyro"
 rust-version = "1.85"
+
+[workspace.metadata.release]
+version = "0.43.3"
 
 [workspace.dependencies]
 anyhow = "1"

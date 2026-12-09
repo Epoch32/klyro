@@ -2,32 +2,98 @@
 set -euo pipefail
 
 # Builds reproducible Debian .deb packages from release Rust binaries.
-# Usage: ./packaging/debian/build-deb.sh [version] [arch]
+# Usage:
+#   ./packaging/debian/build-deb.sh [auto|<version>] [arch] [--packages klyro-daemon,klyro-cli,...]
+#   (env KLYRO_DEB_PACKAGES also filters which .deb packages to build)
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-VERSION="${1:-0.1.0}"
-ARCH="${2:-$(dpkg --print-architecture 2>/dev/null || echo amd64)}"
+VERSION_ARG="auto"
+ARCH=""
+PACKAGES_CSV="${KLYRO_DEB_PACKAGES:-klyro-daemon,klyro-cli,klyro-worker,klyro-media}"
+
+POSITIONAL=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --packages)
+      PACKAGES_CSV="${2:-}"
+      shift 2
+      ;;
+    -h|--help)
+      sed -n '4,7p' "$0"
+      exit 0
+      ;;
+    *)
+      POSITIONAL+=("$1")
+      shift
+      ;;
+  esac
+done
+
+if [[ ${#POSITIONAL[@]} -ge 1 && -n "${POSITIONAL[0]}" ]]; then
+  VERSION_ARG="${POSITIONAL[0]}"
+fi
+if [[ ${#POSITIONAL[@]} -ge 2 && -n "${POSITIONAL[1]}" ]]; then
+  ARCH="${POSITIONAL[1]}"
+fi
+if [[ -z "${ARCH}" ]]; then
+  ARCH="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
+fi
+
+if [[ "${VERSION_ARG}" == "auto" ]]; then
+  eval "$(python3 "${ROOT_DIR}/scripts/release-versions.py" deb-versions --format shell)"
+else
+  VERSION_OVERRIDE="${VERSION_ARG#v}"
+  KLYRO_DAEMON_VERSION="${VERSION_OVERRIDE}"
+  KLYRO_CLI_VERSION="${VERSION_OVERRIDE}"
+  KLYRO_WORKER_VERSION="${VERSION_OVERRIDE}"
+  KLYRO_MEDIA_VERSION="${VERSION_OVERRIDE}"
+fi
+
+want_pkg() {
+  local target="$1"
+  [[ ",${PACKAGES_CSV}," == *",${target},"* ]]
+}
+
+BINS=()
+if want_pkg "klyro-daemon"; then
+  BINS+=(--bin klyrod --bin klyro-setup)
+fi
+if want_pkg "klyro-cli"; then
+  BINS+=(--bin klyroctl)
+fi
+if want_pkg "klyro-worker"; then
+  BINS+=(--bin klyro-worker)
+fi
+if want_pkg "klyro-media"; then
+  BINS+=(--bin klyro-ffmpeg)
+fi
+
+if [[ ${#BINS[@]} -eq 0 ]]; then
+  echo "error: no valid packages selected in '${PACKAGES_CSV}'" >&2
+  exit 1
+fi
+
 OUT_DIR="${ROOT_DIR}/dist/deb"
 STAGE_DIR="$(mktemp -d)"
 trap 'rm -rf "${STAGE_DIR}"' EXIT
 
 mkdir -p "${OUT_DIR}"
 
-echo "==> Building release binaries..."
-cargo build --release --manifest-path "${ROOT_DIR}/Cargo.toml" \
-  --bin klyrod --bin klyroctl --bin klyro-worker --bin klyro-ffmpeg --bin klyro-setup
+echo "==> Building release binaries (${PACKAGES_CSV})..."
+cargo build --release --manifest-path "${ROOT_DIR}/Cargo.toml" "${BINS[@]}"
 
 build_pkg() {
   local name="$1"
-  local desc="$2"
-  local deps="$3"
-  local recommends="${4:-}"
-  local pkg_dir="${STAGE_DIR}/${name}_${VERSION}_${ARCH}"
+  local pkg_version="$2"
+  local desc="$3"
+  local deps="$4"
+  local recommends="${5:-}"
+  local pkg_dir="${STAGE_DIR}/${name}_${pkg_version}_${ARCH}"
 
   mkdir -p "${pkg_dir}/DEBIAN"
   cat > "${pkg_dir}/DEBIAN/control" <<EOF
 Package: ${name}
-Version: ${VERSION}
+Version: ${pkg_version}
 Section: admin
 Priority: optional
 Architecture: ${ARCH}
@@ -41,35 +107,37 @@ EOF
 }
 
 # 1. klyro-daemon
-PKG="${STAGE_DIR}/klyro-daemon_${VERSION}_${ARCH}"
-QEMU_PKG="qemu-system-x86"
-if [[ "${ARCH}" == "arm64" ]]; then
-  QEMU_PKG="qemu-system-arm"
-fi
-build_pkg "klyro-daemon" \
-  "Klyro control-plane, offload daemon, and first-boot TUI wizard" \
-  "ca-certificates, curl, iproute2, nftables" \
-  "dnsmasq-base, caddy, avahi-daemon, libnss-mdns, bridge-utils, ${QEMU_PKG}, qemu-utils, ovmf, lxc, containerd, lvm2, fuse3"
-install -Dm755 "${ROOT_DIR}/target/release/klyrod" "${PKG}/usr/bin/klyrod"
-install -Dm755 "${ROOT_DIR}/target/release/klyro-setup" "${PKG}/usr/bin/klyro-setup"
-install -Dm755 "${ROOT_DIR}/packaging/debian/scripts/klyro-issue-banner.sh" "${PKG}/usr/local/libexec/klyro/klyro-issue-banner.sh"
-install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/klyrod.service" "${PKG}/lib/systemd/system/klyrod.service"
-install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/klyro-firstboot.service" "${PKG}/lib/systemd/system/klyro-firstboot.service"
-install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/klyro-issue-banner.service" "${PKG}/lib/systemd/system/klyro-issue-banner.service"
-install -Dm644 "${ROOT_DIR}/packaging/debian/sysctl/99-klyro.conf" "${PKG}/etc/sysctl.d/99-klyro.conf"
-install -Dm644 "${ROOT_DIR}/packaging/debian/apt/klyro.sources" "${PKG}/etc/apt/sources.list.d/klyro.sources"
-if [[ -f "${ROOT_DIR}/dist/apt-repo/klyro-archive-keyring.gpg" ]]; then
-  install -Dm644 "${ROOT_DIR}/dist/apt-repo/klyro-archive-keyring.gpg" "${PKG}/usr/share/keyrings/klyro-archive-keyring.gpg"
-fi
-if [[ -d "${ROOT_DIR}/web/dist" ]]; then
-  mkdir -p "${PKG}/usr/share/klyro/web"
-  cp -a "${ROOT_DIR}/web/dist/." "${PKG}/usr/share/klyro/web/"
-fi
-cat > "${PKG}/DEBIAN/conffiles" <<EOF
+if want_pkg "klyro-daemon"; then
+  PKG_VER="${KLYRO_DAEMON_VERSION}"
+  PKG="${STAGE_DIR}/klyro-daemon_${PKG_VER}_${ARCH}"
+  QEMU_PKG="qemu-system-x86"
+  if [[ "${ARCH}" == "arm64" ]]; then
+    QEMU_PKG="qemu-system-arm"
+  fi
+  build_pkg "klyro-daemon" "${PKG_VER}" \
+    "Klyro control-plane, offload daemon, and first-boot TUI wizard" \
+    "ca-certificates, curl, iproute2, nftables" \
+    "dnsmasq-base, caddy, avahi-daemon, libnss-mdns, bridge-utils, ${QEMU_PKG}, qemu-utils, ovmf, lxc, containerd, lvm2, fuse3"
+  install -Dm755 "${ROOT_DIR}/target/release/klyrod" "${PKG}/usr/bin/klyrod"
+  install -Dm755 "${ROOT_DIR}/target/release/klyro-setup" "${PKG}/usr/bin/klyro-setup"
+  install -Dm755 "${ROOT_DIR}/packaging/debian/scripts/klyro-issue-banner.sh" "${PKG}/usr/local/libexec/klyro/klyro-issue-banner.sh"
+  install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/klyrod.service" "${PKG}/lib/systemd/system/klyrod.service"
+  install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/klyro-firstboot.service" "${PKG}/lib/systemd/system/klyro-firstboot.service"
+  install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/klyro-issue-banner.service" "${PKG}/lib/systemd/system/klyro-issue-banner.service"
+  install -Dm644 "${ROOT_DIR}/packaging/debian/sysctl/99-klyro.conf" "${PKG}/etc/sysctl.d/99-klyro.conf"
+  install -Dm644 "${ROOT_DIR}/packaging/debian/apt/klyro.sources" "${PKG}/etc/apt/sources.list.d/klyro.sources"
+  if [[ -f "${ROOT_DIR}/dist/apt-repo/klyro-archive-keyring.gpg" ]]; then
+    install -Dm644 "${ROOT_DIR}/dist/apt-repo/klyro-archive-keyring.gpg" "${PKG}/usr/share/keyrings/klyro-archive-keyring.gpg"
+  fi
+  if [[ -d "${ROOT_DIR}/web/dist" ]]; then
+    mkdir -p "${PKG}/usr/share/klyro/web"
+    cp -a "${ROOT_DIR}/web/dist/." "${PKG}/usr/share/klyro/web/"
+  fi
+  cat > "${PKG}/DEBIAN/conffiles" <<EOF
 /etc/apt/sources.list.d/klyro.sources
 /etc/sysctl.d/99-klyro.conf
 EOF
-cat > "${PKG}/DEBIAN/postinst" <<'EOF'
+  cat > "${PKG}/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
 # Ensure klyro.sources doesn't break apt update if GPG archive keyring isn't published yet
@@ -100,27 +168,37 @@ if [ -d /run/systemd/system ]; then
   fi
 fi
 EOF
-chmod 0755 "${PKG}/DEBIAN/postinst"
-dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/klyro-daemon_${VERSION}_${ARCH}.deb"
+  chmod 0755 "${PKG}/DEBIAN/postinst"
+  dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/klyro-daemon_${PKG_VER}_${ARCH}.deb"
+fi
 
 # 2. klyro-cli
-PKG="${STAGE_DIR}/klyro-cli_${VERSION}_${ARCH}"
-build_pkg "klyro-cli" "Klyro CLI, manifest validator, and schema sync tool" "ca-certificates"
-install -Dm755 "${ROOT_DIR}/target/release/klyroctl" "${PKG}/usr/bin/klyroctl"
-dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/klyro-cli_${VERSION}_${ARCH}.deb"
+if want_pkg "klyro-cli"; then
+  PKG_VER="${KLYRO_CLI_VERSION}"
+  PKG="${STAGE_DIR}/klyro-cli_${PKG_VER}_${ARCH}"
+  build_pkg "klyro-cli" "${PKG_VER}" "Klyro CLI, manifest validator, and schema sync tool" "ca-certificates"
+  install -Dm755 "${ROOT_DIR}/target/release/klyroctl" "${PKG}/usr/bin/klyroctl"
+  dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/klyro-cli_${PKG_VER}_${ARCH}.deb"
+fi
 
 # 3. klyro-worker
-PKG="${STAGE_DIR}/klyro-worker_${VERSION}_${ARCH}"
-build_pkg "klyro-worker" "Standalone Klyro remote Edge/GPU offload worker agent" "ca-certificates"
-install -Dm755 "${ROOT_DIR}/target/release/klyro-worker" "${PKG}/usr/bin/klyro-worker"
-install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/klyro-worker.service" "${PKG}/lib/systemd/system/klyro-worker.service"
-dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/klyro-worker_${VERSION}_${ARCH}.deb"
+if want_pkg "klyro-worker"; then
+  PKG_VER="${KLYRO_WORKER_VERSION}"
+  PKG="${STAGE_DIR}/klyro-worker_${PKG_VER}_${ARCH}"
+  build_pkg "klyro-worker" "${PKG_VER}" "Standalone Klyro remote Edge/GPU offload worker agent" "ca-certificates"
+  install -Dm755 "${ROOT_DIR}/target/release/klyro-worker" "${PKG}/usr/bin/klyro-worker"
+  install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/klyro-worker.service" "${PKG}/lib/systemd/system/klyro-worker.service"
+  dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/klyro-worker_${PKG_VER}_${ARCH}.deb"
+fi
 
 # 4. klyro-media
-PKG="${STAGE_DIR}/klyro-media_${VERSION}_${ARCH}"
-build_pkg "klyro-media" "Klyro drop-in ffmpeg cloud-GPU offload shim" "ffmpeg"
-install -Dm755 "${ROOT_DIR}/target/release/klyro-ffmpeg" "${PKG}/usr/local/libexec/klyro/klyro-ffmpeg"
-dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/klyro-media_${VERSION}_${ARCH}.deb"
+if want_pkg "klyro-media"; then
+  PKG_VER="${KLYRO_MEDIA_VERSION}"
+  PKG="${STAGE_DIR}/klyro-media_${PKG_VER}_${ARCH}"
+  build_pkg "klyro-media" "${PKG_VER}" "Klyro drop-in ffmpeg cloud-GPU offload shim" "ffmpeg"
+  install -Dm755 "${ROOT_DIR}/target/release/klyro-ffmpeg" "${PKG}/usr/local/libexec/klyro/klyro-ffmpeg"
+  dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/klyro-media_${PKG_VER}_${ARCH}.deb"
+fi
 
 echo "==> Built packages in ${OUT_DIR}:"
 ls -lh "${OUT_DIR}"/*.deb

@@ -80,6 +80,8 @@ jobs:
             runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -105,18 +107,83 @@ jobs:
         with:
           name: klyro-web-dist
           path: web/dist
-      - name: Build .deb packages
-        run: ./packaging/debian/build-deb.sh "${{ needs.meta.outputs.version }}" "${{ matrix.arch }}"
+      - name: Resolve unchanged vs changed .deb packages & build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VER: ${{ needs.meta.outputs.version }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          ARCH: ${{ matrix.arch }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p dist/deb
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            ./packaging/debian/build-deb.sh "${INPUT_VER}" "${ARCH}"
+            exit 0
+          fi
+
+          PREV_TAG="$(git describe --tags --abbrev=0 "${TAG}^" --match 'v*' 2>/dev/null || true)"
+          if [ -z "${PREV_TAG}" ]; then
+            echo "==> No previous release tag found; building all packages."
+            ./packaging/debian/build-deb.sh auto "${ARCH}"
+            exit 0
+          fi
+
+          echo "==> Comparing package versions against ${PREV_TAG}..."
+          PLAN_JSON="$(python3 ./scripts/release-versions.py changed-debs --since "${PREV_TAG}" --target HEAD --format json)"
+          echo "${PLAN_JSON}"
+
+          OWNER="$(echo "${REPO}" | cut -d/ -f1 | tr '[:upper:]' '[:lower:]')"
+          REPO_NAME="$(echo "${REPO}" | cut -d/ -f2)"
+          PAGES_APT="https://${OWNER}.github.io/${REPO_NAME}/apt/pool/stable"
+          REL_DL="https://github.com/${REPO}/releases/download/${PREV_TAG}"
+
+          BUILD_LIST=""
+          while IFS=$'\t' read -r pkg ver status; do
+            if [ "${status}" = "unchanged" ]; then
+              DEB_NAME="${pkg}_${ver}_${ARCH}.deb"
+              DEST="dist/deb/${DEB_NAME}"
+              if curl -fsSL "${REL_DL}/${DEB_NAME}" -o "${DEST}" && dpkg-deb --info "${DEST}" >/dev/null 2>&1; then
+                echo "  [reuse] ${DEB_NAME} (from ${PREV_TAG} release)"
+                continue
+              fi
+              if curl -fsSL "${PAGES_APT}/${DEB_NAME}" -o "${DEST}" && dpkg-deb --info "${DEST}" >/dev/null 2>&1; then
+                echo "  [reuse] ${DEB_NAME} (from APT pool)"
+                continue
+              fi
+              rm -f "${DEST}"
+              echo "  [fallback build] ${DEB_NAME} not downloadable; adding to build list"
+            fi
+            BUILD_LIST="${BUILD_LIST:+${BUILD_LIST},}${pkg}"
+          done < <(python3 -c '
+          import json, sys
+          d = json.loads(sys.stdin.read())
+          for p in d["unchanged"]:
+              print(f"{p}\t{d[\"new_versions\"][p]}\tunchanged")
+          for p in d["changed"]:
+              print(f"{p}\t{d[\"new_versions\"][p]}\tchanged")
+          ' <<<"${PLAN_JSON}")
+
+          if [ -n "${BUILD_LIST}" ]; then
+            echo "==> Building changed packages: ${BUILD_LIST}"
+            ./packaging/debian/build-deb.sh auto "${ARCH}" --packages "${BUILD_LIST}"
+          else
+            echo "==> All .deb packages reused unchanged from ${PREV_TAG}."
+          fi
       - name: Build standalone binary tarball
         run: |
           VER="${{ needs.meta.outputs.version }}"
           ARCH="${{ matrix.arch }}"
           STAGE="$(mktemp -d)"
+          EXT="$(mktemp -d)"
+          for deb in dist/deb/*_"${ARCH}".deb; do
+            dpkg-deb -x "${deb}" "${EXT}"
+          done
           mkdir -p "${STAGE}/klyro-v${VER}-linux-${ARCH}/web"
-          cp target/release/klyrod target/release/klyroctl target/release/klyro-worker target/release/klyro-ffmpeg target/release/klyro-setup "${STAGE}/klyro-v${VER}-linux-${ARCH}/"
-          cp -a web/dist/. "${STAGE}/klyro-v${VER}-linux-${ARCH}/web/"
+          cp "${EXT}/usr/bin/klyrod" "${EXT}/usr/bin/klyroctl" "${EXT}/usr/bin/klyro-worker" "${EXT}/usr/bin/klyro-setup" "${EXT}/usr/local/libexec/klyro/klyro-ffmpeg" "${STAGE}/klyro-v${VER}-linux-${ARCH}/"
+          cp -a "${EXT}/usr/share/klyro/web/." "${STAGE}/klyro-v${VER}-linux-${ARCH}/web/"
           tar -czf "dist/deb/klyro-v${VER}-linux-${ARCH}.tar.gz" -C "${STAGE}" "klyro-v${VER}-linux-${ARCH}"
-          rm -rf "${STAGE}"
+          rm -rf "${STAGE}" "${EXT}"
       - uses: actions/upload-artifact@v4
         with:
           name: release-assets-${{ matrix.arch }}

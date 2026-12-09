@@ -47,16 +47,25 @@ else
 fi
 
 BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
-DAEMON_DEB="klyro-daemon_${VERSION}_${ARCH}.deb"
-CLI_DEB="klyro-cli_${VERSION}_${ARCH}.deb"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
+
+DAEMON_DEB="klyro-daemon_${VERSION}_${ARCH}.deb"
+CLI_DEB="klyro-cli_${VERSION}_${ARCH}.deb"
+HAS_SUMS=0
+if curl -fsSL "${BASE_URL}/SHA256SUMS.txt" -o "${TMP_DIR}/SHA256SUMS.txt"; then
+  HAS_SUMS=1
+  RESOLVED_DAEMON="$(awk '{print $2}' "${TMP_DIR}/SHA256SUMS.txt" | grep -E "^klyro-daemon_.*_${ARCH}\.deb$" | head -n 1 || true)"
+  RESOLVED_CLI="$(awk '{print $2}' "${TMP_DIR}/SHA256SUMS.txt" | grep -E "^klyro-cli_.*_${ARCH}\.deb$" | head -n 1 || true)"
+  if [[ -n "${RESOLVED_DAEMON}" ]]; then DAEMON_DEB="${RESOLVED_DAEMON}"; fi
+  if [[ -n "${RESOLVED_CLI}" ]]; then CLI_DEB="${RESOLVED_CLI}"; fi
+fi
 
 echo "==> Downloading Klyro ${TAG} (${ARCH})..."
 curl -fL --progress-bar "${BASE_URL}/${DAEMON_DEB}" -o "${TMP_DIR}/${DAEMON_DEB}"
 curl -fL --progress-bar "${BASE_URL}/${CLI_DEB}" -o "${TMP_DIR}/${CLI_DEB}"
 
-if curl -fsSL "${BASE_URL}/SHA256SUMS.txt" -o "${TMP_DIR}/SHA256SUMS.txt"; then
+if [[ "${HAS_SUMS}" -eq 1 ]]; then
   echo "==> Verifying SHA256 checksums..."
   (
     cd "${TMP_DIR}"
