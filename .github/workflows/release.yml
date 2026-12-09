@@ -212,6 +212,8 @@ jobs:
           name: Klyro ${{ needs.meta.outputs.tag }}
           prerelease: ${{ needs.meta.outputs.prerelease == 'true' }}
           generate_release_notes: true
+          body: |
+            > **Note on versions:** A release may contain packages and internal components with different version numbers, because unchanged crates and binaries retain their previous version. As an end user, only the version of the binaries/packages you install (`klyro-daemon`, `klyro-cli`, `klyro-worker`, `klyro-media`) matters — internal component versions are for development only.
           files: release-out/*
 
   build-apt-repo:

@@ -2,9 +2,11 @@
 
 Klyro ships in two bare-metal installation formats sharing the exact same `.deb` package set:
 
+> **Note on versions:** Releases may contain internal crates and packaged binaries with different version numbers, as unchanged components keep their prior version. As an end user, only the versions of the installed binaries/packages (`klyro-daemon`, `klyro-cli`, `klyro-worker`, `klyro-media`) matter — internal crate versions are for development only.
+
 ## 1. Build `.deb` Packages
 ```bash
-./packaging/debian/build-deb.sh 0.1.0
+./packaging/debian/build-deb.sh auto
 ```
 Outputs to `dist/deb/`:
 - `klyro-daemon` — `klyrod` binary, `klyrod.service`, and `/etc/sysctl.d/99-klyro.conf`
