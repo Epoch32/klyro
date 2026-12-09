@@ -5,6 +5,7 @@ import {
   Activity,
   Box,
   Cloud,
+  Film,
   Gamepad2,
   HardDrive,
   Keyboard,
@@ -16,12 +17,14 @@ import {
   Server,
   Settings,
   Terminal,
+  Tv,
   X,
   Zap
 } from "lucide-react";
 import type { ClusterNode, WorkloadItem } from "./api";
 import { CommandPalette } from "./CommandPalette";
 import { ConfirmHost } from "./components/ConfirmDialog";
+import { resolvePublicRouteView } from "./components/PublicGate";
 import { ShortcutHelpDialog } from "./components/ShortcutHelp";
 import { TaskDrawer } from "./components/TaskDrawer";
 const ConsolePage = lazy(() =>
@@ -55,6 +58,15 @@ const SettingsPage = lazy(() =>
 );
 const StoragePage = lazy(() =>
   import("./pages/Storage").then((m) => ({ default: m.StoragePage }))
+);
+const WallboardAdminRoute = lazy(() =>
+  import("./pages/Wallboard").then((m) => ({ default: m.WallboardAdminRoute }))
+);
+const WatchPartyPage = lazy(() =>
+  import("./pages/WatchParty").then((m) => ({ default: m.WatchPartyPage }))
+);
+const WatchPartyAdminRoomPage = lazy(() =>
+  import("./pages/WatchParty").then((m) => ({ default: m.WatchPartyAdminRoomPage }))
 );
 const WorkloadsPage = lazy(() =>
   import("./pages/Workloads").then((m) => ({ default: m.WorkloadsPage }))
@@ -213,6 +225,18 @@ function Shell() {
             <span class="nav-link-inner">
               <Gamepad2 size={15} strokeWidth={1.85} />
               <span>Game Servers</span>
+            </span>
+          </Link>
+          <Link href="/watch-party" class="nav-link" onClick={closeNav}>
+            <span class="nav-link-inner">
+              <Film size={15} strokeWidth={1.85} />
+              <span>Watch Party</span>
+            </span>
+          </Link>
+          <Link href="/wallboard" class="nav-link" onClick={closeNav}>
+            <span class="nav-link-inner">
+              <Tv size={15} strokeWidth={1.85} />
+              <span>TV Wallboard</span>
             </span>
           </Link>
           <Link href="/nodes" class="nav-link" onClick={closeNav}>
@@ -461,6 +485,10 @@ function Shell() {
                     <Route path="/workloads/:id" component={WorkloadDetailPage} />
                     <Route path="/games" component={GamesPage} />
                     <Route path="/games/:id" component={GameDetailPage} />
+                    <Route path="/watch-party" component={WatchPartyPage} />
+                    <Route path="/watch-party/:id" component={WatchPartyAdminRoomPage} />
+                    <Route path="/wallboard" component={WallboardAdminRoute} />
+                    <Route path="/tv" component={WallboardAdminRoute} />
                     <Route path="/networking" component={NetworkingPage} />
                     <Route path="/storage" component={StoragePage} />
                     <Route path="/offload" component={OffloadPage} />
@@ -486,6 +514,11 @@ function Shell() {
 }
 
 export function App() {
+  const publicView = resolvePublicRouteView();
+  if (publicView) {
+    return publicView;
+  }
+
   void bootstrapApp();
 
   const authLoaded = computed(() => auth() !== null);

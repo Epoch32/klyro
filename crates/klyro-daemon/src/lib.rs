@@ -142,6 +142,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
     let wasm_functions = system::WasmFunctionsManager::new(&cfg.data_dir);
     let alerts = system::AlertManager::open(&cfg.data_dir, vault.clone());
     let wireguard = system::WireGuardManager::open(&cfg.data_dir);
+    let party = system::PartyManager::open(&cfg.data_dir, vault.clone());
     let sources_path = std::env::var_os("KLYRO_APT_SOURCES")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(DEFAULT_SOURCES_PATH));
@@ -180,6 +181,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
         alerts,
         wasm_functions,
         wireguard,
+        party,
         updater,
         workloads,
         auth,

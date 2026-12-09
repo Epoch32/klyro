@@ -24,6 +24,9 @@ mod networking;
 mod observatory;
 mod offload;
 pub(crate) mod offload_ops;
+mod party;
+mod party_media;
+mod party_upload;
 mod reincarnate;
 mod remote_access;
 mod router;
@@ -33,6 +36,7 @@ mod routes;
 mod sandboxes;
 mod telemetry_ws;
 mod wake;
+mod wallboard;
 mod wasm_functions;
 mod wireguard;
 mod workload_actions;
@@ -514,6 +518,8 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .merge(sandboxes::sandboxes_router())
         .merge(microseg::microseg_router())
         .merge(remote_access::remote_access_router())
+        .merge(party::party_router())
+        .merge(wallboard::wallboard_router())
         .with_state(svc);
 
     api_routes.merge(auth_routes).fallback(serve_web_ui)

@@ -126,6 +126,14 @@ export function CommandPalette() {
                         >
                           Game Servers
                         </CommandItem>
+                        <CommandItem
+                          class="v-cmd-item"
+                          value="LAN Watch Party Movie Night Synced Stream"
+                          keywords={["party", "movie", "watch", "cinema", "sync", "lan"]}
+                          onSelect={() => go("/watch-party")}
+                        >
+                          LAN Watch Party
+                        </CommandItem>
                         <Show when={canOperate}>
                           {() => (
                             <CommandItem

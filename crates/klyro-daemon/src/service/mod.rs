@@ -2,7 +2,7 @@ mod grpc;
 
 use crate::system::{
     AlertManager, BackupManager, CloudMountManager, ConsoleManager, DnsFilterManager,
-    FirewallManager, LocalSnapshotManager, MetricsHistoryManager, MicrosegManager,
+    FirewallManager, LocalSnapshotManager, MetricsHistoryManager, MicrosegManager, PartyManager,
     PublishedRoutesManager, RouterManager, SandboxManager, SyslogReceiverManager, TaskHub,
     WasmFunctionsManager, WireGuardManager,
 };
@@ -45,6 +45,7 @@ pub struct ControlService {
     pub alerts: AlertManager,
     pub wasm_functions: WasmFunctionsManager,
     pub wireguard: WireGuardManager,
+    pub party: PartyManager,
     pub updater: UpdateManager,
     pub workloads: WorkloadSupervisor,
     pub auth: AuthState,
