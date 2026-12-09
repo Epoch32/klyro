@@ -1,8 +1,8 @@
 use super::{ApiErr, RequireAdmin, api_err};
 use crate::service::ControlService;
 use crate::system::wallboard::{
-    WallboardConfig, collect_wallboard_snapshot, load_wallboard_config, rotate_wallboard_key,
-    save_wallboard_config, verify_wallboard_key,
+    WallboardConfig, collect_wallboard_snapshot, get_hydrated_wallboard_config,
+    rotate_wallboard_key, save_wallboard_config, verify_wallboard_key,
 };
 use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
@@ -39,7 +39,7 @@ fn authorize_wallboard_access(
     headers: &HeaderMap,
     key: &str,
 ) -> Result<(), ApiErr> {
-    if !key.trim().is_empty() && verify_wallboard_key(&svc.data_dir, key) {
+    if !key.trim().is_empty() && verify_wallboard_key(&svc.data_dir, &svc.passes, key) {
         return Ok(());
     }
     if svc.auth.authorize(headers, klyro_auth::Role::Viewer).is_ok() {
@@ -55,7 +55,7 @@ async fn http_get_config(
     State(svc): State<ControlService>,
     _auth: RequireAdmin,
 ) -> Json<WallboardConfig> {
-    Json(load_wallboard_config(&svc.data_dir))
+    Json(get_hydrated_wallboard_config(&svc.data_dir, &svc.passes))
 }
 
 async fn http_update_config(
@@ -63,7 +63,7 @@ async fn http_update_config(
     _auth: RequireAdmin,
     Json(body): Json<WallboardConfig>,
 ) -> Result<Json<WallboardConfig>, ApiErr> {
-    save_wallboard_config(&svc.data_dir, body)
+    save_wallboard_config(&svc.data_dir, &svc.passes, body)
         .map(Json)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))
 }
@@ -72,7 +72,7 @@ async fn http_rotate_key(
     State(svc): State<ControlService>,
     _auth: RequireAdmin,
 ) -> Result<Json<WallboardConfig>, ApiErr> {
-    rotate_wallboard_key(&svc.data_dir)
+    rotate_wallboard_key(&svc.data_dir, &svc.passes)
         .map(Json)
         .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e))
 }

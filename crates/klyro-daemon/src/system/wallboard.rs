@@ -9,7 +9,7 @@ use crate::system::observatory::sensors::{
     scan_hwmon_sensors, scan_nvidia_sensors,
 };
 use crate::system::observatory::ups::{load_ups_config, probe_ups_status};
-use crate::system::party::protocol::{random_hex, verify_secret};
+use klyro_auth::{GuestPassManager, GuestPassSummary, PassScope, UpdateGuestPassRequest};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -54,7 +54,7 @@ impl Default for WallboardConfig {
     fn default() -> Self {
         Self {
             title: default_title(),
-            display_key: random_hex(16),
+            display_key: String::new(),
             default_mode: default_mode(),
             auto_takeover: true,
             show_games: true,
@@ -156,12 +156,8 @@ fn config_path(data_dir: &Path) -> PathBuf {
 pub fn load_wallboard_config(data_dir: &Path) -> WallboardConfig {
     let path = config_path(data_dir);
     if let Ok(raw) = std::fs::read_to_string(&path)
-        && let Ok(mut cfg) = serde_json::from_str::<WallboardConfig>(&raw)
+        && let Ok(cfg) = serde_json::from_str::<WallboardConfig>(&raw)
     {
-        if cfg.display_key.trim().is_empty() {
-            cfg.display_key = random_hex(16);
-            let _ = klyro_core::util::save_json_atomic(&path, &cfg, None);
-        }
         return cfg;
     }
     let cfg = WallboardConfig::default();
@@ -172,11 +168,27 @@ pub fn load_wallboard_config(data_dir: &Path) -> WallboardConfig {
     cfg
 }
 
+pub fn ensure_wallboard_pass(data_dir: &Path, passes: &GuestPassManager) -> GuestPassSummary {
+    let cfg = load_wallboard_config(data_dir);
+    let legacy = (!cfg.display_key.trim().is_empty()).then(|| cfg.display_key.clone());
+    passes.ensure_linked_pass(PassScope::Wallboard, cfg.title, legacy, None)
+}
+
+pub fn get_hydrated_wallboard_config(
+    data_dir: &Path,
+    passes: &GuestPassManager,
+) -> WallboardConfig {
+    let mut cfg = load_wallboard_config(data_dir);
+    let pass = ensure_wallboard_pass(data_dir, passes);
+    cfg.display_key = pass.secret;
+    cfg
+}
+
 pub fn save_wallboard_config(
     data_dir: &Path,
+    passes: &GuestPassManager,
     mut next: WallboardConfig,
 ) -> Result<WallboardConfig, String> {
-    let cur = load_wallboard_config(data_dir);
     next.title = next.title.trim().chars().take(80).collect();
     if next.title.is_empty() {
         next.title = default_title();
@@ -184,33 +196,48 @@ pub fn save_wallboard_config(
     if !matches!(next.default_mode.as_str(), "auto" | "homelab" | "party") {
         next.default_mode = "auto".into();
     }
-    next.display_key = cur.display_key;
+    let pass = ensure_wallboard_pass(data_dir, passes);
+    let _ = passes.update(
+        &pass.id,
+        UpdateGuestPassRequest {
+            label: Some(next.title.clone()),
+            ..Default::default()
+        },
+    );
+    next.display_key = String::new();
     let path = config_path(data_dir);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     klyro_core::util::save_json_atomic(&path, &next, None).map_err(|e| e.to_string())?;
+    next.display_key = pass.secret;
     Ok(next)
 }
 
-pub fn rotate_wallboard_key(data_dir: &Path) -> Result<WallboardConfig, String> {
+pub fn rotate_wallboard_key(
+    data_dir: &Path,
+    passes: &GuestPassManager,
+) -> Result<WallboardConfig, String> {
+    let pass = ensure_wallboard_pass(data_dir, passes);
+    let rotated = passes.rotate_secret(&pass.id)?;
     let mut cfg = load_wallboard_config(data_dir);
-    cfg.display_key = random_hex(16);
-    let path = config_path(data_dir);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    if !cfg.display_key.is_empty() {
+        cfg.display_key = String::new();
+        let _ = klyro_core::util::save_json_atomic(&config_path(data_dir), &cfg, None);
     }
-    klyro_core::util::save_json_atomic(&path, &cfg, None).map_err(|e| e.to_string())?;
+    cfg.display_key = rotated.secret;
     Ok(cfg)
 }
 
-pub fn verify_wallboard_key(data_dir: &Path, candidate: &str) -> bool {
-    let trimmed = candidate.trim();
-    if trimmed.is_empty() {
-        return false;
-    }
-    let cfg = load_wallboard_config(data_dir);
-    verify_secret(&cfg.display_key, trimmed)
+pub fn verify_wallboard_key(
+    data_dir: &Path,
+    passes: &GuestPassManager,
+    candidate: &str,
+) -> bool {
+    let _ = ensure_wallboard_pass(data_dir, passes);
+    passes
+        .verify_secret_for_scope(candidate, |s| matches!(s, PassScope::Wallboard))
+        .is_ok()
 }
 
 pub async fn collect_wallboard_snapshot(svc: &ControlService) -> WallboardSnapshot {
@@ -453,14 +480,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("klyro_wallboard_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        let vault = Arc::new(Vault::new(MasterKey::generate()));
+        let passes = GuestPassManager::open(&dir, vault);
 
-        let initial = load_wallboard_config(&dir);
+        let initial = get_hydrated_wallboard_config(&dir, &passes);
         assert!(!initial.display_key.is_empty());
-        assert!(verify_wallboard_key(&dir, &initial.display_key));
-        assert!(!verify_wallboard_key(&dir, "wrong-key"));
+        assert!(verify_wallboard_key(&dir, &passes, &initial.display_key));
+        assert!(!verify_wallboard_key(&dir, &passes, "wrong-key"));
 
         let saved = save_wallboard_config(
             &dir,
+            &passes,
             WallboardConfig {
                 title: "Den TV".into(),
                 display_key: "ignored".into(),
@@ -476,10 +506,10 @@ mod tests {
         assert_eq!(saved.default_mode, "party");
         assert_eq!(saved.display_key, initial.display_key);
 
-        let rotated = rotate_wallboard_key(&dir).unwrap();
+        let rotated = rotate_wallboard_key(&dir, &passes).unwrap();
         assert_ne!(rotated.display_key, initial.display_key);
-        assert!(!verify_wallboard_key(&dir, &initial.display_key));
-        assert!(verify_wallboard_key(&dir, &rotated.display_key));
+        assert!(!verify_wallboard_key(&dir, &passes, &initial.display_key));
+        assert!(verify_wallboard_key(&dir, &passes, &rotated.display_key));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -490,7 +520,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let vault = Arc::new(Vault::new(MasterKey::generate()));
-        let mgr = PartyManager::open(&dir, vault);
+        let passes = GuestPassManager::open(&dir, vault.clone());
+        let mgr = PartyManager::open(&dir, vault, passes);
         let lobby = mgr
             .create_lobby(CreateLobbyRequest {
                 title: "Movie Night".into(),

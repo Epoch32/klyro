@@ -1,15 +1,13 @@
 use crate::system::now_unix_ms;
 use klyro_core::util::{hex_decode, hex_encode};
-use klyro_vault::{SealedSecret, Vault, ct_eq, hmac_sha256};
+use klyro_vault::{SealedSecret, Vault, hmac_sha256};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::io::Read;
 
-pub(crate) const GUEST_SESSION_AAD: &str = "party/guest-session-v1";
 pub(crate) const UPLOAD_TOKEN_AAD: &str = "party/upload-token-v1";
 pub(crate) const DEFAULT_AUTO_APPROVE_BYTES: u64 = 4 * 1024 * 1024 * 1024; // 4 GiB
 pub(crate) const DEFAULT_MAX_FILE_BYTES: u64 = 50 * 1024 * 1024 * 1024; // 50 GiB
-pub(crate) const TOKEN_TTL_MS: u64 = 12 * 3600 * 1000;
 pub(crate) const UPLOAD_TOKEN_TTL_MS: u64 = 2 * 3600 * 1000;
 
 /// Generates cryptographically random hex strings backed by `/dev/urandom`.
@@ -27,16 +25,6 @@ pub fn random_hex(num_bytes: usize) -> String {
         num_bytes
     );
     hex_encode(&hmac_sha256(b"klyro-party-fallback", fallback.as_bytes())[..num_bytes.min(32)])
-}
-
-/// Computes a deterministic keyed digest for comparing optional lobby PINs.
-pub fn hash_pin(pin: &str) -> String {
-    hex_encode(&hmac_sha256(b"klyro-party-pin-v1", pin.as_bytes()))
-}
-
-/// Constant-time comparison helper for invite secrets and PIN digests.
-pub fn verify_secret(expected: &str, candidate: &str) -> bool {
-    ct_eq(expected.as_bytes(), candidate.as_bytes())
 }
 
 /// Seals a typed token payload inside the daemon Vault under domain-separated AAD.

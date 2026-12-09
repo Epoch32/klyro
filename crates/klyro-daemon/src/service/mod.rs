@@ -7,7 +7,7 @@ use crate::system::{
     WasmFunctionsManager, WireGuardManager,
 };
 use crate::workloads::{WorkloadSummary, WorkloadSupervisor};
-use klyro_auth::AuthState;
+use klyro_auth::{AuthState, GuestPassManager};
 use klyro_core::manifest::{OffloadRoute, Provider, Workload, WriteMode};
 use klyro_core::validate::{ConfigBundle, ValidationReport};
 use klyro_engine_s3::{BucketConfig, HttpS3Backend, ObjectBackend, S3Credentials, S3GatewayState};
@@ -49,6 +49,7 @@ pub struct ControlService {
     pub updater: UpdateManager,
     pub workloads: WorkloadSupervisor,
     pub auth: AuthState,
+    pub passes: Arc<GuestPassManager>,
     pub tasks: TaskHub,
     pub console: ConsoleManager,
     pub data_dir: PathBuf,

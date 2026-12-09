@@ -1,12 +1,22 @@
 use super::{CreateLobbyRequest, LobbyRuntime, PersistedLobby, PartyManager, UpdateLobbyRequest};
 use super::protocol::{
-    GUEST_SESSION_AAD, GuestSessionClaims, LobbySnapshot, LobbySummary, ParticipantView,
-    PlaybackState, ServerWsMsg, TOKEN_TTL_MS, hash_pin, random_hex, seal_token, unseal_token,
-    verify_secret,
+    GuestSessionClaims, LobbySnapshot, LobbySummary, ParticipantView, PlaybackState, ServerWsMsg,
+    random_hex,
 };
 use crate::system::now_unix_ms;
+use klyro_auth::{GuestPassSessionClaims, PassScope, UpdateGuestPassRequest};
 use std::collections::BTreeSet;
 use tokio::sync::broadcast;
+
+fn map_pass_claims(lobby_id: String, claims: GuestPassSessionClaims) -> GuestSessionClaims {
+    GuestSessionClaims {
+        lobby_id,
+        participant_id: claims.subject_id,
+        username: claims.display_name,
+        is_admin: claims.is_admin,
+        expires_ms: claims.expires_ms,
+    }
+}
 
 impl PartyManager {
     pub fn create_lobby(&self, req: CreateLobbyRequest) -> Result<LobbySummary, String> {
@@ -40,13 +50,8 @@ impl PartyManager {
         let lobby = PersistedLobby {
             id: id.clone(),
             title: title.chars().take(120).collect(),
-            invite_secret: random_hex(12),
-            pin_hash: req
-                .pin
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(hash_pin),
+            invite_secret: String::new(),
+            pin_hash: None,
             locked: false,
             closed: false,
             allow_member_uploads: req.allow_member_uploads,
@@ -62,12 +67,18 @@ impl PartyManager {
         std::fs::create_dir_all(self.lobby_storage_dir(&lobby))
             .map_err(|e| format!("failed to create party media dir: {e}"))?;
 
-        g.state.lobbies.insert(id.clone(), lobby);
+        g.state.lobbies.insert(id.clone(), lobby.clone());
         g.runtimes.insert(id.clone(), LobbyRuntime::default());
         let (tx, _) = broadcast::channel(256);
         g.channels.insert(id.clone(), tx);
         self.save_state(&g.state);
         drop(g);
+        let _ = self.passes.ensure_linked_pass(
+            PassScope::WatchParty { lobby_id: id.clone() },
+            format!("Watch Party: {}", lobby.title),
+            None,
+            req.pin.as_deref(),
+        );
         self.list_lobbies()
             .into_iter()
             .find(|l| l.id == id)
@@ -81,13 +92,21 @@ impl PartyManager {
             .lobbies
             .get_mut(lobby_id)
             .ok_or_else(|| format!("lobby '{lobby_id}' not found"))?;
+        let mut pass_update = UpdateGuestPassRequest::default();
+        let mut touch_pass = false;
         if let Some(t) = req.title.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             lobby.title = t.chars().take(120).collect();
+            pass_update.label = Some(format!("Watch Party: {}", lobby.title));
+            touch_pass = true;
         }
         if req.clear_pin.unwrap_or(false) {
             lobby.pin_hash = None;
+            pass_update.clear_pin = Some(true);
+            touch_pass = true;
         } else if let Some(p) = req.pin.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            lobby.pin_hash = Some(hash_pin(p));
+            lobby.pin_hash = None;
+            pass_update.pin = Some(p.to_string());
+            touch_pass = true;
         }
         if let Some(locked) = req.locked {
             lobby.locked = locked;
@@ -105,14 +124,31 @@ impl PartyManager {
         if let Some(keep) = req.keep_media {
             lobby.keep_media = keep;
         }
-        if req.regenerate_invite.unwrap_or(false) {
-            lobby.invite_secret = random_hex(12);
-        }
+        let regen = req.regenerate_invite.unwrap_or(false);
+        let lobby_title = lobby.title.clone();
         self.save_state(&g.state);
+        drop(g);
+
+        if touch_pass || regen {
+            let pass = self.passes.ensure_linked_pass(
+                PassScope::WatchParty { lobby_id: lobby_id.to_string() },
+                format!("Watch Party: {lobby_title}"),
+                None,
+                None,
+            );
+            if touch_pass {
+                let _ = self.passes.update(&pass.id, pass_update);
+            }
+            if regen {
+                let _ = self.passes.rotate_secret(&pass.id);
+            }
+        }
+        let g = self.inner.read().expect("party lock");
         self.broadcast_state(&g, lobby_id);
+        let (_, has_pin) = self.lobby_pass_meta(lobby_id);
         let lobby = &g.state.lobbies[lobby_id];
         let rt = &g.runtimes[lobby_id];
-        Ok(Self::build_snapshot(lobby, rt))
+        Ok(Self::build_snapshot(lobby, rt, has_pin))
     }
 
     pub fn close_and_delete_lobby(&self, lobby_id: &str, purge_media: bool) -> Result<(), String> {
@@ -130,6 +166,8 @@ impl PartyManager {
         g.runtimes.remove(lobby_id);
         self.save_state(&g.state);
         drop(g);
+        self.passes
+            .delete_by_scope(|s| matches!(s, PassScope::WatchParty { lobby_id: lid } if lid == lobby_id));
         if should_delete && storage_dir.exists() {
             let _ = std::fs::remove_dir_all(&storage_dir);
         }
@@ -137,15 +175,15 @@ impl PartyManager {
     }
 
     pub fn get_guest_info(&self, lobby_id: &str, invite: &str) -> Result<serde_json::Value, String> {
+        let pass = self
+            .passes
+            .verify_secret_for_scope(invite, |s| matches!(s, PassScope::WatchParty { lobby_id: lid } if lid == lobby_id))?;
         let g = self.inner.read().expect("party lock");
         let lobby = g
             .state
             .lobbies
             .get(lobby_id)
             .ok_or_else(|| "Lobby not found".to_string())?;
-        if !verify_secret(&lobby.invite_secret, invite.trim()) {
-            return Err("Invalid lobby invite link".into());
-        }
         if lobby.closed {
             return Err("This lobby has ended".into());
         }
@@ -157,7 +195,7 @@ impl PartyManager {
         Ok(serde_json::json!({
             "id": lobby.id,
             "title": lobby.title,
-            "requires_pin": lobby.pin_hash.is_some(),
+            "requires_pin": pass.has_pin,
             "locked": lobby.locked,
             "participant_count": connected,
             "media_count": lobby.media_queue.len(),
@@ -165,6 +203,7 @@ impl PartyManager {
     }
 
     pub fn get_admin_snapshot(&self, lobby_id: &str) -> Result<LobbySnapshot, String> {
+        let (_, has_pin) = self.lobby_pass_meta(lobby_id);
         let g = self.inner.read().expect("party lock");
         let lobby = g
             .state
@@ -175,10 +214,10 @@ impl PartyManager {
             .runtimes
             .get(lobby_id)
             .ok_or_else(|| format!("lobby '{lobby_id}' runtime missing"))?;
-        Ok(Self::build_snapshot(lobby, rt))
+        Ok(Self::build_snapshot(lobby, rt, has_pin))
     }
 
-    /// Joins an unauthenticated guest into `lobby_id` if their invite secret (+ optional PIN) matches,
+    /// Joins an unauthenticated guest into `lobby_id` if their Guest Pass (+ optional PIN) validates,
     /// returning a Vault-sealed `session_token` strictly scoped to this lobby.
     pub fn join_guest(
         &self,
@@ -191,36 +230,43 @@ impl PartyManager {
         if clean_name.is_empty() {
             return Err("Please enter a display username".into());
         }
-        let mut g = self.inner.write().expect("party lock");
-        let lobby = g
-            .state
-            .lobbies
-            .get(lobby_id)
-            .ok_or_else(|| "Lobby not found".to_string())?
-            .clone();
-        if !verify_secret(&lobby.invite_secret, invite.trim()) {
-            return Err("Invite link is not valid for this lobby".into());
-        }
-        if lobby.closed {
+        let (allow_member_uploads, locked, closed) = {
+            let g = self.inner.read().expect("party lock");
+            let lobby = g
+                .state
+                .lobbies
+                .get(lobby_id)
+                .ok_or_else(|| "Lobby not found".to_string())?;
+            (lobby.allow_member_uploads, lobby.locked, lobby.closed)
+        };
+        if closed {
             return Err("This lobby has closed".into());
         }
-        if lobby.locked {
+        if locked {
             return Err("This lobby is currently locked by the host".into());
         }
-        if let Some(expected_hash) = &lobby.pin_hash {
-            let candidate_hash = hash_pin(pin.unwrap_or("").trim());
-            if !verify_secret(expected_hash, &candidate_hash) {
-                return Err("Incorrect lobby PIN".into());
-            }
-        }
+        let pass = self
+            .passes
+            .find_by_scope(|s| matches!(s, PassScope::WatchParty { lobby_id: lid } if lid == lobby_id))
+            .ok_or_else(|| "Invite link is not valid for this lobby".to_string())?;
         let participant_id = format!("g-{}", random_hex(6));
+        let (token, pass_claims) = self.passes.redeem(
+            &pass.id,
+            invite,
+            pin,
+            participant_id.clone(),
+            clean_name.clone(),
+        )?;
+        let claims = map_pass_claims(lobby_id.to_string(), pass_claims);
+
         let now = now_unix_ms();
+        let mut g = self.inner.write().expect("party lock");
         let rt = g.runtimes.entry(lobby_id.to_string()).or_default();
         rt.participants.insert(
             participant_id.clone(),
             ParticipantView {
-                id: participant_id.clone(),
-                username: clean_name.clone(),
+                id: participant_id,
+                username: clean_name,
                 is_admin: false,
                 connected: false,
                 rtt_ms: 0.0,
@@ -228,21 +274,13 @@ impl PartyManager {
                 position_secs: 0.0,
                 buffering: false,
                 ready_state: 0,
-                can_upload: lobby.allow_member_uploads,
+                can_upload: allow_member_uploads,
                 upload_prompted: false,
                 kicked: false,
                 joined_at_ms: now,
                 last_seen_ms: now,
             },
         );
-        let claims = GuestSessionClaims {
-            lobby_id: lobby_id.to_string(),
-            participant_id,
-            username: clean_name,
-            is_admin: false,
-            expires_ms: now.saturating_add(TOKEN_TTL_MS),
-        };
-        let token = seal_token(&self.vault, GUEST_SESSION_AAD, &claims)?;
         self.broadcast_state(&g, lobby_id);
         Ok((token, claims))
     }
@@ -285,15 +323,16 @@ impl PartyManager {
                 joined_at_ms: now,
                 last_seen_ms: now,
             });
-        let claims = GuestSessionClaims {
-            lobby_id: lobby_id.to_string(),
+        drop(g);
+        let (token, pass_claims) = self.passes.issue_system_session(
+            None,
+            PassScope::WatchParty { lobby_id: lobby_id.to_string() },
             participant_id,
-            username: clean,
-            is_admin: true,
-            expires_ms: now.saturating_add(TOKEN_TTL_MS),
-        };
-        let token = seal_token(&self.vault, GUEST_SESSION_AAD, &claims)?;
-        Ok((token, claims))
+            clean,
+            true,
+            None,
+        )?;
+        Ok((token, map_pass_claims(lobby_id.to_string(), pass_claims)))
     }
 
     /// Issues a deterministic, read-only viewer session for the Dual-Mode Wallboard / TV Receiver.
@@ -333,25 +372,24 @@ impl PartyManager {
                 joined_at_ms: now,
                 last_seen_ms: now,
             });
-        let claims = GuestSessionClaims {
-            lobby_id: lobby_id.to_string(),
+        drop(g);
+        let (token, pass_claims) = self.passes.issue_system_session(
+            None,
+            PassScope::WatchParty { lobby_id: lobby_id.to_string() },
             participant_id,
-            username: clean,
-            is_admin: false,
-            expires_ms: now.saturating_add(TOKEN_TTL_MS),
-        };
-        let token = seal_token(&self.vault, GUEST_SESSION_AAD, &claims)?;
-        Ok((token, claims))
+            clean,
+            false,
+            None,
+        )?;
+        Ok((token, map_pass_claims(lobby_id.to_string(), pass_claims)))
     }
 
     pub fn verify_session(&self, lobby_id: &str, token: &str) -> Result<GuestSessionClaims, String> {
-        let claims: GuestSessionClaims = unseal_token(&self.vault, GUEST_SESSION_AAD, token)?;
-        if claims.lobby_id != lobby_id {
-            return Err("session token does not match this lobby".into());
-        }
-        if now_unix_ms() > claims.expires_ms {
-            return Err("lobby session expired; please rejoin".into());
-        }
+        let pass_claims = self.passes.verify_session(
+            token,
+            |s| matches!(s, PassScope::WatchParty { lobby_id: lid } if lid == lobby_id),
+        )?;
+        let claims = map_pass_claims(lobby_id.to_string(), pass_claims);
         let g = self.inner.read().expect("party lock");
         let lobby = g
             .state
@@ -376,6 +414,7 @@ impl PartyManager {
         &self,
         claims: &GuestSessionClaims,
     ) -> Result<(broadcast::Receiver<ServerWsMsg>, LobbySnapshot), String> {
+        let (_, has_pin) = self.lobby_pass_meta(&claims.lobby_id);
         let mut g = self.inner.write().expect("party lock");
         let lobby = g
             .state
@@ -422,7 +461,7 @@ impl PartyManager {
                 joined_at_ms: now,
                 last_seen_ms: now,
             });
-        let snap = Self::build_snapshot(&lobby, rt);
+        let snap = Self::build_snapshot(&lobby, rt, has_pin);
         self.broadcast_state(&g, &claims.lobby_id);
         Ok((rx, snap))
     }

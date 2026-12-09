@@ -49,7 +49,7 @@ export function WallboardSettingsModal(props: {
                     <div
                       style="background: #fff; padding: 6px; border-radius: 8px; width: 88px; height: 88px; flex-shrink: 0"
                     >
-                      <svg viewBox={qr()!.viewBox} shape-rendering="crispEdges">
+                      <svg viewBox={qr()!.viewBox} shape-rendering="crispEdges" style="width: 100%; height: 100%; display: block">
                         <path d={qr()!.path} fill="#0b0f17" />
                       </svg>
                     </div>

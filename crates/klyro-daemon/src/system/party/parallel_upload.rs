@@ -397,7 +397,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let vault = Arc::new(Vault::new(MasterKey::generate()));
-        let mgr = PartyManager::open(&dir, vault);
+        let passes = klyro_auth::GuestPassManager::open(&dir, vault.clone());
+        let mgr = PartyManager::open(&dir, vault, passes);
         let lobby = mgr
             .create_lobby(CreateLobbyRequest {
                 title: "Parallel Test".into(),

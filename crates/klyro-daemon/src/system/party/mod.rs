@@ -7,6 +7,7 @@ mod uploads;
 mod ws_ops;
 
 use crate::system::now_unix_ms;
+use klyro_auth::{GuestPassManager, PassScope};
 use klyro_vault::Vault;
 use protocol::{
     ActiveUploadProgress, LobbySnapshot, LobbySummary, ParticipantView, PartyGlobalConfig,
@@ -22,7 +23,9 @@ use tokio::sync::broadcast;
 struct PersistedLobby {
     id: String,
     title: String,
+    #[serde(default)]
     invite_secret: String,
+    #[serde(default)]
     pin_hash: Option<String>,
     locked: bool,
     closed: bool,
@@ -83,6 +86,7 @@ pub struct PartyManager {
     data_dir: PathBuf,
     state_path: PathBuf,
     vault: Arc<Vault>,
+    passes: Arc<GuestPassManager>,
     inner: Arc<RwLock<PartyInner>>,
 }
 
@@ -118,7 +122,7 @@ pub struct UpdateLobbyRequest {
 
 impl PartyManager {
     /// Opens or initializes the persistent Watch Party state under `<data_dir>/parties/state.json`.
-    pub fn open(data_dir: &Path, vault: Arc<Vault>) -> Self {
+    pub fn open(data_dir: &Path, vault: Arc<Vault>, passes: Arc<GuestPassManager>) -> Self {
         let state_path = data_dir.join("parties").join("state.json");
         let state: PersistedPartyState = std::fs::read_to_string(&state_path)
             .ok()
@@ -126,21 +130,38 @@ impl PartyManager {
             .unwrap_or_default();
         let mut runtimes = HashMap::new();
         let mut channels = HashMap::new();
-        for id in state.lobbies.keys() {
+        for (id, lobby) in &state.lobbies {
             runtimes.insert(id.clone(), LobbyRuntime::default());
             let (tx, _) = broadcast::channel(256);
             channels.insert(id.clone(), tx);
+            if !lobby.closed {
+                let legacy = (!lobby.invite_secret.trim().is_empty()).then(|| lobby.invite_secret.clone());
+                let _ = passes.ensure_linked_pass(
+                    PassScope::WatchParty { lobby_id: id.clone() },
+                    format!("Watch Party: {}", lobby.title),
+                    legacy,
+                    None,
+                );
+            }
         }
         Self {
             data_dir: data_dir.to_path_buf(),
             state_path,
             vault,
+            passes,
             inner: Arc::new(RwLock::new(PartyInner {
                 state,
                 runtimes,
                 channels,
             })),
         }
+    }
+
+    fn lobby_pass_meta(&self, lobby_id: &str) -> (String, bool) {
+        self.passes
+            .find_by_scope(|s| matches!(s, PassScope::WatchParty { lobby_id: lid } if lid == lobby_id))
+            .map(|p| (p.secret, p.has_pin))
+            .unwrap_or_default()
     }
 
     fn save_state(&self, state: &PersistedPartyState) {
@@ -154,7 +175,7 @@ impl PartyManager {
         PathBuf::from(&lobby.storage_dir).join(&lobby.id)
     }
 
-    fn build_snapshot(lobby: &PersistedLobby, rt: &LobbyRuntime) -> LobbySnapshot {
+    fn build_snapshot(lobby: &PersistedLobby, rt: &LobbyRuntime, has_pin: bool) -> LobbySnapshot {
         let now = now_unix_ms();
         let active_uploads = rt
             .active_tokens
@@ -171,7 +192,7 @@ impl PartyManager {
         LobbySnapshot {
             id: lobby.id.clone(),
             title: lobby.title.clone(),
-            has_pin: lobby.pin_hash.is_some(),
+            has_pin,
             locked: lobby.locked,
             closed: lobby.closed,
             allow_member_uploads: lobby.allow_member_uploads,
@@ -195,9 +216,10 @@ impl PartyManager {
         let Some(rt) = g.runtimes.get(lobby_id) else {
             return;
         };
+        let (_, has_pin) = self.lobby_pass_meta(lobby_id);
         if let Some(tx) = g.channels.get(lobby_id) {
             let _ = tx.send(ServerWsMsg::State {
-                snapshot: Self::build_snapshot(lobby, rt),
+                snapshot: Self::build_snapshot(lobby, rt, has_pin),
             });
         }
     }
@@ -237,11 +259,12 @@ impl PartyManager {
             .values()
             .map(|l| {
                 let rt = g.runtimes.get(&l.id);
+                let (invite_secret, has_pin) = self.lobby_pass_meta(&l.id);
                 LobbySummary {
                     id: l.id.clone(),
                     title: l.title.clone(),
-                    invite_secret: l.invite_secret.clone(),
-                    has_pin: l.pin_hash.is_some(),
+                    invite_secret,
+                    has_pin,
                     locked: l.locked,
                     closed: l.closed,
                     allow_member_uploads: l.allow_member_uploads,

@@ -1,8 +1,15 @@
 pub mod authelia;
 pub mod lldap;
 pub mod oidc;
+pub mod pass_types;
+pub mod passes;
 pub mod rbac;
 pub mod session;
+
+pub use passes::{
+    CreateGuestPassRequest, GuestPassManager, GuestPassPublicInfo, GuestPassSessionClaims,
+    GuestPassSummary, PassScope, UpdateGuestPassRequest,
+};
 
 pub use authelia::{
     AutheliaBootstrapConfig, CADDY_LOCAL_CA_PATH, hash_authelia_secret, is_local_domain,

@@ -7,7 +7,7 @@ pub use http_api::build_http_router;
 
 use anyhow::Result;
 use axum::Router;
-use klyro_auth::{AuthState, OidcConfig};
+use klyro_auth::{AuthState, GuestPassManager, OidcConfig};
 use klyro_engine_media::{MediaOriginState, TranscodeDispatcher, build_media_router};
 use klyro_engine_s3::{DiskLruCache, S3GatewayState, build_s3_router};
 use klyro_offload_router::{HealthTracker, OffloadRouter};
@@ -142,7 +142,8 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
     let wasm_functions = system::WasmFunctionsManager::new(&cfg.data_dir);
     let alerts = system::AlertManager::open(&cfg.data_dir, vault.clone());
     let wireguard = system::WireGuardManager::open(&cfg.data_dir);
-    let party = system::PartyManager::open(&cfg.data_dir, vault.clone());
+    let passes = GuestPassManager::open(&cfg.data_dir, vault.clone());
+    let party = system::PartyManager::open(&cfg.data_dir, vault.clone(), passes.clone());
     let sources_path = std::env::var_os("KLYRO_APT_SOURCES")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(DEFAULT_SOURCES_PATH));
@@ -185,6 +186,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
         updater,
         workloads,
         auth,
+        passes,
         tasks: system::TaskHub::new(),
         console,
         data_dir: cfg.data_dir.clone(),

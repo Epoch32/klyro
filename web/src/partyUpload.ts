@@ -34,7 +34,7 @@ function sumRanges(ranges: ByteRange[]): number {
   return total;
 }
 
-function putBlobSlice(
+export function putBlobSlice(
   url: string,
   blob: Blob,
   onUploadBytes: (loaded: number) => void,

@@ -8,6 +8,7 @@ import {
   Film,
   Gamepad2,
   HardDrive,
+  KeyRound,
   Keyboard,
   LayoutDashboard,
   LogOut,
@@ -34,6 +35,9 @@ const FunctionsPage = lazy(() =>
   import("./pages/Functions").then((m) => ({ default: m.FunctionsPage }))
 );
 const GamesPage = lazy(() => import("./pages/Games").then((m) => ({ default: m.GamesPage })));
+const GuestPassesPage = lazy(() =>
+  import("./pages/GuestPasses").then((m) => ({ default: m.GuestPassesPage }))
+);
 const GameDetailPage = lazy(() =>
   import("./pages/games/GameDetailPage").then((m) => ({ default: m.GameDetailPage }))
 );
@@ -237,6 +241,12 @@ function Shell() {
             <span class="nav-link-inner">
               <Tv size={15} strokeWidth={1.85} />
               <span>TV Wallboard</span>
+            </span>
+          </Link>
+          <Link href="/passes" class="nav-link" onClick={closeNav}>
+            <span class="nav-link-inner">
+              <KeyRound size={15} strokeWidth={1.85} />
+              <span>Guest Passes</span>
             </span>
           </Link>
           <Link href="/nodes" class="nav-link" onClick={closeNav}>
@@ -489,6 +499,7 @@ function Shell() {
                     <Route path="/watch-party/:id" component={WatchPartyAdminRoomPage} />
                     <Route path="/wallboard" component={WallboardAdminRoute} />
                     <Route path="/tv" component={WallboardAdminRoute} />
+                    <Route path="/passes" component={GuestPassesPage} />
                     <Route path="/networking" component={NetworkingPage} />
                     <Route path="/storage" component={StoragePage} />
                     <Route path="/offload" component={OffloadPage} />
