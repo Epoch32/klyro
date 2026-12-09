@@ -138,15 +138,7 @@ impl CloudMountManager {
     }
 }
 
-pub fn is_path_mounted(proc_mounts: &str, mount_path: &str) -> bool {
-    let target = mount_path.trim_end_matches('/');
-    proc_mounts.lines().any(|line| {
-        let mut parts = line.split_whitespace();
-        let _dev = parts.next();
-        let mnt = parts.next().unwrap_or("").trim_end_matches('/');
-        mnt == target && !target.is_empty()
-    })
-}
+pub use klyro_host_ops::is_path_mounted;
 
 pub fn detect_mount_tools() -> (bool, bool) {
     let has_rclone = super::host::binary_exists("rclone");

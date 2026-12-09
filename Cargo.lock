@@ -1847,8 +1847,13 @@ dependencies = [
  "klyro-core",
  "klyro-engine-media",
  "klyro-engine-s3",
+ "klyro-games",
+ "klyro-host-ops",
  "klyro-lxc",
+ "klyro-nas",
+ "klyro-observatory",
  "klyro-offload-router",
+ "klyro-party",
  "klyro-proto",
  "klyro-raft",
  "klyro-sdn",
@@ -1937,11 +1942,60 @@ dependencies = [
 ]
 
 [[package]]
+name = "klyro-games"
+version = "0.43.2"
+dependencies = [
+ "klyro-core",
+ "klyro-host-ops",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "klyro-host-ops"
+version = "0.43.2"
+dependencies = [
+ "klyro-core",
+ "klyro-sdn",
+ "klyro-vault",
+ "libc",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "klyro-lxc"
 version = "0.43.2"
 dependencies = [
  "klyro-core",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "klyro-nas"
+version = "0.43.2"
+dependencies = [
+ "klyro-core",
+ "klyro-host-ops",
+ "klyro-vault",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "klyro-observatory"
+version = "0.43.2"
+dependencies = [
+ "klyro-core",
+ "klyro-host-ops",
+ "klyro-vault",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -1952,6 +2006,21 @@ dependencies = [
  "klyro-telemetry",
  "serde",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "klyro-party"
+version = "0.43.2"
+dependencies = [
+ "axum 0.8.9",
+ "klyro-auth",
+ "klyro-core",
+ "klyro-host-ops",
+ "klyro-vault",
+ "libc",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
