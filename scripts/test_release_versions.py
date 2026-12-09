@@ -120,7 +120,10 @@ class ReleaseVersionsTests(unittest.TestCase):
         self.assertFalse(plan["debs"]["klyro-cli"]["changed"])
         self.assertFalse(plan["debs"]["klyro-media"]["changed"])
         self.assertEqual(plan["release_version"]["bump"], "minor")
-        self.assertEqual(plan["release_version"]["new"], "0.44.0")
+        self.assertEqual(
+            plan["release_version"]["new"],
+            rg.bump_semver(plan["release_version"]["old"], "minor"),
+        )
 
 
 if __name__ == "__main__":

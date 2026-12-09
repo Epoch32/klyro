@@ -146,7 +146,7 @@ def main() -> int:
     p_chg = sub.add_parser("changed-debs")
     p_chg.add_argument("--since", default=None, help="Baseline git ref (default: previous v* tag)")
     p_chg.add_argument("--target", default="HEAD", help="Target git ref (default: HEAD)")
-    p_chg.add_argument("--format", choices=("json", "csv"), default="json")
+    p_chg.add_argument("--format", choices=("json", "csv", "tsv"), default="json")
 
     args = parser.parse_args()
 
@@ -181,6 +181,11 @@ def main() -> int:
         unchanged = [k for k in DEB_PACKAGES if new_v.get(k) == old_v.get(k)]
         if args.format == "csv":
             print(",".join(changed))
+        elif args.format == "tsv":
+            for pkg in unchanged:
+                print(f"{pkg}\t{new_v.get(pkg, '')}\tunchanged")
+            for pkg in changed:
+                print(f"{pkg}\t{new_v.get(pkg, '')}\tchanged")
         else:
             print(
                 json.dumps(
