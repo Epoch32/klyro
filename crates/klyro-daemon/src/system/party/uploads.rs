@@ -8,6 +8,16 @@ use crate::system::now_unix_ms;
 use axum::http::StatusCode;
 use std::path::{Path, PathBuf};
 
+pub struct UploadStreamTarget {
+    pub tmp_path: PathBuf,
+    pub lobby_dir: PathBuf,
+    pub approved_bytes: u64,
+    pub resume_offset: u64,
+    pub filename: String,
+    pub participant_id: String,
+    pub username: String,
+}
+
 impl PartyManager {
     pub(super) fn mint_upload_token(
         &self,
@@ -79,7 +89,7 @@ impl PartyManager {
         upload_id: &str,
         token: &str,
         declared_content_len: Option<u64>,
-    ) -> Result<(PathBuf, PathBuf, u64, u64, String, String, String), (StatusCode, String)> {
+    ) -> Result<UploadStreamTarget, (StatusCode, String)> {
         let claims: UploadTokenClaims = unseal_token(&self.vault, UPLOAD_TOKEN_AAD, token)
             .map_err(|e| (StatusCode::FORBIDDEN, e))?;
         if claims.lobby_id != lobby_id || claims.upload_id != upload_id {
@@ -137,15 +147,15 @@ impl PartyManager {
         entry.active = true;
         entry.received_bytes = resume_offset;
 
-        let out = (
+        let out = UploadStreamTarget {
             tmp_path,
             lobby_dir,
-            claims.approved_bytes,
+            approved_bytes: claims.approved_bytes,
             resume_offset,
-            claims.filename,
-            entry.participant_id.clone(),
-            entry.username.clone(),
-        );
+            filename: claims.filename,
+            participant_id: entry.participant_id.clone(),
+            username: entry.username.clone(),
+        };
         self.broadcast_state(&g, lobby_id);
         Ok(out)
     }
@@ -450,18 +460,20 @@ mod tests {
         // Oversized Content-Length spoof must fail
         assert!(mgr.acquire_upload_stream(&l1.id, &up_id, &up_tok, Some(10 * 1024 * 1024)).is_err());
         // Acquire exclusive stream, write partial bytes, release, and resume cleanly at offset
-        let (tmp_path, _, _, resume0, _, _, _) =
-            mgr.acquire_upload_stream(&l1.id, &up_id, &up_tok, Some(5 * 1024 * 1024)).unwrap();
-        assert_eq!(resume0, 0);
+        let t0 = mgr
+            .acquire_upload_stream(&l1.id, &up_id, &up_tok, Some(5 * 1024 * 1024))
+            .unwrap();
+        assert_eq!(t0.resume_offset, 0);
         // Concurrent duplicate acquire while active must fail
         assert!(mgr.acquire_upload_stream(&l1.id, &up_id, &up_tok, Some(5 * 1024 * 1024)).is_err());
-        std::fs::write(&tmp_path, vec![1u8; 512]).unwrap();
+        std::fs::write(&t0.tmp_path, vec![1u8; 512]).unwrap();
         mgr.release_upload_stream(&l1.id, &up_id, 512);
-        let (_, _, _, resume1, _, _, _) =
-            mgr.acquire_upload_stream(&l1.id, &up_id, &up_tok, Some(5 * 1024 * 1024)).unwrap();
-        assert_eq!(resume1, 512);
+        let t1 = mgr
+            .acquire_upload_stream(&l1.id, &up_id, &up_tok, Some(5 * 1024 * 1024))
+            .unwrap();
+        assert_eq!(t1.resume_offset, 512);
         // Explicit abort consumes token & cleans partial file
-        mgr.abort_upload(&l1.id, &up_id, &tmp_path);
+        mgr.abort_upload(&l1.id, &up_id, &t0.tmp_path);
         assert!(mgr.acquire_upload_stream(&l1.id, &up_id, &up_tok, Some(5 * 1024 * 1024)).is_err());
 
         mgr.close_and_delete_lobby(&l1.id, true).unwrap();

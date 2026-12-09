@@ -27,10 +27,17 @@ pub(super) async fn http_upload_ws(
     Query(q): Query<TokenQuery>,
 ) -> Result<Response, ApiErr> {
     let token = extract_bearer_or_query(&headers, &q.token);
-    let (tmp_path, lobby_dir, approved_bytes, resume_offset, filename, participant_id, username) =
-        svc.party
-            .acquire_upload_stream(&lobby_id, &upload_id, &token, None)
-            .map_err(|(st, msg)| api_err(st, msg))?;
+    let target = svc
+        .party
+        .acquire_upload_stream(&lobby_id, &upload_id, &token, None)
+        .map_err(|(st, msg)| api_err(st, msg))?;
+    let tmp_path = target.tmp_path;
+    let lobby_dir = target.lobby_dir;
+    let approved_bytes = target.approved_bytes;
+    let resume_offset = target.resume_offset;
+    let filename = target.filename;
+    let participant_id = target.participant_id;
+    let username = target.username;
 
     if let Err(e) = tokio::fs::create_dir_all(&lobby_dir).await {
         svc.party.release_upload_stream(&lobby_id, &upload_id, resume_offset);
@@ -43,6 +50,7 @@ pub(super) async fn http_upload_ws(
     let mut file = match tokio::fs::OpenOptions::new()
         .create(true)
         .write(true)
+        .truncate(false)
         .open(&tmp_path)
         .await
     {

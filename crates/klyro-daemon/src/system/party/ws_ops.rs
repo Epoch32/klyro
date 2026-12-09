@@ -462,17 +462,17 @@ impl PartyManager {
                 ClientWsMsg::SetLocked { locked } => {
                     lobby.locked = locked;
                 }
-                ClientWsMsg::KickParticipant { participant_id } => {
-                    if participant_id != claims.participant_id {
-                        lobby.invited_uploaders.remove(&participant_id);
-                        if let Some(rt) = g.runtimes.get_mut(&claims.lobby_id)
-                            && let Some(p) = rt.participants.get_mut(&participant_id)
-                        {
-                            p.kicked = true;
-                            p.connected = false;
-                            p.can_upload = false;
-                            kicked_target = Some(participant_id);
-                        }
+                ClientWsMsg::KickParticipant { participant_id }
+                    if participant_id != claims.participant_id =>
+                {
+                    lobby.invited_uploaders.remove(&participant_id);
+                    if let Some(rt) = g.runtimes.get_mut(&claims.lobby_id)
+                        && let Some(p) = rt.participants.get_mut(&participant_id)
+                    {
+                        p.kicked = true;
+                        p.connected = false;
+                        p.can_upload = false;
+                        kicked_target = Some(participant_id);
                     }
                 }
                 _ => {}

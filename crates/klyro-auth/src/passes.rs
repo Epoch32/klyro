@@ -110,7 +110,7 @@ impl GuestPassManager {
         let now = now_ms();
         let g = self.inner.read().expect("guest pass lock");
         let mut out: Vec<_> = g.passes.values().map(|r| summarize(r, now)).collect();
-        out.sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms));
+        out.sort_by_key(|a| std::cmp::Reverse(a.created_at_ms));
         out
     }
 
