@@ -1,9 +1,10 @@
 mod config;
 mod network;
 mod presence;
+mod sync;
 mod ui;
 
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Html;
 use axum::routing::{get, post};
@@ -14,6 +15,10 @@ use network::{NetworkMode, current_wifi_ssid, detect_network_mode};
 use presence::{
     PairedDevice, PresenceConfig, PresenceState, hash_pin, list_paired_bluetooth_devices,
     probe_bluez,
+};
+use sync::{
+    RemoteWorkload, fetch_status, parse_server_or_pass_input, poll_pairing, redeem_car_pass,
+    request_pairing, send_heartbeat, wake_workload,
 };
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
@@ -63,6 +68,9 @@ struct AppState {
     car_cfg: Arc<RwLock<CarConfig>>,
     presence: Arc<RwLock<PresenceState>>,
     network_mode: Arc<RwLock<NetworkMode>>,
+    session_token: Arc<RwLock<Option<String>>>,
+    server_connected: Arc<RwLock<bool>>,
+    remote_workloads: Arc<RwLock<Vec<RemoteWorkload>>>,
 }
 
 #[derive(Serialize)]
@@ -72,6 +80,9 @@ struct CarStateResponse {
     network_mode: NetworkMode,
     allow_bulk_sync: bool,
     metered: bool,
+    server_configured: bool,
+    server_connected: bool,
+    workloads: Vec<RemoteWorkload>,
 }
 
 #[derive(Serialize)]
@@ -91,6 +102,7 @@ struct SaveSetupRequest {
     home_ssids: Vec<String>,
     phone_mac: Option<String>,
     pin: Option<String>,
+    server_input: Option<String>,
 }
 
 fn now_secs() -> u64 {
@@ -114,15 +126,24 @@ async fn http_index() -> Html<&'static str> {
 }
 
 async fn http_state(State(state): State<AppState>) -> Json<CarStateResponse> {
-    let configured = state.car_cfg.read().await.configured;
+    let cfg = state.car_cfg.read().await;
+    let configured = cfg.configured;
+    let server_configured =
+        cfg.server_url.is_some() && cfg.pass_id.is_some() && cfg.pass_secret.is_some();
+    drop(cfg);
     let presence = state.presence.read().await.clone();
     let network_mode = *state.network_mode.read().await;
+    let server_connected = *state.server_connected.read().await;
+    let workloads = state.remote_workloads.read().await.clone();
     Json(CarStateResponse {
         configured,
         presence,
         network_mode,
         allow_bulk_sync: network_mode.allow_bulk_sync(),
         metered: network_mode.is_metered(),
+        server_configured,
+        server_connected,
+        workloads,
     })
 }
 
@@ -175,18 +196,109 @@ async fn http_setup_save(
     if let Some(pin) = body.pin.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         cfg.pin_sha256 = Some(hash_pin(pin));
     }
+    if let Some(srv) = body.server_input.as_deref() {
+        let (url, pid, sec) = parse_server_or_pass_input(srv);
+        cfg.server_url = url;
+        if pid.is_some() {
+            cfg.pass_id = pid;
+        }
+        if sec.is_some() {
+            cfg.pass_secret = sec;
+        }
+    }
     cfg.configured = true;
     save_config(&state.config_path, &cfg).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let pcfg = to_presence_cfg(&cfg);
     let net = detect_network_mode(&cfg.home_ssids);
     drop(cfg);
 
+    *state.session_token.write().await = None;
+    *state.server_connected.write().await = false;
     state
         .presence
         .write()
         .await
         .evaluate(presence::ProbeReading::default(), now_secs(), &pcfg);
     *state.network_mode.write().await = net;
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct PairStartRequest {
+    server_url: String,
+    device_name: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct PairPollQuery {
+    server_url: String,
+    request_id: String,
+}
+
+async fn http_pair_start(
+    Json(body): Json<PairStartRequest>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let base = body.server_url.trim().trim_end_matches('/').to_string();
+    if base.is_empty() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let name = body
+        .device_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Klyro Car (Pi 5)");
+    let (request_id, code) = request_pairing(&base, name)
+        .await
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
+    Ok(Json(serde_json::json!({
+        "request_id": request_id,
+        "code": code,
+        "server_url": base,
+    })))
+}
+
+async fn http_pair_poll(
+    State(state): State<AppState>,
+    axum::extract::Query(q): axum::extract::Query<PairPollQuery>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let res = poll_pairing(&q.server_url, &q.request_id)
+        .await
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
+    if res.status == "approved"
+        && let (Some(pid), Some(sec)) = (res.pass_id.clone(), res.pass_secret.clone())
+    {
+        let mut cfg = state.car_cfg.write().await;
+        cfg.server_url = Some(q.server_url.trim().trim_end_matches('/').to_string());
+        cfg.pass_id = Some(pid);
+        cfg.pass_secret = Some(sec);
+        cfg.configured = true;
+        save_config(&state.config_path, &cfg).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        *state.session_token.write().await = None;
+    }
+    Ok(Json(serde_json::json!({ "status": res.status })))
+}
+
+async fn http_wake_workload(
+    State(state): State<AppState>,
+    Path(wid): Path<String>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if state.presence.read().await.locked {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let cfg = state.car_cfg.read().await.clone();
+    let (Some(url), Some(pid)) = (cfg.server_url.as_deref(), cfg.pass_id.as_deref()) else {
+        return Err(StatusCode::PRECONDITION_FAILED);
+    };
+    let tok = state
+        .session_token
+        .read()
+        .await
+        .clone()
+        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    wake_workload(url, pid, &tok, &wid)
+        .await
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
@@ -226,13 +338,18 @@ async fn main() -> anyhow::Result<()> {
         car_cfg: Arc::new(RwLock::new(car_cfg)),
         presence: Arc::new(RwLock::new(PresenceState::default())),
         network_mode: Arc::new(RwLock::new(initial_net)),
+        session_token: Arc::new(RwLock::new(None)),
+        server_connected: Arc::new(RwLock::new(false)),
+        remote_workloads: Arc::new(RwLock::new(Vec::new())),
     };
 
     let bg_state = state.clone();
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(2));
+        let mut tick_count: u64 = 0;
         loop {
             ticker.tick().await;
+            tick_count += 1;
             let cfg = bg_state.car_cfg.read().await.clone();
             let pcfg = to_presence_cfg(&cfg);
             let probe = match pcfg.phone_mac.as_deref() {
@@ -243,12 +360,58 @@ async fn main() -> anyhow::Result<()> {
                 },
             };
             let net = detect_network_mode(&cfg.home_ssids);
-            bg_state
-                .presence
-                .write()
-                .await
-                .evaluate(probe, now_secs(), &pcfg);
+            let (driver_present, locked) = {
+                let mut p = bg_state.presence.write().await;
+                p.evaluate(probe, now_secs(), &pcfg);
+                (p.driver_present, p.locked)
+            };
             *bg_state.network_mode.write().await = net;
+
+            if tick_count % 5 == 1
+                && net != NetworkMode::Offline
+                && let (Some(url), Some(pid), Some(sec)) = (
+                    cfg.server_url.as_deref(),
+                    cfg.pass_id.as_deref(),
+                    cfg.pass_secret.as_deref(),
+                )
+            {
+                let mut tok = bg_state.session_token.read().await.clone();
+                if tok.is_none()
+                    && let Ok(new_tok) = redeem_car_pass(url, pid, sec).await
+                {
+                    *bg_state.session_token.write().await = Some(new_tok.clone());
+                    tok = Some(new_tok);
+                }
+                if let Some(t) = tok {
+                    let net_str = match net {
+                        NetworkMode::HomeWifi => "home_wifi",
+                        NetworkMode::BluetoothTether => "bluetooth",
+                        NetworkMode::Offline => "offline",
+                    };
+                    let hb_ok = send_heartbeat(
+                        url,
+                        pid,
+                        &t,
+                        driver_present,
+                        locked,
+                        net_str,
+                        probe.rssi_dbm,
+                    )
+                    .await
+                    .is_ok();
+                    if hb_ok {
+                        *bg_state.server_connected.write().await = true;
+                        if let Ok(w) = fetch_status(url, pid, &t).await {
+                            *bg_state.remote_workloads.write().await = w;
+                        }
+                    } else {
+                        *bg_state.server_connected.write().await = false;
+                        *bg_state.session_token.write().await = None;
+                    }
+                }
+            } else if net == NetworkMode::Offline {
+                *bg_state.server_connected.write().await = false;
+            }
         }
     });
 
@@ -257,6 +420,9 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/state", get(http_state))
         .route("/api/unlock", post(http_unlock))
         .route("/api/lock", post(http_lock))
+        .route("/api/workloads/{id}/wake", post(http_wake_workload))
+        .route("/api/pair/start", post(http_pair_start))
+        .route("/api/pair/poll", get(http_pair_poll))
         .route("/api/setup/discover", get(http_setup_discover))
         .route("/api/setup", post(http_setup_save))
         .with_state(state);

@@ -14,9 +14,13 @@ import {
   Tv
 } from "lucide-react";
 import {
+  approveCarPairing,
+  type CarPairRequest,
   createGuestPass,
   deleteGuestPass,
+  denyCarPairing,
   type GuestPassSummary,
+  listCarPairings,
   listGuestPasses,
   type PassGameOption,
   type PassScope,
@@ -41,11 +45,14 @@ function scopeLabel(scope: PassScope): string {
       return scope.server_id === "*" ? "All Game Servers" : `Game: ${scope.server_id}`;
     case "nas_folder":
       return `Folder: ${scope.path}`;
+    case "car_device":
+      return "Car Companion";
   }
 }
 
 export function GuestPassesPage() {
   const passes = signal<GuestPassSummary[]>([]);
+  const carPairings = signal<CarPairRequest[]>([]);
   const gameOptions = signal<PassGameOption[]>([]);
   const folderOptions = signal<string[]>([]);
   const loading = signal(true);
@@ -68,8 +75,12 @@ export function GuestPassesPage() {
 
   async function refresh() {
     try {
-      const res = await listGuestPasses();
+      const [res, pairRes] = await Promise.all([
+        listGuestPasses(),
+        listCarPairings().catch(() => ({ requests: [] }))
+      ]);
       passes.set(res.passes);
+      carPairings.set(pairRes.requests || []);
       gameOptions.set(res.games);
       folderOptions.set(res.folder_suggestions);
       if (!folderPath() && res.folder_suggestions.length > 0) {
@@ -83,6 +94,32 @@ export function GuestPassesPage() {
   }
 
   void refresh();
+
+  async function handleApproveCar(req: CarPairRequest) {
+    busy.set(true);
+    try {
+      await approveCarPairing(req.id);
+      toast.success(`Approved ${req.device_name}`);
+      await refresh();
+    } catch (err: any) {
+      toast.error(err?.message || "Approve failed");
+    } finally {
+      busy.set(false);
+    }
+  }
+
+  async function handleDenyCar(req: CarPairRequest) {
+    busy.set(true);
+    try {
+      await denyCarPairing(req.id);
+      toast.info(`Denied ${req.device_name}`);
+      await refresh();
+    } catch (err: any) {
+      toast.error(err?.message || "Deny failed");
+    } finally {
+      busy.set(false);
+    }
+  }
 
   async function handleCreate(e: Event) {
     e.preventDefault();
@@ -182,6 +219,42 @@ export function GuestPassesPage() {
           <span>New Guest Pass</span>
         </button>
       </div>
+
+      <Show when={() => carPairings().length > 0}>
+        {() => (
+          <div class="panel" style="gap: 10px; border-color: var(--accent)">
+            <div class="panel-title">Pending Car Pairing Requests</div>
+            <For<CarPairRequest> each={carPairings} by={(r) => r.id}>
+              {(r) => (
+                <div class="row" style="justify-content: space-between; gap: 10px; flex-wrap: wrap">
+                  <div>
+                    <strong>{r.device_name}</strong>
+                    <span class="muted" style="margin-left: 10px">Code: <code>{r.code}</code></span>
+                  </div>
+                  <div class="row" style="gap: 8px">
+                    <button
+                      type="button"
+                      class="btn btn-primary btn-sm"
+                      disabled={() => busy()}
+                      onClick={() => void handleApproveCar(r)}
+                    >
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-danger"
+                      disabled={() => busy()}
+                      onClick={() => void handleDenyCar(r)}
+                    >
+                      Deny
+                    </button>
+                  </div>
+                </div>
+              )}
+            </For>
+          </div>
+        )}
+      </Show>
 
       <Show when={() => !loading()} fallback={<div class="panel">Loading passes…</div>}>
         {() => (

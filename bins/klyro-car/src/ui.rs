@@ -41,6 +41,7 @@ pub const TOUCH_UI_HTML: &str = r#"<!doctype html>
     <div class="pills">
       <span id="pill-driver" class="pill">Phone: Checking…</span>
       <span id="pill-net" class="pill">Net: Checking…</span>
+      <span id="pill-srv" class="pill">Server: —</span>
       <button class="secondary" style="min-height:42px;padding:8px 14px" onclick="openSetup()">Setup</button>
       <button class="secondary" style="min-height:42px;padding:8px 14px" onclick="lockNow()">Lock</button>
     </div>
@@ -58,6 +59,8 @@ pub const TOUCH_UI_HTML: &str = r#"<!doctype html>
       <div id="prox-rssi" style="color:var(--muted);font-size:0.95rem"></div>
     </section>
   </main>
+
+  <section id="workloads-wrap" class="grid" style="flex:0"></section>
 
   <div id="setup-overlay" class="overlay">
     <div class="setup-box">
@@ -88,6 +91,15 @@ pub const TOUCH_UI_HTML: &str = r#"<!doctype html>
       <section class="card">
         <h2>3. Fallback PIN (optional)</h2>
         <input id="setup-pin" type="password" inputmode="numeric" placeholder="Leave blank to keep existing or disable">
+      </section>
+
+      <section class="card">
+        <h2>4. Klyro Server / Car Pass Link</h2>
+        <div class="row">
+          <input id="setup-server" placeholder="https://nexus.hzel.org" style="flex:1">
+          <button class="secondary" onclick="startPairing()">Pair with Server</button>
+        </div>
+        <div id="pair-status" style="color:var(--accent);font-weight:700;display:none"></div>
       </section>
 
       <button onclick="saveSetup()">Save Setup</button>
@@ -195,12 +207,50 @@ async function openSetup() {
   }
   renderSsidChips();
   renderBtDevices(d.paired_devices || []);
+  const srvInp = document.getElementById("setup-server");
+  if (d.config.server_url && d.config.pass_id && d.config.pass_secret) {
+    srvInp.value = `${d.config.server_url}/pass/${d.config.pass_id}?key=${d.config.pass_secret}`;
+  } else {
+    srvInp.value = d.config.server_url || "";
+  }
   document.getElementById("setup-overlay").classList.add("active");
 }
 function closeSetup() { document.getElementById("setup-overlay").classList.remove("active"); }
 
+let pairTimer = null;
+async function startPairing() {
+  const raw = document.getElementById("setup-server").value.trim().replace(/\/+$/, "");
+  if (!raw) return;
+  const st = document.getElementById("pair-status");
+  st.style.display = "block";
+  st.textContent = "Requesting pairing code…";
+  const r = await fetch("/api/pair/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ server_url: raw }),
+  });
+  if (!r.ok) { st.textContent = "Failed to reach server"; return; }
+  const d = await r.json();
+  st.textContent = `Approve code ${d.code} in Klyro → Guest Passes…`;
+  if (pairTimer) clearInterval(pairTimer);
+  pairTimer = setInterval(async () => {
+    const pr = await fetch(`/api/pair/poll?server_url=${encodeURIComponent(d.server_url)}&request_id=${encodeURIComponent(d.request_id)}`);
+    if (!pr.ok) return;
+    const pd = await pr.json();
+    if (pd.status === "approved") {
+      clearInterval(pairTimer); pairTimer = null;
+      st.textContent = "Paired! Saving…";
+      await saveSetup();
+    } else if (pd.status === "denied" || pd.status === "expired") {
+      clearInterval(pairTimer); pairTimer = null;
+      st.textContent = `Pairing ${pd.status}.`;
+    }
+  }, 2000);
+}
+
 async function saveSetup() {
   const pin = document.getElementById("setup-pin").value.trim();
+  const server_input = document.getElementById("setup-server").value.trim();
   await fetch("/api/setup", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -208,10 +258,16 @@ async function saveSetup() {
       home_ssids: setupState.home_ssids,
       phone_mac: setupState.phone_mac,
       pin: pin || null,
+      server_input: server_input || null,
     }),
   });
   document.getElementById("setup-pin").value = "";
   closeSetup();
+  refresh();
+}
+
+async function wakeWorkload(id) {
+  await fetch(`/api/workloads/${encodeURIComponent(id)}/wake`, { method: "POST" });
   refresh();
 }
 
@@ -229,6 +285,31 @@ async function refresh() {
     const net = document.getElementById("pill-net");
     net.textContent = s.network_mode === "home_wifi" ? "Home Wi-Fi" : (s.network_mode === "bluetooth" ? "BT Tether" : "Offline");
     net.className = "pill " + (s.network_mode === "home_wifi" ? "ok" : (s.network_mode === "bluetooth" ? "warn" : "err"));
+
+    const srv = document.getElementById("pill-srv");
+    srv.textContent = !s.server_configured ? "Server: Not Linked" : (s.server_connected ? "Server: Connected" : "Server: Offline");
+    srv.className = "pill " + (!s.server_configured ? "" : (s.server_connected ? "ok" : "warn"));
+
+    const wWrap = document.getElementById("workloads-wrap");
+    wWrap.innerHTML = "";
+    (s.workloads || []).forEach((w) => {
+      const card = document.createElement("section");
+      card.className = "card";
+      const h = document.createElement("h2");
+      h.textContent = w.id;
+      const st = document.createElement("div");
+      st.className = "big";
+      st.textContent = w.sleeping ? "Sleeping" : w.state;
+      card.appendChild(h);
+      card.appendChild(st);
+      if (w.sleeping || w.state !== "running") {
+        const btn = document.createElement("button");
+        btn.textContent = "Wake";
+        btn.onclick = () => wakeWorkload(w.id);
+        card.appendChild(btn);
+      }
+      wWrap.appendChild(card);
+    });
 
     document.getElementById("sync-status").textContent = s.allow_bulk_sync ? "Bulk Sync Ready" : (s.network_mode === "bluetooth" ? "Control Only (Metered)" : "Offline Mode");
     document.getElementById("sync-note").textContent = s.allow_bulk_sync ? "Home Wi-Fi detected — dashcam & media sync allowed." : "Bulk transfers paused over Bluetooth/offline.";

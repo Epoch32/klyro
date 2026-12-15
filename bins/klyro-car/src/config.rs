@@ -16,6 +16,12 @@ pub struct CarConfig {
     pub grace_secs: u64,
     #[serde(default)]
     pub pin_sha256: Option<String>,
+    #[serde(default)]
+    pub server_url: Option<String>,
+    #[serde(default)]
+    pub pass_id: Option<String>,
+    #[serde(default)]
+    pub pass_secret: Option<String>,
 }
 
 fn default_rssi() -> Option<i32> {
@@ -35,6 +41,9 @@ impl Default for CarConfig {
             rssi_threshold: default_rssi(),
             grace_secs: default_grace(),
             pin_sha256: None,
+            server_url: None,
+            pass_id: None,
+            pass_secret: None,
         }
     }
 }

@@ -5,7 +5,8 @@ export type PassScope =
   | { kind: "watch_party"; lobby_id: string }
   | { kind: "wallboard" }
   | { kind: "game_server"; server_id: string; allow_wake: boolean }
-  | { kind: "nas_folder"; path: string; allow_upload: boolean; max_file_bytes: number };
+  | { kind: "nas_folder"; path: string; allow_upload: boolean; max_file_bytes: number }
+  | { kind: "car_device"; allow_vm_wake: boolean; allow_dashcam_upload: boolean };
 
 export interface GuestPassSummary {
   id: string;
@@ -27,7 +28,7 @@ export interface GuestPassSummary {
 export interface GuestPassPublicInfo {
   id: string;
   label: string;
-  kind: "watch_party" | "wallboard" | "game_server" | "nas_folder";
+  kind: "watch_party" | "wallboard" | "game_server" | "nas_folder" | "car_device";
   requires_pin: boolean;
   active: boolean;
   allow_upload: boolean;
@@ -229,4 +230,24 @@ export async function uploadFileToPassFolder(
     method: "POST",
     body: JSON.stringify({ name: file.name, total: file.size })
   });
+}
+
+export interface CarPairRequest {
+  id: string;
+  code: string;
+  device_name: string;
+  created_at_ms: number;
+  expires_at_ms: number;
+}
+
+export function listCarPairings(): Promise<{ requests: CarPairRequest[] }> {
+  return apiFetch("/v1/car/pair");
+}
+
+export function approveCarPairing(id: string): Promise<{ ok: boolean }> {
+  return apiFetch(`/v1/car/pair/${encodeURIComponent(id)}/approve`, { method: "POST" });
+}
+
+export function denyCarPairing(id: string): Promise<{ ok: boolean }> {
+  return apiFetch(`/v1/car/pair/${encodeURIComponent(id)}/deny`, { method: "POST" });
 }
