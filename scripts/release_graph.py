@@ -33,6 +33,11 @@ DEB_PACKAGES: dict[str, dict[str, Any]] = {
         "extra_crates": [],
         "bins": ["klyro-ffmpeg"],
     },
+    "klyro-car": {
+        "crate": "klyro-car",
+        "extra_crates": [],
+        "bins": ["klyro-car"],
+    },
 }
 
 SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:([.-][0-9A-Za-z.]+))?$")

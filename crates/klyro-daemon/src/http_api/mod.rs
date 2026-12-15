@@ -27,6 +27,7 @@ pub(crate) mod offload_ops;
 mod party;
 mod party_media;
 mod party_upload;
+mod car;
 mod passes;
 mod passes_portal;
 mod reincarnate;
@@ -522,6 +523,7 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .merge(remote_access::remote_access_router())
         .merge(party::party_router())
         .merge(passes::passes_router())
+        .merge(car::car_router())
         .merge(wallboard::wallboard_router())
         .with_state(svc);
 

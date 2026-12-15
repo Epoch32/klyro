@@ -9,7 +9,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 VERSION_ARG="auto"
 ARCH=""
-PACKAGES_CSV="${KLYRO_DEB_PACKAGES:-klyro-daemon,klyro-cli,klyro-worker,klyro-media}"
+PACKAGES_CSV="${KLYRO_DEB_PACKAGES:-klyro-daemon,klyro-cli,klyro-worker,klyro-media,klyro-car}"
 
 POSITIONAL=()
 while [[ $# -gt 0 ]]; do
@@ -66,6 +66,9 @@ if want_pkg "klyro-worker"; then
 fi
 if want_pkg "klyro-media"; then
   BINS+=(--bin klyro-ffmpeg)
+fi
+if want_pkg "klyro-car"; then
+  BINS+=(--bin klyro-car)
 fi
 
 if [[ ${#BINS[@]} -eq 0 ]]; then
@@ -198,6 +201,15 @@ if want_pkg "klyro-media"; then
   build_pkg "klyro-media" "${PKG_VER}" "Klyro drop-in ffmpeg cloud-GPU offload shim" "ffmpeg"
   install -Dm755 "${ROOT_DIR}/target/release/klyro-ffmpeg" "${PKG}/usr/local/libexec/klyro/klyro-ffmpeg"
   dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/klyro-media_${PKG_VER}_${ARCH}.deb"
+fi
+
+# 5. klyro-car
+if want_pkg "klyro-car"; then
+  PKG_VER="${KLYRO_CAR_VERSION}"
+  PKG="${STAGE_DIR}/klyro-car_${PKG_VER}_${ARCH}"
+  build_pkg "klyro-car" "${PKG_VER}" "Klyro Pi 5 Car Companion with Bluetooth presence auto-lock & touch UI" "ca-certificates, bluez"
+  install -Dm755 "${ROOT_DIR}/target/release/klyro-car" "${PKG}/usr/bin/klyro-car"
+  dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/klyro-car_${PKG_VER}_${ARCH}.deb"
 fi
 
 echo "==> Built packages in ${OUT_DIR}:"

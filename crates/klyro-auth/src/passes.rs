@@ -312,6 +312,10 @@ impl GuestPassManager {
                 ..
             } => (*allow_upload, false, *max_file_bytes),
             PassScope::GameServer { allow_wake, .. } => (false, *allow_wake, 0),
+            PassScope::CarDevice {
+                allow_vm_wake,
+                allow_dashcam_upload,
+            } => (*allow_dashcam_upload, *allow_vm_wake, 0),
             _ => (false, false, 0),
         };
         Ok(GuestPassPublicInfo {

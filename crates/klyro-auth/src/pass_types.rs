@@ -19,6 +19,12 @@ pub enum PassScope {
         #[serde(default = "default_nas_pass_max_bytes")]
         max_file_bytes: u64,
     },
+    CarDevice {
+        #[serde(default = "klyro_core::default_true")]
+        allow_vm_wake: bool,
+        #[serde(default)]
+        allow_dashcam_upload: bool,
+    },
 }
 
 fn default_nas_pass_max_bytes() -> u64 {
@@ -32,6 +38,7 @@ impl PassScope {
             Self::Wallboard => "wallboard",
             Self::GameServer { .. } => "game_server",
             Self::NasFolder { .. } => "nas_folder",
+            Self::CarDevice { .. } => "car_device",
         }
     }
 }

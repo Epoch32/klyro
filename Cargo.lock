@@ -1813,6 +1813,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "klyro-car"
+version = "0.44.0"
+dependencies = [
+ "anyhow",
+ "axum 0.8.9",
+ "clap",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "klyro-container"
 version = "0.43.3"
 dependencies = [

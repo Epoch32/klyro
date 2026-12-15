@@ -29,6 +29,7 @@ members = [
     "bins/klyro-worker",
     "bins/klyro-ffmpeg",
     "bins/klyro-setup",
+    "bins/klyro-car",
 ]
 
 [workspace.package]
