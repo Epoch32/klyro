@@ -11,7 +11,7 @@ env:
 
 jobs:
   web:
-    name: Web UI (Typecheck & Build)
+    name: Web UI (Typecheck, Build & Smoke Tests)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -23,6 +23,7 @@ jobs:
       - run: npm --prefix web ci
       - run: npm --prefix web run typecheck
       - run: npm --prefix web run build
+      - run: npm --prefix web run test:smoke
 
   rust:
     name: Rust (Clippy, Tests & Hygiene)
@@ -39,6 +40,8 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Workspace tests
         run: cargo test --workspace
+      - name: Release graph & version tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - name: Enforce 600-line file limit
         run: |
           OVER=$(find crates bins web/src packaging scripts -type f \( -name '*.rs' -o -name '*.ts' -o -name '*.tsx' -o -name '*.css' -o -name '*.sh' \) -exec wc -l {} + | awk '$1 > 600 && $2 != "total"')

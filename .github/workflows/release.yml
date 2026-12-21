@@ -182,7 +182,7 @@ jobs:
             dpkg-deb -x "${deb}" "${EXT}"
           done
           mkdir -p "${STAGE}/klyro-v${VER}-linux-${ARCH}/web"
-          cp "${EXT}/usr/bin/klyrod" "${EXT}/usr/bin/klyroctl" "${EXT}/usr/bin/klyro-worker" "${EXT}/usr/bin/klyro-setup" "${EXT}/usr/local/libexec/klyro/klyro-ffmpeg" "${STAGE}/klyro-v${VER}-linux-${ARCH}/"
+          cp "${EXT}/usr/bin/klyrod" "${EXT}/usr/bin/klyroctl" "${EXT}/usr/bin/klyro-worker" "${EXT}/usr/bin/klyro-setup" "${EXT}/usr/bin/klyro-car" "${EXT}/usr/local/libexec/klyro/klyro-ffmpeg" "${STAGE}/klyro-v${VER}-linux-${ARCH}/"
           cp -a "${EXT}/usr/share/klyro/web/." "${STAGE}/klyro-v${VER}-linux-${ARCH}/web/"
           tar -czf "dist/deb/klyro-v${VER}-linux-${ARCH}.tar.gz" -C "${STAGE}" "klyro-v${VER}-linux-${ARCH}"
           rm -rf "${STAGE}" "${EXT}"
@@ -213,7 +213,7 @@ jobs:
           prerelease: ${{ needs.meta.outputs.prerelease == 'true' }}
           generate_release_notes: true
           body: |
-            > **Note on versions:** A release may contain packages and internal components with different version numbers, because unchanged crates and binaries retain their previous version. As an end user, only the version of the binaries/packages you install (`klyro-daemon`, `klyro-cli`, `klyro-worker`, `klyro-media`) matters — internal component versions are for development only.
+            > **Note on versions:** A release may contain packages and internal components with different version numbers, because unchanged crates and binaries retain their previous version. As an end user, only the version of the binaries/packages you install (`klyro-daemon`, `klyro-cli`, `klyro-worker`, `klyro-media`, `klyro-car`) matters — internal component versions are for development only.
           files: release-out/*
 
   build-apt-repo:

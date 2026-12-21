@@ -28,7 +28,7 @@ memory = "512MiB"
 
 [workload.debian_ct]
 kind = "lxc"
-image = "debian-12.tar.xz"
+template = "debian-12.tar.xz"
 network = "sdn.default"
 dns_name = "debian.ct.klyro"
 
@@ -44,7 +44,7 @@ memory = "1GiB"
 
 [workload.app_vm]
 kind = "vm"
-vmm = "cloud-hypervisor"
+vmm = "cloud_hypervisor"
 image = "debian-12-cloud.qcow2"
 network = "sdn.default"
 

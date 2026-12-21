@@ -90,6 +90,21 @@ impl AuthState {
         }
     }
 
+    pub fn open(
+        data_dir: &std::path::Path,
+        master_key: &[u8],
+        oidc_cfg: Option<OidcConfig>,
+        enforce_auth: bool,
+    ) -> Self {
+        Self {
+            oidc: oidc_cfg.map(OidcClient::new),
+            signer: SessionSigner::from_master_key_bytes(master_key),
+            tokens: ApiTokenStore::open(data_dir),
+            enforce_auth,
+            session_ttl_secs: DEFAULT_SESSION_TTL_SECS,
+        }
+    }
+
     /// Resolves the caller from `Authorization: Bearer kl_...` or the signed `klyro_session` cookie.
     pub fn authenticate_headers(&self, headers: &HeaderMap) -> Result<AuthenticatedUser, AuthError> {
         if let Some(auth_hdr) = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok())
@@ -327,6 +342,44 @@ mod tests {
 
         assert!(auth.tokens.revoke(&rec.id));
         assert!(auth.authorize(&viewer_headers, Role::Viewer).is_err());
+    }
+
+    #[test]
+    fn api_token_store_persists_across_reopen_with_0600_mode() {
+        let dir = std::env::temp_dir().join(format!(
+            "klyro_token_persist_{}_{}",
+            std::process::id(),
+            session::random_hex_secret(4)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let store = ApiTokenStore::open(&dir);
+        let (tok_keep, rec_keep) = store.create("ci-deploy", Role::Operator);
+        let (tok_revoke, rec_revoke) = store.create("temp-script", Role::Viewer);
+
+        // Public HTTP serialization of ApiTokenRecord must never expose secret_sha256.
+        let public_json = serde_json::to_string(&rec_keep).unwrap();
+        assert!(!public_json.contains("secret_sha256"));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let meta = std::fs::metadata(dir.join("auth").join("api_tokens.json")).unwrap();
+            assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        }
+
+        assert!(store.revoke(&rec_revoke.id));
+        drop(store);
+
+        // Simulate daemon restart by opening a fresh ApiTokenStore on the same data_dir.
+        let reopened = ApiTokenStore::open(&dir);
+        assert_eq!(reopened.list().len(), 1);
+        let user = reopened.verify_bearer(&tok_keep).expect("persisted token must verify");
+        assert_eq!(user.role, Role::Operator);
+        assert_eq!(user.username, "token:ci-deploy");
+        assert!(reopened.verify_bearer(&tok_revoke).is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

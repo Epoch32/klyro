@@ -159,7 +159,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
     // Loopback-only `:8080` stays in local bootstrap admin mode until OIDC is configured via
     // Settings -> Appliance Stack -> Configure & Start HTTPS + SSO (`/etc/klyro/oidc.env`).
     let enforce_auth = !cfg.insecure && oidc_cfg.is_some();
-    let auth = AuthState::new(&session_subkey, oidc_cfg, enforce_auth);
+    let auth = AuthState::open(&cfg.data_dir, &session_subkey, oidc_cfg, enforce_auth);
 
     let svc = ControlService {
         raft,

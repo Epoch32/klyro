@@ -83,13 +83,85 @@ pub struct ApiTokenRecord {
     pub secret_sha256: [u8; 32],
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+struct PersistedTokenRecord {
+    id: String,
+    label: String,
+    role: Role,
+    created_at: u64,
+    secret_sha256_hex: String,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct PersistedApiTokens {
+    #[serde(default)]
+    tokens: BTreeMap<String, PersistedTokenRecord>,
+}
+
 /// Thread-safe scoped API token store (`kl_<id>_<secret>`), storing only SHA-256 digests.
+/// When opened with [`ApiTokenStore::open`], token metadata and SHA-256 digests are persisted
+/// atomically to `<data_dir>/auth/api_tokens.json` with `0600` permissions.
 #[derive(Clone, Default)]
 pub struct ApiTokenStore {
+    state_path: Option<std::path::PathBuf>,
     tokens: Arc<RwLock<BTreeMap<String, ApiTokenRecord>>>,
 }
 
 impl ApiTokenStore {
+    pub fn open(data_dir: &std::path::Path) -> Self {
+        let state_path = data_dir.join("auth").join("api_tokens.json");
+        let persisted: PersistedApiTokens = std::fs::read_to_string(&state_path)
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+
+        let mut loaded = BTreeMap::new();
+        for (k, rec) in persisted.tokens {
+            if let Ok(bytes) = hex_decode(&rec.secret_sha256_hex)
+                && let Ok(secret_sha256) = <[u8; 32]>::try_from(bytes.as_slice())
+            {
+                loaded.insert(
+                    k,
+                    ApiTokenRecord {
+                        id: rec.id,
+                        label: rec.label,
+                        role: rec.role,
+                        created_at: rec.created_at,
+                        secret_sha256,
+                    },
+                );
+            }
+        }
+
+        Self {
+            state_path: Some(state_path),
+            tokens: Arc::new(RwLock::new(loaded)),
+        }
+    }
+
+    fn flush(&self, map: &BTreeMap<String, ApiTokenRecord>) {
+        let Some(path) = &self.state_path else {
+            return;
+        };
+        let tokens = map
+            .iter()
+            .map(|(k, r)| {
+                (
+                    k.clone(),
+                    PersistedTokenRecord {
+                        id: r.id.clone(),
+                        label: r.label.clone(),
+                        role: r.role,
+                        created_at: r.created_at,
+                        secret_sha256_hex: hex_encode(&r.secret_sha256),
+                    },
+                )
+            })
+            .collect();
+        let payload = PersistedApiTokens { tokens };
+        let _ = save_json_atomic(path, &payload, Some(0o600));
+    }
+
     pub fn create(&self, label: impl Into<String>, role: Role) -> (String, ApiTokenRecord) {
         let mut id_bytes = [0u8; 6];
         let mut secret_bytes = [0u8; 24];
@@ -110,6 +182,7 @@ impl ApiTokenStore {
         };
         if let Ok(mut map) = self.tokens.write() {
             map.insert(id, record.clone());
+            self.flush(&map);
         }
         (plaintext, record)
     }
@@ -143,10 +216,15 @@ impl ApiTokenStore {
     }
 
     pub fn revoke(&self, id: &str) -> bool {
-        self.tokens
-            .write()
-            .map(|mut m| m.remove(id).is_some())
-            .unwrap_or(false)
+        if let Ok(mut m) = self.tokens.write() {
+            let removed = m.remove(id).is_some();
+            if removed {
+                self.flush(&m);
+            }
+            removed
+        } else {
+            false
+        }
     }
 }
 
@@ -163,6 +241,7 @@ pub fn sha256_bytes(input: &[u8]) -> [u8; 32] {
     hasher.finalize().into()
 }
 
+use klyro_core::util::{hex_decode, save_json_atomic};
 pub use klyro_core::util::hex_encode;
 pub use klyro_vault::hmac_sha256;
 use klyro_vault::ct_eq;

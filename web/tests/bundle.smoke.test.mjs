@@ -43,7 +43,7 @@ test("entry bundle stays code-split (<100 kB) and defers xterm chunk", () => {
   );
 });
 
-test("all 12 lazy route chunks are emitted in dist/assets", () => {
+test("all 19 lazy route chunks are emitted in dist/assets", () => {
   const files = fs.readdirSync(ASSETS_DIR);
   const expectedPrefixes = [
     "Overview-",
@@ -58,6 +58,11 @@ test("all 12 lazy route chunks are emitted in dist/assets", () => {
     "Functions-",
     "Games-",
     "GameDetailPage-",
+    "WatchParty-",
+    "WatchPartyRoom-",
+    "Wallboard-",
+    "GuestPasses-",
+    "PassPortal-",
     "Console-",
     "Settings-"
   ];
