@@ -9,7 +9,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 VERSION_ARG="auto"
 ARCH=""
-PACKAGES_CSV="${KLYRO_DEB_PACKAGES:-klyro-daemon,klyro-cli,klyro-worker,klyro-media,klyro-car}"
+PACKAGES_CSV="${KLYRO_DEB_PACKAGES:-klyro-daemon,klyro-cli,klyro-worker,klyro-media,klyro-car,klyro-games,klyro-party}"
 
 POSITIONAL=()
 while [[ $# -gt 0 ]]; do
@@ -119,8 +119,7 @@ if want_pkg "klyro-daemon"; then
   fi
   build_pkg "klyro-daemon" "${PKG_VER}" \
     "Klyro control-plane, offload daemon, and first-boot TUI wizard" \
-    "ca-certificates, curl, iproute2, nftables" \
-    "dnsmasq-base, caddy, avahi-daemon, libnss-mdns, bridge-utils, ${QEMU_PKG}, qemu-utils, ovmf, lxc, containerd, lvm2, fuse3"
+    "ca-certificates, curl, iproute2, nftables, dnsmasq-base, caddy, avahi-daemon, libnss-mdns, bridge-utils, ${QEMU_PKG}, qemu-utils, ovmf, lxc, containerd, lvm2, fuse3"
   install -Dm755 "${ROOT_DIR}/target/release/klyrod" "${PKG}/usr/bin/klyrod"
   install -Dm755 "${ROOT_DIR}/target/release/klyro-setup" "${PKG}/usr/bin/klyro-setup"
   install -Dm755 "${ROOT_DIR}/packaging/debian/scripts/klyro-issue-banner.sh" "${PKG}/usr/local/libexec/klyro/klyro-issue-banner.sh"
