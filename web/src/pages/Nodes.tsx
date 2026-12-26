@@ -262,11 +262,11 @@ export function NodesPage() {
                       </span>
                     </td>
                     <td class="mono">{n.addr}</td>
-                    <td class="mono">{h ? `${h.cpu_cores} cores` : "—"}</td>
-                    <td class="mono">
+                    <td class="mono" style="white-space: nowrap">{h ? `${h.cpu_cores} cores` : "—"}</td>
+                    <td class="mono" style="white-space: nowrap">
                       {h ? `${fmtMem(h.mem_used_bytes)} / ${fmtMem(h.mem_total_bytes)}` : "—"}
                     </td>
-                    <td>{h ? h.os_name : "Peer node"}</td>
+                    <td style="white-space: nowrap">{h ? h.os_name : "Peer node"}</td>
                     <td>
                       <Link
                         href={`/nodes/${n.node_id}`}

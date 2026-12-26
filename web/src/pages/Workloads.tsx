@@ -219,7 +219,7 @@ export function WorkloadsPage() {
         <div class="table-bar">
           <input
             class="input"
-            placeholder="Filter workloads by name, IP, or DNS…"
+            placeholder="Filter by name, IP, or DNS…"
             value={query}
             onInput={(e: Event) => query.set((e.target as HTMLInputElement).value)}
           />

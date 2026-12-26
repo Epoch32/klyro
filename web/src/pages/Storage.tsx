@@ -160,11 +160,11 @@ export function StoragePage() {
               const tone = pct > 85 ? "rose" : pct > 70 ? "peach" : "sage";
               return (
                 <div class="pool-card">
-                  <div class="row" style="justify-content: space-between">
-                    <span class="mono" style="font-weight: 700">
+                  <div class="row" style="justify-content: space-between; gap: 8px">
+                    <span class="mono truncate" style="font-weight: 700; min-width: 0" title={p.mountpoint}>
                       {p.mountpoint}
                     </span>
-                    <span class="badge badge-muted mono">{p.fstype}</span>
+                    <span class="badge badge-muted mono" style="flex-shrink: 0">{p.fstype}</span>
                   </div>
                   <div class="panel-sub mono">{p.name}</div>
                   <div class="meter" style="margin-top: 8px">
