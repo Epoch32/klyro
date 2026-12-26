@@ -380,6 +380,7 @@ function Shell() {
             type="button"
             class="btn btn-ghost btn-icon"
             title="Sign out"
+            aria-label="Sign out"
             onClick={() => void logoutUser()}
           >
             <LogOut size={14} />
