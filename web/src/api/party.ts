@@ -286,7 +286,7 @@ export function partySubtitleUrl(
   return `/v1/party/${encodeURIComponent(lobbyId)}/media/${encodeURIComponent(mediaId)}/sub/${subIdx}?token=${encodeURIComponent(token)}`;
 }
 
-export { streamMovieUpload } from "./partyUpload";
+export { streamMovieUpload } from "../partyUpload";
 
 /** NTP-style RTT & server-clock offset estimator filtering jitter spikes via lowest-RTT window. */
 export class ClockSyncEstimator {

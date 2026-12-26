@@ -14,25 +14,20 @@ import {
 } from "@epoch32/visage";
 import { Link } from "@epoch32/visage/router";
 import {
-  Activity,
   ArrowRight,
   Box,
   CheckCircle2,
-  ChevronDown,
-  ChevronRight,
   Cloud,
   Cpu,
   Download,
-  HardDrive,
   Loader2,
   Network,
   Play,
-  Server,
   Square,
   Terminal,
   XCircle
 } from "lucide-react";
-import type { HostServiceInfo, TaskRecord, WorkloadItem } from "../api";
+import type { TaskRecord, WorkloadItem } from "../api";
 import {
   applyTelemetrySample,
   canOperate,
@@ -41,7 +36,6 @@ import {
   host,
   installHostComponent,
   isAdmin,
-  latestDisk,
   missingComponents,
   networks,
   nodes,
@@ -49,8 +43,6 @@ import {
   quorumSize,
   runningWorkloadsCount,
   runWorkloadAction,
-  status,
-  storage,
   taskDrawerOpen,
   tasks,
   telemetryHistory,
@@ -66,7 +58,6 @@ import { HostServicesBar, QuickStartStrip } from "./overview/OverviewSections";
 export function OverviewPage() {
   onCleanup(subscribeTelemetryChannel("telemetry", applyTelemetrySample));
   const sideMode = signal<"workloads" | "activity">("workloads");
-  const showServices = signal(false);
 
   const memPct = computed(() => {
     const h = host();
@@ -80,15 +71,6 @@ export function OverviewPage() {
     list.sort((a, b) => (a.state === "running" ? 0 : 1) - (b.state === "running" ? 0 : 1));
     return list.slice(0, 6);
   });
-
-  const readyServicesCount = computed(
-    () =>
-      (host()?.services ?? []).filter((s) => s.state === "active" || s.state === "available").length
-  );
-
-  const needsOnboarding = computed(
-    () => workloads().length === 0 && storage().local_images.length === 0
-  );
 
   return (
     <>

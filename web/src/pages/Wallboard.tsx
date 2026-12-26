@@ -1,11 +1,10 @@
-import { computed, For, onCleanup, Show, signal } from "@epoch32/visage";
+import { computed, onCleanup, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import {
   Activity,
   BatteryCharging,
   Cpu,
   Film,
-  Gamepad2,
   HardDrive,
   Maximize2,
   Minimize2,
@@ -25,11 +24,8 @@ import {
   wallboardBarClass,
   wallboardWsUrl,
   type WallboardConfig,
-  type WallboardGameSummary,
   type WallboardMode,
-  type WallboardPoolSummary,
-  type WallboardSnapshot,
-  type WallboardWorkloadSummary
+  type WallboardSnapshot
 } from "../api/wallboard";
 import { WallboardGamesCard, WallboardWorkloadsCard } from "./wallboard/WallboardCards";
 import { WallboardCinemaReceiver } from "./wallboard/WallboardCinemaReceiver";

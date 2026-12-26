@@ -19,7 +19,6 @@ import {
   type SnapshotItem,
   type StorageResponse,
   type TaskRecord,
-  type TelemetryPoint,
   type UpdateCheckResponse,
   type WorkloadItem
 } from "./api";
@@ -78,6 +77,7 @@ export const workloadBusy = signal<
   Record<string, "start" | "stop" | "restart" | "sleep" | "wake" | "delete">
 >({});
 
+import { latestDisk, telemetryHistory } from "./store/telemetry";
 export { latestDisk, telemetryHistory } from "./store/telemetry";
 
 export const updateInfo = signal<UpdateCheckResponse | null>(null);
@@ -86,6 +86,14 @@ export const updateBusy = signal<boolean>(false);
 export const tokens = signal<ApiTokenItem[]>([]);
 export const secretPaths = signal<string[]>([]);
 
+import {
+  gamesRev,
+  hostRev,
+  networkingRev,
+  offloadsRev,
+  storageRev,
+  workloadsRev
+} from "./store/revisions";
 export {
   gamesRev,
   hostRev,

@@ -3,7 +3,7 @@ import type {
   MigrateWorkloadResponse,
   WorkloadMetricsSnapshot,
   WorkloadPortsResponse
-} from "./apiExtraTypes";
+} from "../apiExtraTypes";
 
 export interface WorkloadFileRoot {
   id: string;

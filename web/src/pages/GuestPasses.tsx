@@ -61,7 +61,7 @@ export function GuestPassesPage() {
 
   const createOpen = signal(false);
   const qrPass = signal<GuestPassSummary | null>(null);
-  const qrModalOpen = computed(() => Boolean(qrPass()));
+
 
   const kind = signal<"nas_folder" | "game_server">("nas_folder");
   const label = signal("");
