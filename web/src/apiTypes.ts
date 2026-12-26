@@ -28,6 +28,10 @@ export interface NodeStatus {
   secrets: number;
   caller: string;
   role: string;
+  packs?: {
+    games: boolean;
+    party: boolean;
+  };
 }
 
 export interface TelemetryPoint {

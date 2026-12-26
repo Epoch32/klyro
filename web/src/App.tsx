@@ -245,24 +245,34 @@ function Shell() {
 
         <nav class="nav-section" aria-label="Apps and Sharing">
           <div class="nav-heading">Apps &amp; Sharing</div>
-          <Link href="/games" class="nav-link" onClick={closeNav}>
-            <span class="nav-link-inner">
-              <Gamepad2 size={15} strokeWidth={1.85} />
-              <span>Game Servers</span>
-            </span>
-          </Link>
-          <Link href="/watch-party" class="nav-link" onClick={closeNav}>
-            <span class="nav-link-inner">
-              <Film size={15} strokeWidth={1.85} />
-              <span>Watch Party</span>
-            </span>
-          </Link>
-          <Link href="/wallboard" class="nav-link" onClick={closeNav}>
-            <span class="nav-link-inner">
-              <Tv size={15} strokeWidth={1.85} />
-              <span>TV Wallboard</span>
-            </span>
-          </Link>
+          <Show when={() => status()?.packs?.games !== false}>
+            {() => (
+              <Link href="/games" class="nav-link" onClick={closeNav}>
+                <span class="nav-link-inner">
+                  <Gamepad2 size={15} strokeWidth={1.85} />
+                  <span>Game Servers</span>
+                </span>
+              </Link>
+            )}
+          </Show>
+          <Show when={() => status()?.packs?.party !== false}>
+            {() => (
+              <>
+                <Link href="/watch-party" class="nav-link" onClick={closeNav}>
+                  <span class="nav-link-inner">
+                    <Film size={15} strokeWidth={1.85} />
+                    <span>Watch Party</span>
+                  </span>
+                </Link>
+                <Link href="/wallboard" class="nav-link" onClick={closeNav}>
+                  <span class="nav-link-inner">
+                    <Tv size={15} strokeWidth={1.85} />
+                    <span>TV Wallboard</span>
+                  </span>
+                </Link>
+              </>
+            )}
+          </Show>
           <Link href="/passes" class="nav-link" onClick={closeNav}>
             <span class="nav-link-inner">
               <KeyRound size={15} strokeWidth={1.85} />
