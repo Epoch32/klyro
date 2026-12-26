@@ -12,7 +12,7 @@ import {
   redeemGuestPass,
   uploadFileToPassFolder,
   wakePassGame
-} from "../apiPasses";
+} from "../api/passes";
 import { formatBytes } from "../api/party";
 import { CopyChip } from "../components/CopyChip";
 

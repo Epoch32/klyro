@@ -1,5 +1,5 @@
-import { apiFetch } from "./api";
-import { putBlobSlice } from "./partyUpload";
+import { apiFetch } from "../api";
+import { putBlobSlice } from "../partyUpload";
 
 export type PassScope =
   | { kind: "watch_party"; lobby_id: string }

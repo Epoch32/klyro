@@ -27,7 +27,7 @@ import {
   passShareUrl,
   rotateGuestPass,
   updateGuestPass
-} from "../apiPasses";
+} from "../api/passes";
 import { formatBytes } from "../api/party";
 import { CopyChip } from "../components/CopyChip";
 import { Modal } from "../components/Modal";
