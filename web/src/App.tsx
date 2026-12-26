@@ -549,7 +549,7 @@ export function App() {
           <Show
             when={authLoaded}
             fallback={
-              <div class="auth-gate">
+              <main class="auth-gate">
                 <div class="auth-card" style="gap: 14px">
                   <div class="brand" style="padding: 0">
                     <span>klyro</span>
@@ -558,14 +558,14 @@ export function App() {
                   <div class="skeleton" style="height: 12px; width: 90%" />
                   <span class="panel-sub">Connecting to Klyro control plane…</span>
                 </div>
-              </div>
+              </main>
             }
           >
             {() => (
               <Show
                 when={isAuthenticated}
                 fallback={
-                  <div class="auth-gate">
+                  <main class="auth-gate">
                     <div class="auth-card">
                       <div class="brand" style="padding: 0">
                         <span>klyro</span>
@@ -577,7 +577,7 @@ export function App() {
                         Continue with Authelia →
                       </a>
                     </div>
-                  </div>
+                  </main>
                 }
               >
                 {() => <Router viewTransitions>{() => <Shell />}</Router>}
