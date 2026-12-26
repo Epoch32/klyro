@@ -31,7 +31,8 @@ export function NetworkingPage() {
   const initialSecurityLayer =
     rawTab === "firewall" ? "host" : rawTab === "zones" ? "zones" : "isolation";
 
-  const { tab: activeTab, setTab: setActiveTab } = createUrlTab("networks", [
+  const initialTab = (rawTab && TAB_ALIASES[rawTab]) || "networks";
+  const { tab: activeTab, setTab: setActiveTab } = createUrlTab(initialTab, [
     "networks",
     "domains",
     "security",
@@ -39,9 +40,6 @@ export function NetworkingPage() {
     "vpn",
     "diagnostics"
   ]);
-  if (rawTab && TAB_ALIASES[rawTab]) {
-    setActiveTab(TAB_ALIASES[rawTab]);
-  }
 
   const totalLeases = computed(() =>
     networks().networks.reduce((sum, n) => sum + n.allocated_count, 0)
