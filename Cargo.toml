@@ -39,7 +39,7 @@ repository = "https://github.com/Epoch32/klyro"
 rust-version = "1.85"
 
 [workspace.metadata.release]
-version = "0.46.0"
+version = "0.46.1"
 
 [workspace.dependencies]
 anyhow = "1"

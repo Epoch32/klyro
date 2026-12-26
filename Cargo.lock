@@ -1814,7 +1814,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-car"
-version = "0.46.0"
+version = "0.46.1"
 dependencies = [
  "anyhow",
  "axum 0.8.9",
@@ -1850,7 +1850,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-daemon"
-version = "0.46.0"
+version = "0.46.1"
 dependencies = [
  "anyhow",
  "axum 0.8.9",
@@ -1950,7 +1950,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-ffmpeg"
-version = "0.45.0"
+version = "0.45.1"
 dependencies = [
  "klyro-engine-media",
  "serde_json",
@@ -2172,7 +2172,7 @@ dependencies = [
 
 [[package]]
 name = "klyro-worker"
-version = "0.45.0"
+version = "0.45.1"
 dependencies = [
  "anyhow",
  "axum 0.8.9",
@@ -2188,7 +2188,7 @@ dependencies = [
 
 [[package]]
 name = "klyroctl"
-version = "0.45.0"
+version = "0.45.1"
 dependencies = [
  "anyhow",
  "clap",
