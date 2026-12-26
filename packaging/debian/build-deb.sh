@@ -211,5 +211,25 @@ if want_pkg "klyro-car"; then
   dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/klyro-car_${PKG_VER}_${ARCH}.deb"
 fi
 
+# 6. klyro-games (optional feature pack)
+if want_pkg "klyro-games"; then
+  PKG_VER="${KLYRO_DAEMON_VERSION}"
+  PKG="${STAGE_DIR}/klyro-games_${PKG_VER}_${ARCH}"
+  build_pkg "klyro-games" "${PKG_VER}" "Klyro Game Servers feature pack (SteamCMD & dedicated server runtime)" "klyro-daemon, curl"
+  mkdir -p "${PKG}/etc/klyro/packs"
+  touch "${PKG}/etc/klyro/packs/games.enabled"
+  dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/klyro-games_${PKG_VER}_${ARCH}.deb"
+fi
+
+# 7. klyro-party (optional feature pack)
+if want_pkg "klyro-party"; then
+  PKG_VER="${KLYRO_DAEMON_VERSION}"
+  PKG="${STAGE_DIR}/klyro-party_${PKG_VER}_${ARCH}"
+  build_pkg "klyro-party" "${PKG_VER}" "Klyro Watch Party & TV Wallboard feature pack (FFmpeg media transcoding)" "klyro-daemon, klyro-media, ffmpeg"
+  mkdir -p "${PKG}/etc/klyro/packs"
+  touch "${PKG}/etc/klyro/packs/party.enabled"
+  dpkg-deb --build --root-owner-group "${PKG}" "${OUT_DIR}/klyro-party_${PKG_VER}_${ARCH}.deb"
+fi
+
 echo "==> Built packages in ${OUT_DIR}:"
 ls -lh "${OUT_DIR}"/*.deb
