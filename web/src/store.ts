@@ -56,7 +56,16 @@ export const publishedRoutes = signal<RoutesResponse>({
     last_error: null
   }
 });
-export const publishRouteWorkloadId = signal<string | null>(null);
+export {
+  createWorkloadTrigger,
+  mobileNavOpen,
+  paletteOpen,
+  pinnedNodeIds,
+  publishRouteWorkloadId,
+  shortcutsOpen,
+  taskDrawerOpen
+} from "./store/ui";
+import { pinnedNodeIds, taskDrawerOpen } from "./store/ui";
 export const storage = signal<StorageResponse>({
   pools: [],
   local_images: [],
@@ -65,9 +74,6 @@ export const storage = signal<StorageResponse>({
 });
 export const tasks = signal<TaskRecord[]>([]);
 export const connectionState = signal<"connecting" | "live" | "reconnecting">("connecting");
-export const mobileNavOpen = signal<boolean>(false);
-export const shortcutsOpen = signal<boolean>(false);
-export const createWorkloadTrigger = signal<boolean>(false);
 export const workloadBusy = signal<
   Record<string, "start" | "stop" | "restart" | "sleep" | "wake" | "delete">
 >({});
@@ -93,9 +99,7 @@ export const workloadsRev = signal<number>(0);
 export const offloadsRev = signal<number>(0);
 export const gamesRev = signal<number>(0);
 
-export const pinnedNodeIds = signal<number[]>([], { persist: "klyro.ui.pinnedNodes" });
-export const paletteOpen = signal<boolean>(false);
-export const taskDrawerOpen = signal<boolean>(false);
+
 
 export const isAdmin = computed(() => auth()?.user?.role === "admin");
 export const canOperate = computed(() => {
