@@ -30,7 +30,7 @@ import {
   type WallboardPoolSummary,
   type WallboardSnapshot,
   type WallboardWorkloadSummary
-} from "../apiWallboard";
+} from "../api/wallboard";
 import { WallboardCinemaReceiver } from "./wallboard/WallboardCinemaReceiver";
 import { WallboardSettingsModal } from "./wallboard/WallboardSettingsModal";
 

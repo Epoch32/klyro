@@ -1,6 +1,6 @@
 import { computed, Show } from "@epoch32/visage";
 import { QrCode, RefreshCw } from "lucide-react";
-import { wallboardDisplayUrl, type WallboardConfig, type WallboardMode } from "../../apiWallboard";
+import { wallboardDisplayUrl, type WallboardConfig, type WallboardMode } from "../../api/wallboard";
 import { CopyChip } from "../../components/CopyChip";
 import { Modal } from "../../components/Modal";
 import { buildQrSvg } from "../../utils/qrSvg";

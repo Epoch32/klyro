@@ -11,7 +11,7 @@ import {
   openWallboardPartySession,
   type WallboardGameSummary,
   type WallboardPartySummary
-} from "../../apiWallboard";
+} from "../../api/wallboard";
 import { buildQrSvg } from "../../utils/qrSvg";
 import { FullscreenPlayer } from "../party/FullscreenPlayer";
 
