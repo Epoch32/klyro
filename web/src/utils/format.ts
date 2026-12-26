@@ -26,6 +26,32 @@ export function fmtDuration(secs: number | null | undefined): string {
   return s > 0 ? `${m}m ${s}s` : `${m}m`;
 }
 
+export function fmtTime(date = new Date()): string {
+  const m = String(date.getMinutes()).padStart(2, "0");
+  const s = String(date.getSeconds()).padStart(2, "0");
+  return `${m}:${s}`;
+}
+
+export function fmtUptime(secs: number): string {
+  if (!secs || secs < 60) return `${secs || 0}s`;
+  const d = Math.floor(secs / 86400);
+  const h = Math.floor((secs % 86400) / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h ${m}m`;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m`;
+}
+
+export function fmtAgo(tsMs: number): string {
+  if (!tsMs) return "just now";
+  const diff = Math.max(0, Math.floor((Date.now() - tsMs) / 1000));
+  if (diff < 5) return "just now";
+  if (diff < 60) return `${diff}s ago`;
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return `${Math.floor(diff / 86400)}d ago`;
+}
+
 export function downloadBlob(
   filename: string,
   content: BlobPart,
