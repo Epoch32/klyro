@@ -1,5 +1,5 @@
-import { computed, For, lazy, onCleanup, Show, Suspense } from "@epoch32/visage";
-import { Link, Route, Router, Routes, useNavigate } from "@epoch32/visage/router";
+import { computed, effect, For, lazy, onCleanup, Show, Suspense } from "@epoch32/visage";
+import { Link, Route, Router, Routes, useLocation, useNavigate } from "@epoch32/visage/router";
 import { ToastProvider, ToastViewport } from "@epoch32/visage/ui";
 import {
   Activity,
@@ -118,6 +118,11 @@ const NAV_CHORDS: Record<string, string> = {
 
 function Shell() {
   const navigate = useNavigate();
+  const location = useLocation();
+  effect(() => {
+    location().pathname;
+    window.scrollTo(0, 0);
+  });
   onCleanup(subscribeTelemetryChannel("host", (snap) => host.set(snap)));
 
   // Global keyboard navigation chords (`g` + key) & `?` shortcut help
