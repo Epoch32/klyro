@@ -86,15 +86,14 @@ export const updateBusy = signal<boolean>(false);
 export const tokens = signal<ApiTokenItem[]>([]);
 export const secretPaths = signal<string[]>([]);
 
-// Monotonic invalidation counters bumped on SSE state_changed events so page/tab-local
-// signals (Firewall, WireGuard, Authelia, Games, Node tabs, Backups, Cloud Mounts, Workload detail)
-// refresh automatically without requiring a page reload.
-export const hostRev = signal<number>(0);
-export const networkingRev = signal<number>(0);
-export const storageRev = signal<number>(0);
-export const workloadsRev = signal<number>(0);
-export const offloadsRev = signal<number>(0);
-export const gamesRev = signal<number>(0);
+export {
+  gamesRev,
+  hostRev,
+  networkingRev,
+  offloadsRev,
+  storageRev,
+  workloadsRev
+} from "./store/revisions";
 
 
 
