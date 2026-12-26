@@ -14,7 +14,7 @@ import {
   partyWsUrl,
   type ServerWsEvent,
   streamMovieUpload
-} from "../../apiParty";
+} from "../../api/party";
 import { CopyChip } from "../../components/CopyChip";
 import { FullscreenPlayer } from "./FullscreenPlayer";
 import { WatchPartyGuestGate } from "./WatchPartyGuestGate";

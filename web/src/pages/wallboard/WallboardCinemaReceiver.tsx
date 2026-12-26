@@ -6,7 +6,7 @@ import {
   partyInviteUrl,
   partyWsUrl,
   type ServerWsEvent
-} from "../../apiParty";
+} from "../../api/party";
 import {
   openWallboardPartySession,
   type WallboardGameSummary,

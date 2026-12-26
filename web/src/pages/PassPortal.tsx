@@ -13,7 +13,7 @@ import {
   uploadFileToPassFolder,
   wakePassGame
 } from "../apiPasses";
-import { formatBytes } from "../apiParty";
+import { formatBytes } from "../api/party";
 import { CopyChip } from "../components/CopyChip";
 
 export function PassPortalPage(props: { passId: string; passKey: string }) {

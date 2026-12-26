@@ -12,7 +12,7 @@ import {
   partyInviteUrl,
   patchLobby,
   updatePartyConfig
-} from "../apiParty";
+} from "../api/party";
 import { CopyChip } from "../components/CopyChip";
 import { Modal } from "../components/Modal";
 import { WatchPartyRoom } from "./party/WatchPartyRoom";

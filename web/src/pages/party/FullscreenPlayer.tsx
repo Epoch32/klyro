@@ -9,7 +9,7 @@ import {
   partySubtitleUrl,
   srtToVtt,
   type SubtitleTrack
-} from "../../apiParty";
+} from "../../api/party";
 import { PlayerControlsBar, type PlayerControlsController, PlayerTopHud } from "./PlayerControlsBar";
 
 export function FullscreenPlayer(props: {

@@ -1,6 +1,6 @@
 import { For, Show } from "@epoch32/visage";
 import { Maximize2, Minimize2, Pause, Play, RefreshCw, Volume2, VolumeX } from "lucide-react";
-import { formatDuration, type FullscreenFitMode, type SubtitleTrack } from "../../apiParty";
+import { formatDuration, type FullscreenFitMode, type SubtitleTrack } from "../../api/party";
 
 export function PlayerTopHud(props: {
   visible: () => boolean;

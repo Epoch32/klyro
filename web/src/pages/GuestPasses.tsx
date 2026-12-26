@@ -28,7 +28,7 @@ import {
   rotateGuestPass,
   updateGuestPass
 } from "../apiPasses";
-import { formatBytes } from "../apiParty";
+import { formatBytes } from "../api/party";
 import { CopyChip } from "../components/CopyChip";
 import { Modal } from "../components/Modal";
 import { buildQrSvg } from "../utils/qrSvg";

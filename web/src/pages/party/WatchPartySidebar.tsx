@@ -9,7 +9,7 @@ import {
   type ParticipantView,
   type PartyMediaItem,
   type PendingUploadRequest
-} from "../../apiParty";
+} from "../../api/party";
 
 export interface UploadUiState {
   phase: "idle" | "requesting" | "pending_approval" | "uploading";

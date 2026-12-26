@@ -15,7 +15,7 @@ import {
   Tv,
   Zap
 } from "lucide-react";
-import { formatBytes, formatDuration } from "../apiParty";
+import { formatBytes, formatDuration } from "../api/party";
 import {
   fetchWallboardSnapshot,
   formatWallboardClock,

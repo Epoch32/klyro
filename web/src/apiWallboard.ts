@@ -1,5 +1,5 @@
 import { apiFetch } from "./api";
-import type { LobbySnapshot, ParticipantView } from "./apiParty";
+import type { LobbySnapshot, ParticipantView } from "./api/party";
 
 export type WallboardMode = "auto" | "homelab" | "party";
 

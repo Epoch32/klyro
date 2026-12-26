@@ -1,5 +1,5 @@
 import { signal } from "@epoch32/visage";
-import { apiFetch } from "./api";
+import { apiFetch } from "../api";
 
 export interface PartyGlobalConfig {
   default_auto_approve_bytes: number;

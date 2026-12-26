@@ -1,5 +1,5 @@
 import { Show } from "@epoch32/visage";
-import type { GuestLobbyInfo } from "../../apiParty";
+import type { GuestLobbyInfo } from "../../api/party";
 
 export function WatchPartyGuestGate(props: {
   loading: () => boolean;
