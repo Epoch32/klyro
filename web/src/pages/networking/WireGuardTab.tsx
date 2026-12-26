@@ -1,7 +1,6 @@
 import { effect, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import {
-  AlertTriangle,
   Copy,
   Download,
   Play,
@@ -21,6 +20,7 @@ import { askConfirm } from "../../components/ConfirmDialog";
 import { downloadBlob } from "../../utils/format";
 import { CopyChip } from "../../components/CopyChip";
 import { Modal } from "../../components/Modal";
+import { ServiceMissingBanner } from "./ServiceMissingBanner";
 import { QrCode } from "../../components/QrCode";
 import {
   fmtAgo,
@@ -202,32 +202,15 @@ export function WireGuardTab() {
     <div style="display: flex; flex-direction: column; gap: 18px">
       <Show when={() => !loading() && snap() !== null && !snap()!.wg_installed}>
         {() => (
-          <section
-            class="panel"
-            style="border-color: var(--peach); display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap"
-          >
-            <div class="row" style="gap: 10px">
-              <AlertTriangle size={16} color="#e8c49e" />
-              <div>
-                <div class="panel-title">WireGuard Tools Not Installed</div>
-                <div class="panel-sub">
-                  Install wireguard-tools + qrencode to enable instant QR-code remote VPN access into
-                  your SDN and workloads.
-                </div>
-              </div>
-            </div>
-            <Show when={isAdmin}>
-              {() => (
-                <button
-                  type="button"
-                  class="btn btn-primary btn-sm"
-                  onClick={() => void installWireGuard()}
-                >
-                  <Download size={12} />
-                  <span>Install WireGuard</span>
-                </button>
-              )}
-            </Show>
+          <section class="panel" style="border-color: var(--peach)">
+            <ServiceMissingBanner
+              title="WireGuard Tools Not Installed"
+              description="Install wireguard-tools + qrencode to enable instant QR-code remote VPN access into your SDN and workloads."
+              installLabel="Install WireGuard"
+              canInstall={isAdmin}
+              installing={() => false}
+              onInstall={() => void installWireGuard()}
+            />
           </section>
         )}
       </Show>
