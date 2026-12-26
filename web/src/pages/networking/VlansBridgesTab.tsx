@@ -15,7 +15,7 @@ import {
   routerSnap,
   vlanSdnName,
   type VlanBridgeConfig
-} from "../../apiRouter";
+} from "../../api/router";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { isAdmin, networks, refreshNetworking } from "../../store";
 import { VlanBridgeModal } from "./VlanBridgeModal";

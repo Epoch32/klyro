@@ -1,5 +1,5 @@
 import { signal } from "@epoch32/visage";
-import { apiFetch as routerFetch } from "./api";
+import { apiFetch as routerFetch } from "../api";
 
 export interface VlanBridgeConfig {
   id: string;

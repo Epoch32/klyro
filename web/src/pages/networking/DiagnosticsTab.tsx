@@ -7,7 +7,7 @@ import {
   routerSnap,
   type ConntrackFlow,
   type ConntrackSnapshot
-} from "../../apiRouter";
+} from "../../api/router";
 import { isAdmin, networks, workloads, installHostComponent } from "../../store";
 import { downloadBlob, fmtBytes } from "../../utils/format";
 import { bindSelectValue } from "../../utils/selectSync";

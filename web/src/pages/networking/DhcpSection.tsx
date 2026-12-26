@@ -8,7 +8,7 @@ import {
   routerSnap,
   type ActiveDhcpLease,
   type DhcpReservation
-} from "../../apiRouter";
+} from "../../api/router";
 import { Modal } from "../../components/Modal";
 import { installHostComponent, isAdmin, networks, refreshNetworking } from "../../store";
 

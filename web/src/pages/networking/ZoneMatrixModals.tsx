@@ -1,7 +1,7 @@
 import { For, Show, type WritableSignal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import { Copy, Shield } from "lucide-react";
-import type { NetworkZone } from "../../apiRouter";
+import type { NetworkZone } from "../../api/router";
 import { Modal } from "../../components/Modal";
 import { bindSelectValue } from "../../utils/selectSync";
 import { networks } from "../../store";

@@ -7,7 +7,7 @@ import {
   routerSnap,
   type NetworkZone,
   type ZonePolicyRule
-} from "../../apiRouter";
+} from "../../api/router";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { isAdmin } from "../../store";
 import { NftPreviewModal, ZoneEditModal, ZonePolicyModal } from "./ZoneMatrixModals";

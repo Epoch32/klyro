@@ -4,7 +4,7 @@ import { toast } from "@epoch32/visage/ui";
 import { Modal } from "../../components/Modal";
 import { Download } from "lucide-react";
 import { api, type ClusterNode } from "../../api";
-import { refreshRouter, routerSnap, vlanSdnName } from "../../apiRouter";
+import { refreshRouter, routerSnap, vlanSdnName } from "../../api/router";
 import {
   buildCloudInitPayload,
   type CloudInitDraft,

@@ -9,7 +9,7 @@ import {
   type PolicyRouteRule,
   type StaticRouteEntry,
   type VpnGatewayView
-} from "../../apiRouter";
+} from "../../api/router";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { isAdmin, refreshNetworking } from "../../store";
 import { fmtBytes } from "../../utils/format";

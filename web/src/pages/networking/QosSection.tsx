@@ -1,7 +1,7 @@
 import { computed, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import { Plus, Power, Trash2, Zap } from "lucide-react";
-import { refreshRouter, routerApi, routerSnap, type QosRuleView } from "../../apiRouter";
+import { refreshRouter, routerApi, routerSnap, type QosRuleView } from "../../api/router";
 import { isAdmin, networks } from "../../store";
 import { fmtBytes } from "../../utils/format";
 import { QosShaperModal } from "./QosModal";

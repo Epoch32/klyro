@@ -1,6 +1,6 @@
 import { For, Show, type WritableSignal } from "@epoch32/visage";
 import type { HostInterfaceInfo } from "../../api";
-import type { NetworkZone, VlanBridgeConfig } from "../../apiRouter";
+import type { NetworkZone, VlanBridgeConfig } from "../../api/router";
 import { Modal } from "../../components/Modal";
 import { bindSelectValue } from "../../utils/selectSync";
 

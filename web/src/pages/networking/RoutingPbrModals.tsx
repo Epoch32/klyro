@@ -1,5 +1,5 @@
 import { For, Show, type WritableSignal } from "@epoch32/visage";
-import { cidrToSubnet, routerSnap, type VpnGatewayView } from "../../apiRouter";
+import { cidrToSubnet, routerSnap, type VpnGatewayView } from "../../api/router";
 import { Modal } from "../../components/Modal";
 import { bindSelectValue } from "../../utils/selectSync";
 import { networks, workloads } from "../../store";
