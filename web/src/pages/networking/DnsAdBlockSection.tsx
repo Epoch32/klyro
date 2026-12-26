@@ -6,7 +6,7 @@ import {
   dnsFilterApi,
   type DnsFilterConfig,
   type DnsQueryLogSnapshot
-} from "../../apiDnsFilter";
+} from "../../api/dnsFilter";
 import { Modal } from "../../components/Modal";
 import { fmtAgo, isAdmin, networkingRev } from "../../store";
 

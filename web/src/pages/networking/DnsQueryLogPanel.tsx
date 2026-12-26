@@ -6,7 +6,7 @@ import {
   type DnsFilterConfig,
   type DnsQueryEntry,
   type DnsQueryLogSnapshot
-} from "../../apiDnsFilter";
+} from "../../api/dnsFilter";
 import { isAdmin, networkingRev } from "../../store";
 
 /** Live DNS Query Log with quick allow/block actions, placed on the Diagnostics tab. */
