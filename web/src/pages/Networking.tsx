@@ -64,7 +64,7 @@ export function NetworkingPage() {
         >
           <div class="row" style="justify-content: space-between">
             <span class="stat-label">Networks</span>
-            <NetworkIcon size={14} color="#b4a7e8" />
+            <NetworkIcon size={14} color="var(--accent)" />
           </div>
           <span class="stat-val mono">{() => networks().networks.length}</span>
           <span class="stat-hint mono">{() => `${totalLeases()} assigned IP(s)`}</span>
@@ -78,7 +78,7 @@ export function NetworkingPage() {
         >
           <div class="row" style="justify-content: space-between">
             <span class="stat-label">Published Apps</span>
-            <ShieldCheck size={14} color="#b4a7e8" />
+            <ShieldCheck size={14} color="var(--accent)" />
           </div>
           <span class="stat-val mono">{() => publishedRoutes().routes.length}</span>
           <span class="stat-hint">
@@ -94,7 +94,7 @@ export function NetworkingPage() {
         >
           <div class="row" style="justify-content: space-between">
             <span class="stat-label">Host Ports</span>
-            <Wifi size={14} color="#9ed1b2" />
+            <Wifi size={14} color="var(--sage)" />
           </div>
           <span class="stat-val mono">
             {() => `${upInterfacesCount()} / ${networks().interfaces.length}`}
@@ -110,7 +110,7 @@ export function NetworkingPage() {
         >
           <div class="row" style="justify-content: space-between">
             <span class="stat-label">Internal DNS</span>
-            <Globe size={14} color="#e8c49e" />
+            <Globe size={14} color="var(--peach)" />
           </div>
           <span class="stat-val mono">{() => networks().dns_records.length + 1}</span>
           <span class="stat-hint">
