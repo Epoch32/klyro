@@ -120,7 +120,7 @@ function Shell() {
   const navigate = useNavigate();
   const location = useLocation();
   effect(() => {
-    location().pathname;
+    location.pathname;
     window.scrollTo(0, 0);
   });
   onCleanup(subscribeTelemetryChannel("host", (snap) => host.set(snap)));
