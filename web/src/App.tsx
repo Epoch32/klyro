@@ -104,6 +104,18 @@ function isTypingTarget(el: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
 }
 
+const NAV_CHORDS: Record<string, string> = {
+  o: "/",
+  m: "/nodes",
+  w: "/workloads",
+  g: "/games",
+  n: "/networking",
+  s: "/storage",
+  l: "/offload",
+  c: "/console",
+  ",": "/settings"
+};
+
 function Shell() {
   const navigate = useNavigate();
   onCleanup(subscribeTelemetryChannel("host", (snap) => host.set(snap)));
@@ -138,21 +150,11 @@ function Shell() {
     if (chordPending) {
       chordPending = false;
       if (chordTimer) clearTimeout(chordTimer);
-      const map: Record<string, string> = {
-        o: "/",
-        m: "/nodes",
-        w: "/workloads",
-        g: "/games",
-        n: "/networking",
-        s: "/storage",
-        l: "/offload",
-        c: "/console",
-        ",": "/settings"
-      };
-      if (map[k]) {
+      const target = NAV_CHORDS[k];
+      if (target) {
         e.preventDefault();
         mobileNavOpen.set(false);
-        navigate(map[k]);
+        navigate(target);
       }
     }
   }
