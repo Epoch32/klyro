@@ -11,6 +11,12 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 #[derive(Serialize)]
+pub(crate) struct InstalledPacks {
+    games: bool,
+    party: bool,
+}
+
+#[derive(Serialize)]
 pub(crate) struct HttpStatus {
     node_id: u64,
     raft_role: String,
@@ -22,6 +28,7 @@ pub(crate) struct HttpStatus {
     secrets: usize,
     caller: String,
     role: String,
+    packs: InstalledPacks,
 }
 
 #[derive(Deserialize, Default)]
@@ -249,6 +256,10 @@ pub(crate) async fn http_status(
         secrets: st.secrets.len(),
         caller: user.username,
         role: user.role.as_str().into(),
+        packs: InstalledPacks {
+            games: std::path::Path::new("/etc/klyro/packs/games.enabled").exists(),
+            party: std::path::Path::new("/etc/klyro/packs/party.enabled").exists(),
+        },
     }))
 }
 
