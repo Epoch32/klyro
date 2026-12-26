@@ -1,4 +1,4 @@
-import { apiFetch as jsonRequest } from "./api";
+import { apiFetch as jsonRequest } from "../api";
 import type {
   MigrateWorkloadResponse,
   WorkloadMetricsSnapshot,

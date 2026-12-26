@@ -2,7 +2,7 @@ import { effect, For, Show, signal } from "@epoch32/visage";
 import { useNavigate } from "@epoch32/visage/router";
 import { toast } from "@epoch32/visage/ui";
 import { GitBranch, Pause, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
-import { type VmCheckpointInfo, workloadExtrasApi } from "../../apiWorkloadExtras";
+import { type VmCheckpointInfo, workloadExtrasApi } from "../../api/workloadExtras";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { Modal } from "../../components/Modal";
 import { canOperate, fmtAgo, fmtMem, isAdmin, refreshCore, workloadsRev } from "../../store";

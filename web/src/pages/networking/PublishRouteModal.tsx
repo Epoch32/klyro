@@ -2,7 +2,7 @@ import { computed, effect, For, Show, signal, type WritableSignal } from "@epoch
 import { toast } from "@epoch32/visage/ui";
 import { AlertTriangle } from "lucide-react";
 import { api, type DetectedPortInfo, type WorkloadItem } from "../../api";
-import { workloadExtrasApi } from "../../apiWorkloadExtras";
+import { workloadExtrasApi } from "../../api/workloadExtras";
 import { CopyChip } from "../../components/CopyChip";
 import { Modal } from "../../components/Modal";
 import { publishedRoutes, refreshRoutes, workloads } from "../../store";

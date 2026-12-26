@@ -3,7 +3,7 @@ import { useNavigate } from "@epoch32/visage/router";
 import { toast } from "@epoch32/visage/ui";
 import { Copy, Loader2, Save, Timer } from "lucide-react";
 import type { SdnNetworkInfo, WorkloadInspect } from "../../api";
-import { workloadExtrasApi } from "../../apiWorkloadExtras";
+import { workloadExtrasApi } from "../../api/workloadExtras";
 import { Modal } from "../../components/Modal";
 import { canOperate, fmtMem, isAdmin, networks, refreshCore } from "../../store";
 import { bindSelectValue } from "../../utils/selectSync";

@@ -16,7 +16,7 @@ import {
   type WorkloadFileEntry,
   type WorkloadFileRoot,
   workloadExtrasApi
-} from "../../apiWorkloadExtras";
+} from "../../api/workloadExtras";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { Modal } from "../../components/Modal";
 import { canOperate, fmtAgo, fmtMem, refreshCore } from "../../store";

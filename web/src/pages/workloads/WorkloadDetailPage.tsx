@@ -3,7 +3,7 @@ import { Link, useNavigate } from "@epoch32/visage/router";
 import { Tabs, toast } from "@epoch32/visage/ui";
 import { Download, Loader2, Play, RotateCw, Square, Trash2 } from "lucide-react";
 import { api, type WorkloadInspect } from "../../api";
-import { workloadExtrasApi } from "../../apiWorkloadExtras";
+import { workloadExtrasApi } from "../../api/workloadExtras";
 import {
   buildCloudInitPayload,
   type CloudInitDraft,

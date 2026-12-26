@@ -8,7 +8,7 @@ import {
   type WorkloadInspect,
   type WorkloadMount
 } from "../../api";
-import { workloadExtrasApi } from "../../apiWorkloadExtras";
+import { workloadExtrasApi } from "../../api/workloadExtras";
 import { canOperate, fmtMem, networks, offloads, refreshCore, storage } from "../../store";
 import { bindSelectValue } from "../../utils/selectSync";
 import { ExtraNetworksPicker } from "./ExtraNetworksPicker";

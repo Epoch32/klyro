@@ -2,7 +2,7 @@ import { For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import { ArrowRightLeft } from "lucide-react";
 import type { ClusterNode } from "../../api";
-import { workloadExtrasApi } from "../../apiWorkloadExtras";
+import { workloadExtrasApi } from "../../api/workloadExtras";
 import { Modal } from "../../components/Modal";
 import { nodes, refreshCore, status } from "../../store";
 import { bindSelectValue } from "../../utils/selectSync";

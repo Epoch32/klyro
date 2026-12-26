@@ -1,7 +1,7 @@
 import { computed, Show, signal, type WritableSignal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import { Download, Loader2, Save, Terminal } from "lucide-react";
-import { workloadExtrasApi } from "../../apiWorkloadExtras";
+import { workloadExtrasApi } from "../../api/workloadExtras";
 import { AnsiLogViewer, hasAnsiSequences } from "../../components/AnsiLogViewer";
 import { Modal } from "../../components/Modal";
 

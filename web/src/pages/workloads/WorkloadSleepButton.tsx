@@ -1,7 +1,7 @@
 import { Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import { Loader2, Moon, SlidersHorizontal, Zap } from "lucide-react";
-import { workloadExtrasApi } from "../../apiWorkloadExtras";
+import { workloadExtrasApi } from "../../api/workloadExtras";
 import { Modal } from "../../components/Modal";
 import { runWorkloadAction, workloadBusy } from "../../store";
 
