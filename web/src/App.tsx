@@ -225,6 +225,19 @@ function Shell() {
               {() => <span class="nav-count">{() => workloads().length}</span>}
             </Show>
           </Link>
+          <Link href="/nodes" class="nav-link" onClick={closeNav}>
+            <span class="nav-link-inner">
+              <Server size={15} strokeWidth={1.85} />
+              <span>Machines</span>
+            </span>
+            <Show when={() => nodes().length > 0}>
+              {() => <span class="nav-count">{() => nodes().length}</span>}
+            </Show>
+          </Link>
+        </nav>
+
+        <nav class="nav-section" aria-label="Apps and Sharing">
+          <div class="nav-heading">Apps &amp; Sharing</div>
           <Link href="/games" class="nav-link" onClick={closeNav}>
             <span class="nav-link-inner">
               <Gamepad2 size={15} strokeWidth={1.85} />
@@ -248,15 +261,6 @@ function Shell() {
               <KeyRound size={15} strokeWidth={1.85} />
               <span>Guest Passes</span>
             </span>
-          </Link>
-          <Link href="/nodes" class="nav-link" onClick={closeNav}>
-            <span class="nav-link-inner">
-              <Server size={15} strokeWidth={1.85} />
-              <span>Machines</span>
-            </span>
-            <Show when={() => nodes().length > 0}>
-              {() => <span class="nav-count">{() => nodes().length}</span>}
-            </Show>
           </Link>
         </nav>
 
