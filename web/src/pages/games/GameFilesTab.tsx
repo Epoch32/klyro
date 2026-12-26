@@ -1,7 +1,7 @@
 import { computed, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import { FileText, RefreshCw, Save, Search } from "lucide-react";
-import { gamesApi, type EditableFileEntry } from "../../apiGames";
+import { gamesApi, type EditableFileEntry } from "../../api/games";
 import { canOperate } from "../../store";
 import {
   applyConfigFieldEdit,

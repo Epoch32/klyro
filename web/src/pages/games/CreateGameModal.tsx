@@ -1,7 +1,7 @@
 import { For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import { Search } from "lucide-react";
-import { gamesApi, type GameEnvField, type GamePreset, type SteamAppLookup } from "../../apiGames";
+import { gamesApi, type GameEnvField, type GamePreset, type SteamAppLookup } from "../../api/games";
 import { Modal } from "../../components/Modal";
 import { bindSelectValue } from "../../utils/selectSync";
 import { taskDrawerOpen } from "../../store";

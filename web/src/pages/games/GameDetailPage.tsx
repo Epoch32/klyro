@@ -18,7 +18,7 @@ import {
   type GamePreset,
   type GameServerView,
   type SteamProgress
-} from "../../apiGames";
+} from "../../api/games";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { CopyChip } from "../../components/CopyChip";
 import { WebTerminal } from "../../components/WebTerminal";

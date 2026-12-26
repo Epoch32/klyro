@@ -12,7 +12,7 @@ import {
   Square,
   Users
 } from "lucide-react";
-import { gamesApi, type GamePreset, type GameServerView } from "../apiGames";
+import { gamesApi, type GamePreset, type GameServerView } from "../api/games";
 import { CopyChip } from "../components/CopyChip";
 import {
   canOperate,

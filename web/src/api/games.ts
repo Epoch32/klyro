@@ -1,4 +1,4 @@
-import { apiFetch as req } from "./api";
+import { apiFetch as req } from "../api";
 
 export interface GamePort {
   port: number;

@@ -6,7 +6,7 @@ import {
   type DiscoveredEnvVar,
   type GamePreset,
   type GameServerView
-} from "../../apiGames";
+} from "../../api/games";
 import { canOperate } from "../../store";
 
 export function GameSettingsTab(props: {
