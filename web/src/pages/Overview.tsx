@@ -61,6 +61,7 @@ import {
   workloads
 } from "../store";
 import { subscribeTelemetryChannel } from "../telemetryWs";
+import { HostServicesBar, QuickStartStrip } from "./overview/OverviewSections";
 
 export function OverviewPage() {
   onCleanup(subscribeTelemetryChannel("telemetry", applyTelemetrySample));
@@ -396,101 +397,8 @@ export function OverviewPage() {
         </section>
       </div>
 
-      {/* Collapsible Host Services & Storage Summary Bar */}
-      <Show when={() => Boolean(host())}>
-        {() => (
-          <section class="panel" style="padding: 14px 18px; gap: 12px">
-            <div class="panel-header">
-              <button
-                type="button"
-                class="btn btn-ghost btn-sm"
-                style="padding-left: 2px; color: var(--text)"
-                onClick={() => showServices.update((v) => !v)}
-              >
-                {() => (showServices() ? <ChevronDown size={14} /> : <ChevronRight size={14} />)}
-                <Activity size={14} color="#9ed1b2" />
-                <span style="font-weight: 700">Host Services &amp; Storage</span>
-                <span class="badge badge-muted mono">
-                  {() => `${readyServicesCount()} / ${host()!.services.length} ready`}
-                </span>
-                <span class="badge badge-muted mono">
-                  {() => `Disk ${latestDisk()}%`}
-                </span>
-                <span class="badge badge-muted mono">
-                  {() => `${storage().local_images.length} images`}
-                </span>
-              </button>
-              <Link href="/settings" class="btn btn-ghost btn-sm">
-                <span>Appliance Stack</span>
-                <ArrowRight size={13} />
-              </Link>
-            </div>
-
-            <Show when={showServices}>
-              {() => (
-                <div class="service-pills">
-                  <For<HostServiceInfo>
-                    each={() =>
-                      host()!.services.filter(
-                        (s) => !s.optional || s.state === "active" || s.state === "available"
-                      )
-                    }
-                    by={(s) => `${s.name}:${s.state}:${s.detail}`}
-                  >
-                    {(s) => (
-                      <span
-                        class={
-                          s.state === "active" || s.state === "available"
-                            ? "svc-pill ok"
-                            : "svc-pill dim"
-                        }
-                        title={`${s.label}: ${s.detail}`}
-                      >
-                        <span
-                          class={
-                            s.state === "active" || s.state === "available"
-                              ? "dot dot-sage"
-                              : "dot dot-dim"
-                          }
-                        />
-                        <span class="mono">{s.name}</span>
-                      </span>
-                    )}
-                  </For>
-                </div>
-              )}
-            </Show>
-          </section>
-        )}
-      </Show>
-
-      {/* Guided Getting-Started Strip (only shown on a brand-new empty node) */}
-      <Show when={needsOnboarding}>
-        {() => (
-          <section class="panel">
-            <div class="panel-header">
-              <div class="panel-title">Quick Start</div>
-              <span class="badge badge-muted mono">
-                {() => `Raft index #${status()?.last_applied_index ?? 0}`}
-              </span>
-            </div>
-            <div class="guide-grid">
-              <Link href="/storage" class="guide-card">
-                <HardDrive size={16} color="#b4a7e8" />
-                <div class="guide-title">1. Pull a Base Image</div>
-              </Link>
-              <Link href="/workloads" class="guide-card">
-                <Box size={16} color="#9ed1b2" />
-                <div class="guide-title">2. Launch a Workload</div>
-              </Link>
-              <Link href="/nodes" class="guide-card">
-                <Server size={16} color="#e8c49e" />
-                <div class="guide-title">3. Add Another Machine</div>
-              </Link>
-            </div>
-          </section>
-        )}
-      </Show>
+      <HostServicesBar />
+      <QuickStartStrip />
     </>
   );
 }
