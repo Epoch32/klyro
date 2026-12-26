@@ -10,7 +10,7 @@
   position: sticky;
   top: 0;
   z-index: 20;
-  height: 52px;
+  min-height: 52px;
   padding: 0 clamp(24px, 2.8vw, 48px);
   background: rgba(0, 0, 0, 0.92);
   backdrop-filter: blur(8px);
@@ -424,7 +424,10 @@
     animation: klyro-fade-in 0.14s ease;
   }
   .topbar {
-    padding: 0 16px;
+    height: auto;
+    padding: 10px 16px;
+    flex-wrap: wrap;
+    gap: 8px;
   }
   .main {
     padding: 20px 16px 40px;
