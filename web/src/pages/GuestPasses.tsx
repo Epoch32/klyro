@@ -31,6 +31,7 @@ import {
 import { formatBytes } from "../api/party";
 import { CopyChip } from "../components/CopyChip";
 import { Modal } from "../components/Modal";
+import { QrPassModal } from "./passes/QrPassModal";
 import { buildQrSvg } from "../utils/qrSvg";
 
 const GIB = 1024 * 1024 * 1024;
@@ -535,25 +536,7 @@ export function GuestPassesPage() {
         )}
       </Modal>
 
-      <Modal open={qrModalOpen} onOpenChange={(v) => !v && qrPass.set(null)} size="sm">
-        {() => (
-          <div class="col" style="gap: 12px; align-items: center; text-align: center">
-            <div class="v-dialog-title">{() => qrPass()?.label}</div>
-            <Show when={() => Boolean(qrSvg())}>
-              {() => (
-                <div style="background: #fff; padding: 12px; border-radius: 12px; width: 220px; height: 220px; margin: 0 auto">
-                  <svg viewBox={qrSvg()!.viewBox} shape-rendering="crispEdges" style="width: 100%; height: 100%; display: block">
-                    <path d={qrSvg()!.path} fill="#0b0f17" />
-                  </svg>
-                </div>
-              )}
-            </Show>
-            <Show when={() => Boolean(qrPass())}>
-              {() => <CopyChip value={passShareUrl(qrPass()!)} label="Copy Link" />}
-            </Show>
-          </div>
-        )}
-      </Modal>
+      <QrPassModal pass={qrPass} qrSvg={qrSvg} onClose={() => qrPass.set(null)} />
     </div>
   );
 }
