@@ -6,7 +6,7 @@ import {
   type WasmFunctionSpec,
   type WasmInvokeResponse,
   type WasmTemplateInfo
-} from "../apiFunctions";
+} from "../api/functions";
 import { askConfirm } from "../components/ConfirmDialog";
 import { CopyChip } from "../components/CopyChip";
 import { Modal } from "../components/Modal";
