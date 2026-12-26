@@ -78,10 +78,7 @@ export const workloadBusy = signal<
   Record<string, "start" | "stop" | "restart" | "sleep" | "wake" | "delete">
 >({});
 
-export const telemetryHistory = signal<TelemetryPoint[]>([
-  { time: fmtTime(), cpu: 0, ram: 0, gpu: 0 }
-]);
-export const latestDisk = signal<number>(0);
+export { latestDisk, telemetryHistory } from "./store/telemetry";
 
 export const updateInfo = signal<UpdateCheckResponse | null>(null);
 export const snapshots = signal<SnapshotItem[]>([]);
