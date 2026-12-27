@@ -69,6 +69,8 @@ export interface WorkloadItem {
   dns_name: string;
   vcpus: number;
   memory_bytes: number;
+  image?: string;
+  network?: string;
   command_line: string;
   log_path: string;
   message: string;

@@ -83,15 +83,56 @@ function sanitizeTomlKey(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9_]/g, "_");
 }
 
+function normalizeWorkloadKind(raw: string): { kind: "vm" | "lxc" | "oci"; vmm?: string } {
+  const lower = raw.toLowerCase();
+  if (lower.startsWith("vm")) {
+    if (lower.includes("cloud-hypervisor") || lower.includes("cloud_hypervisor")) {
+      return { kind: "vm", vmm: "cloud_hypervisor" };
+    }
+    if (lower.includes("qemu")) {
+      return { kind: "vm", vmm: "qemu" };
+    }
+    return { kind: "vm" };
+  }
+  if (lower.startsWith("lxc")) return { kind: "lxc" };
+  return { kind: "oci" };
+}
+
+function extractImageFromCommandLine(cmd: string, kind: "vm" | "lxc" | "oci"): string | null {
+  if (!cmd) return null;
+  if (kind === "vm") {
+    const ch = cmd.match(/--disk\s+[^\s]*path=([^\s,]+)/);
+    if (ch?.[1]) {
+      const full = ch[1];
+      return full.includes("/") ? full.split("/").pop() ?? full : full;
+    }
+    const qemu = cmd.match(/-drive\s+[^\s]*file=([^\s,]+)/);
+    if (qemu?.[1]) {
+      const full = qemu[1];
+      return full.includes("/") ? full.split("/").pop() ?? full : full;
+    }
+  }
+  return null;
+}
+
 function exportLiveClusterToml(items: WorkloadItem[]): string {
   const lines: string[] = ['schema_version = "v1"', ""];
   for (const w of items) {
     const key = sanitizeTomlKey(w.id);
+    const { kind, vmm } = normalizeWorkloadKind(w.kind);
+    const imageOrTemplate = w.image || extractImageFromCommandLine(w.command_line, kind) || "";
+    const network = w.network || "sdn.default";
     const memMib = Math.max(64, Math.round((w.memory_bytes || 0) / (1024 * 1024)) || 512);
     lines.push(`[workload.${key}]`);
-    lines.push(`kind = "${w.kind}"`);
+    lines.push(`kind = "${kind}"`);
+    if (vmm) lines.push(`vmm = "${vmm}"`);
+    if (kind === "lxc") {
+      lines.push(`template = "${imageOrTemplate}"`);
+    } else {
+      lines.push(`image = "${imageOrTemplate}"`);
+    }
     if (w.dns_name) lines.push(`dns_name = "${w.dns_name}"`);
-    lines.push(`network = "sdn.default"`);
+    lines.push(`network = "${network}"`);
     lines.push("");
     lines.push(`[workload.${key}.resources]`);
     lines.push(`vcpus = ${w.vcpus || 1}`);

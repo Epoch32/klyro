@@ -98,6 +98,8 @@ pub struct WorkloadSummary {
     pub dns_name: String,
     pub vcpus: u32,
     pub memory_bytes: u64,
+    pub image: Option<String>,
+    pub network: Option<String>,
     pub command_line: String,
     pub config_preview: String,
     pub log_path: String,
@@ -467,6 +469,8 @@ impl WorkloadSupervisor {
             dns_name: plan.dns_name.clone(),
             vcpus: plan.vcpus,
             memory_bytes: plan.memory_bytes,
+            image: None,
+            network: None,
             command_line: plan.command_line(),
             config_preview: plan.config_preview.clone(),
             log_path: plan.log_path.display().to_string(),
@@ -478,7 +482,15 @@ impl WorkloadSupervisor {
 
     pub fn summary(&self, id: &str, workload: &Workload) -> Result<WorkloadSummary, String> {
         let plan = self.plan(id, workload)?;
-        Ok(self.summary_from_plan(id, &plan))
+        let mut s = self.summary_from_plan(id, &plan);
+        let image = match workload {
+            Workload::Vm(v) => Some(v.image.clone()),
+            Workload::Lxc(l) => Some(l.template.clone()),
+            Workload::Oci(o) => Some(o.image.clone()),
+        };
+        s.image = image;
+        s.network = Some(workload.network().to_string());
+        Ok(s)
     }
 
     pub fn list(&self, workloads: &BTreeMap<String, Workload>) -> Vec<WorkloadSummary> {
@@ -495,6 +507,8 @@ impl WorkloadSupervisor {
                     dns_name: String::new(),
                     vcpus: 0,
                     memory_bytes: 0,
+                    image: None,
+                    network: None,
                     command_line: String::new(),
                     config_preview: String::new(),
                     log_path: String::new(),

@@ -27,6 +27,10 @@ pub(crate) struct HttpWorkload {
     dns_name: String,
     vcpus: u32,
     memory_bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    network: Option<String>,
     command_line: String,
     log_path: String,
     message: String,
@@ -532,6 +536,8 @@ pub(crate) fn to_http_workload(s: crate::workloads::WorkloadSummary) -> HttpWork
         dns_name: s.dns_name,
         vcpus: s.vcpus,
         memory_bytes: s.memory_bytes,
+        image: s.image,
+        network: s.network,
         command_line: s.command_line,
         log_path: s.log_path,
         message: s.message,
