@@ -218,8 +218,13 @@ export function AlertsTab() {
                   </tr>
                 </thead>
                 <tbody>
-                  <For each={() => overview()?.channels ?? []}>
-                    {(ch: NotificationChannelView) => (
+                  <For<NotificationChannelView>
+                    each={() => overview()?.channels ?? []}
+                    by={(ch) =>
+                      `${ch.id}:${ch.name}:${ch.kind}:${ch.target_hint}:${ch.min_severity}:${ch.enabled}:${ch.last_sent_ms}:${ch.last_ok}`
+                    }
+                  >
+                    {(ch) => (
                       <tr>
                         <td>
                           <div style="font-weight: 600">{ch.name}</div>
@@ -512,8 +517,11 @@ export function AlertsTab() {
                   </tr>
                 </thead>
                 <tbody>
-                  <For each={() => overview()?.history ?? []}>
-                    {(ev: AlertEvent) => (
+                  <For<AlertEvent>
+                    each={() => overview()?.history ?? []}
+                    by={(ev) => `${ev.id}:${ev.ts_ms}:${ev.delivered_count}:${ev.failed_count}`}
+                  >
+                    {(ev) => (
                       <tr>
                         <td class="mono" style="font-size: 12px; white-space: nowrap">
                           {fmtAgo(ev.ts_ms)}

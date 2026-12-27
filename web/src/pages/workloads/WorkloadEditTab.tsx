@@ -337,11 +337,7 @@ export function WorkloadEditTab({
               </div>
             )}
           </Show>
-          <Show when={isVm}>
-          {() => <PciPassthroughPicker selected={pciPassthrough} />}
-        </Show>
-
-        <Show when={isOci}>
+          <Show when={isOci}>
             {() => (
               <div class="field">
                 <label class="field-label">Restart Policy</label>

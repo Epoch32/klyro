@@ -180,21 +180,7 @@ export function PublicReachabilitySection() {
               <div class="panel-sub">Keep domain records synced with a changing public IP.</div>
             </div>
           </div>
-          <Show when={() => isAdmin() && data()?.cloudflared.installed === false}>
-          {() => (
-            <div class="row" style="gap: 8px">
-              <button
-                type="button"
-                class="btn btn-primary btn-sm"
-                onClick={() => void installHostComponent("cloudflared")}
-              >
-                <Download size={12} />
-                <span>Install cloudflared</span>
-              </button>
-            </div>
-          )}
-        </Show>
-        <Show when={() => isAdmin() && data()?.cloudflared.installed !== false}>
+          <Show when={isAdmin}>
             {() => (
               <button
                 type="button"
@@ -217,7 +203,7 @@ export function PublicReachabilitySection() {
               <th>Provider</th>
               <th>Last IP</th>
               <th>Status</th>
-              <th style="width: 130px; text-align: right">Actions</th>
+              <th style="width: 170px; text-align: right">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -247,23 +233,20 @@ export function PublicReachabilitySection() {
                     )}
                   </td>
                   <td style="text-align: right">
-                    <Show when={() => isAdmin() && data()?.cloudflared.installed === false}>
-          {() => (
-            <div class="row" style="gap: 8px">
-              <button
-                type="button"
-                class="btn btn-primary btn-sm"
-                onClick={() => void installHostComponent("cloudflared")}
-              >
-                <Download size={12} />
-                <span>Install cloudflared</span>
-              </button>
-            </div>
-          )}
-        </Show>
-        <Show when={() => isAdmin() && data()?.cloudflared.installed !== false}>
+                    <Show when={isAdmin}>
                       {() => (
                         <div class="row" style="gap: 4px; justify-content: flex-end">
+                          <button
+                            type="button"
+                            class="btn btn-sm"
+                            disabled={busy}
+                            onClick={() => {
+                              editingDdns.set(d);
+                              ddnsModalOpen.set(true);
+                            }}
+                          >
+                            <span>Edit</span>
+                          </button>
                           <button
                             type="button"
                             class="btn btn-sm"

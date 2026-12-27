@@ -2,7 +2,7 @@
 
 Klyro ships in two bare-metal installation formats sharing the exact same `.deb` package set:
 
-> **Note on versions:** Releases may contain internal crates and packaged binaries with different version numbers, as unchanged components keep their prior version. As an end user, only the versions of the installed binaries/packages (`klyro-daemon`, `klyro-cli`, `klyro-worker`, `klyro-media`) matter — internal crate versions are for development only.
+> **Note on versions:** Releases may contain internal crates and packaged binaries with different version numbers, as unchanged components keep their prior version. As an end user, only the versions of the installed binaries/packages (`klyro-daemon`, `klyro-cli`, `klyro-worker`, `klyro-media`, `klyro-car`) matter — internal crate versions are for development only.
 
 ## 1. Build `.deb` Packages
 ```bash
@@ -13,6 +13,7 @@ Outputs to `dist/deb/`:
 - `klyro-cli` — `klyroctl` binary
 - `klyro-worker` — standalone remote Edge/GPU worker + `klyro-worker.service`
 - `klyro-media` — drop-in `klyro-ffmpeg` offload shim (`/usr/local/libexec/klyro/klyro-ffmpeg`)
+- `klyro-car` — Raspberry Pi 5 Car Companion with Bluetooth presence auto-lock (`/usr/bin/klyro-car`)
 
 ## 2. Install on Stock Debian (12/13)
 ```bash

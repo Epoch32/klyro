@@ -22,6 +22,8 @@ const DATA_FILES: &[&str] = &[
     "backups.json",
     "cloud-mounts.json",
     "alerts.json",
+    "auth/api_tokens.json",
+    "auth/guest_passes.json",
 ];
 
 use klyro_core::util::REINCARNATION_SYSTEM_PATHS as SYSTEM_FILES;
@@ -159,7 +161,14 @@ pub async fn apply_reincarnation_payload(
     // 3. Restore data_dir JSON configs (strict allowlist of filenames).
     for name in DATA_FILES {
         if let Some(content) = payload.data_files.get(*name) {
-            let secret = matches!(*name, "wireguard.json" | "lldap.json" | "router.json");
+            let secret = matches!(
+                *name,
+                "wireguard.json"
+                    | "lldap.json"
+                    | "router.json"
+                    | "auth/api_tokens.json"
+                    | "auth/guest_passes.json"
+            );
             write_atomic_file(&svc.data_dir.join(name), content, secret)?;
         }
     }
