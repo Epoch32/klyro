@@ -158,3 +158,21 @@ test("bindSelectValue syncs <select>.value when options hydrate asynchronously",
   await new Promise((r) => queueMicrotask(r));
   assert.equal(fakeSelect.value, "vlan20");
 });
+
+test("no TSX file uses currentTarget inside delegated onInput/onChange handlers", () => {
+  const offenders = [];
+  for (const file of walkSourceFiles(SRC_DIR).filter((f) => f.endsWith(".tsx"))) {
+    const lines = fs.readFileSync(file, "utf8").split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const window = lines.slice(i, i + 4).join(" ");
+      if (/\bon(Input|Change)\s*=\s*\{[^}]*currentTarget/.test(window) && /\bon(Input|Change)\s*=/.test(lines[i])) {
+        offenders.push(`${path.relative(WEB_ROOT, file)}:${i + 1}`);
+      }
+    }
+  }
+  assert.deepEqual(
+    offenders,
+    [],
+    `Visage delegates onInput/onChange (e.currentTarget is document); use e.target:\n${offenders.join("\n")}`
+  );
+});

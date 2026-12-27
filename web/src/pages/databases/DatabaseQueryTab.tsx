@@ -67,7 +67,7 @@ export function DatabaseQueryTab(props: Props) {
         style="width: 100%; resize: vertical; font-size: 13px"
         placeholder={() => defaultPlaceholder(props.db()?.engine)}
         value={query}
-        onInput={(e) => query.set((e.currentTarget as HTMLTextAreaElement).value)}
+        onInput={(e) => query.set((e.target as HTMLTextAreaElement).value)}
         onKeyDown={(e) => {
           if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
             e.preventDefault();

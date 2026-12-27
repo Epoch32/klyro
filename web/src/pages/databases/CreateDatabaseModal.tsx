@@ -10,6 +10,7 @@ import {
 import { Modal } from "../../components/Modal";
 import { taskDrawerOpen } from "../../store";
 import { fmtBytes } from "../../utils/format";
+import { bindSelectValue } from "../../utils/selectSync";
 
 interface Props {
   open: WritableSignal<boolean>;
@@ -121,8 +122,8 @@ export function CreateDatabaseModal(props: Props) {
               <span>Engine</span>
               <select
                 class="input"
-                value={engine}
-                onChange={(e) => applyPresetDefaults((e.currentTarget as HTMLSelectElement).value as DbEngine)}
+                ref={bindSelectValue(engine, props.presets)}
+                onChange={(e) => applyPresetDefaults((e.target as HTMLSelectElement).value as DbEngine)}
               >
                 <For<DbPreset> each={props.presets} by={(p) => p.engine}>
                   {(p) => <option value={p.engine}>{p.name}</option>}
@@ -133,8 +134,8 @@ export function CreateDatabaseModal(props: Props) {
               <span>Version</span>
               <select
                 class="input"
-                value={version}
-                onChange={(e) => version.set((e.currentTarget as HTMLSelectElement).value)}
+                ref={bindSelectValue(version, () => activePreset()?.versions || [])}
+                onChange={(e) => version.set((e.target as HTMLSelectElement).value)}
               >
                 <For<string> each={() => activePreset()?.versions || []} by={(v) => v}>
                   {(v) => <option value={v}>{v}</option>}
@@ -148,7 +149,7 @@ export function CreateDatabaseModal(props: Props) {
                 placeholder="orders-pg"
                 required
                 value={id}
-                onInput={(e) => id.set((e.currentTarget as HTMLInputElement).value)}
+                onInput={(e) => id.set((e.target as HTMLInputElement).value)}
               />
             </label>
             <label class="field">
@@ -157,7 +158,7 @@ export function CreateDatabaseModal(props: Props) {
                 class="input"
                 placeholder="Orders Primary"
                 value={name}
-                onInput={(e) => name.set((e.currentTarget as HTMLInputElement).value)}
+                onInput={(e) => name.set((e.target as HTMLInputElement).value)}
               />
             </label>
 
@@ -169,7 +170,7 @@ export function CreateDatabaseModal(props: Props) {
                     <input
                       class="input mono"
                       value={username}
-                      onInput={(e) => username.set((e.currentTarget as HTMLInputElement).value)}
+                      onInput={(e) => username.set((e.target as HTMLInputElement).value)}
                     />
                   </label>
                   <label class="field">
@@ -177,7 +178,7 @@ export function CreateDatabaseModal(props: Props) {
                     <input
                       class="input mono"
                       value={database}
-                      onInput={(e) => database.set((e.currentTarget as HTMLInputElement).value)}
+                      onInput={(e) => database.set((e.target as HTMLInputElement).value)}
                     />
                   </label>
                 </>
@@ -190,7 +191,7 @@ export function CreateDatabaseModal(props: Props) {
                 class="input mono"
                 placeholder="127.0.0.1"
                 value={hostBind}
-                onInput={(e) => hostBind.set((e.currentTarget as HTMLInputElement).value)}
+                onInput={(e) => hostBind.set((e.target as HTMLInputElement).value)}
               />
             </label>
             <label class="field">
@@ -202,7 +203,7 @@ export function CreateDatabaseModal(props: Props) {
                 max="65535"
                 placeholder={() => String(activePreset()?.default_port || 5432)}
                 value={port}
-                onInput={(e) => port.set((e.currentTarget as HTMLInputElement).value)}
+                onInput={(e) => port.set((e.target as HTMLInputElement).value)}
               />
             </label>
             <label class="field">
@@ -213,7 +214,7 @@ export function CreateDatabaseModal(props: Props) {
                 min="1"
                 max="64"
                 value={cpus}
-                onInput={(e) => cpus.set((e.currentTarget as HTMLInputElement).value)}
+                onInput={(e) => cpus.set((e.target as HTMLInputElement).value)}
               />
             </label>
             <label class="field">
@@ -224,7 +225,7 @@ export function CreateDatabaseModal(props: Props) {
                 min="128"
                 step="128"
                 value={memMib}
-                onInput={(e) => memMib.set((e.currentTarget as HTMLInputElement).value)}
+                onInput={(e) => memMib.set((e.target as HTMLInputElement).value)}
               />
             </label>
           </div>
@@ -235,8 +236,8 @@ export function CreateDatabaseModal(props: Props) {
                 <span>Storage Dataset (optional ZFS CoW branching)</span>
                 <select
                   class="input mono"
-                  value={zfsParent}
-                  onChange={(e) => zfsParent.set((e.currentTarget as HTMLSelectElement).value)}
+                  ref={bindSelectValue(zfsParent, props.zfsParents)}
+                  onChange={(e) => zfsParent.set((e.target as HTMLSelectElement).value)}
                 >
                   <option value="">Local directory (reflink copy on branch)</option>
                   <For<ZfsParentOption> each={props.zfsParents} by={(z) => z.name}>
@@ -256,7 +257,7 @@ export function CreateDatabaseModal(props: Props) {
               <input
                 type="checkbox"
                 checked={tlsEnabled}
-                onChange={(e) => tlsEnabled.set((e.currentTarget as HTMLInputElement).checked)}
+                onChange={(e) => tlsEnabled.set((e.target as HTMLInputElement).checked)}
               />
               <span>Enable Cluster PKI TLS</span>
             </label>
@@ -264,7 +265,7 @@ export function CreateDatabaseModal(props: Props) {
               <input
                 type="checkbox"
                 checked={autostart}
-                onChange={(e) => autostart.set((e.currentTarget as HTMLInputElement).checked)}
+                onChange={(e) => autostart.set((e.target as HTMLInputElement).checked)}
               />
               <span>Start on boot</span>
             </label>
@@ -272,7 +273,7 @@ export function CreateDatabaseModal(props: Props) {
               <input
                 type="checkbox"
                 checked={autoStartNow}
-                onChange={(e) => autoStartNow.set((e.currentTarget as HTMLInputElement).checked)}
+                onChange={(e) => autoStartNow.set((e.target as HTMLInputElement).checked)}
               />
               <span>Start immediately</span>
             </label>

@@ -419,7 +419,7 @@ export function DatabaseDetailPage() {
             <div class="row" style="justify-content: space-between; flex-wrap: wrap; gap: 8px">
               <div class="panel-title">Container Logs</div>
               <div class="row" style="gap: 8px">
-                <select class="input mono" value={logLines} onChange={(e) => { logLines.set((e.currentTarget as HTMLSelectElement).value); void refreshLogs(); }}>
+                <select class="input mono" value={logLines} onChange={(e) => { logLines.set((e.target as HTMLSelectElement).value); void refreshLogs(); }}>
                   <option value="80">80 lines</option>
                   <option value="160">160 lines</option>
                   <option value="400">400 lines</option>
@@ -444,25 +444,25 @@ export function DatabaseDetailPage() {
               <div class="form-grid">
                 <label class="field">
                   <span>Display Name</span>
-                  <input class="input" value={editName} onInput={(e) => editName.set((e.currentTarget as HTMLInputElement).value)} />
+                  <input class="input" value={editName} onInput={(e) => editName.set((e.target as HTMLInputElement).value)} />
                 </label>
                 <label class="field">
                   <span>Bind Address</span>
-                  <input class="input mono" value={editBind} onInput={(e) => editBind.set((e.currentTarget as HTMLInputElement).value)} />
+                  <input class="input mono" value={editBind} onInput={(e) => editBind.set((e.target as HTMLInputElement).value)} />
                 </label>
                 <label class="field">
                   <span>vCPUs</span>
-                  <input class="input mono" type="number" min="1" value={editCpus} onInput={(e) => editCpus.set((e.currentTarget as HTMLInputElement).value)} />
+                  <input class="input mono" type="number" min="1" value={editCpus} onInput={(e) => editCpus.set((e.target as HTMLInputElement).value)} />
                 </label>
                 <label class="field">
                   <span>Memory (MiB)</span>
-                  <input class="input mono" type="number" min="128" step="128" value={editMem} onInput={(e) => editMem.set((e.currentTarget as HTMLInputElement).value)} />
+                  <input class="input mono" type="number" min="128" step="128" value={editMem} onInput={(e) => editMem.set((e.target as HTMLInputElement).value)} />
                 </label>
                 <Show when={() => db()?.engine !== "valkey"}>
                   {() => (
                     <label class="field">
                       <span>Max Connections</span>
-                      <input class="input mono" type="number" min="10" value={editMaxConn} onInput={(e) => editMaxConn.set((e.currentTarget as HTMLInputElement).value)} />
+                      <input class="input mono" type="number" min="10" value={editMaxConn} onInput={(e) => editMaxConn.set((e.target as HTMLInputElement).value)} />
                     </label>
                   )}
                 </Show>
@@ -470,18 +470,18 @@ export function DatabaseDetailPage() {
                   {() => (
                     <label class="field">
                       <span>Maxmemory Policy</span>
-                      <input class="input mono" value={editPolicy} onInput={(e) => editPolicy.set((e.currentTarget as HTMLInputElement).value)} />
+                      <input class="input mono" value={editPolicy} onInput={(e) => editPolicy.set((e.target as HTMLInputElement).value)} />
                     </label>
                   )}
                 </Show>
               </div>
               <div class="row" style="gap: 16px; flex-wrap: wrap">
                 <label class="row" style="gap: 6px; cursor: pointer">
-                  <input type="checkbox" checked={editTls} onChange={(e) => editTls.set((e.currentTarget as HTMLInputElement).checked)} />
+                  <input type="checkbox" checked={editTls} onChange={(e) => editTls.set((e.target as HTMLInputElement).checked)} />
                   <span>Enable Cluster PKI TLS</span>
                 </label>
                 <label class="row" style="gap: 6px; cursor: pointer">
-                  <input type="checkbox" checked={editAutostart} onChange={(e) => editAutostart.set((e.currentTarget as HTMLInputElement).checked)} />
+                  <input type="checkbox" checked={editAutostart} onChange={(e) => editAutostart.set((e.target as HTMLInputElement).checked)} />
                   <span>Start on boot</span>
                 </label>
               </div>
@@ -499,7 +499,7 @@ export function DatabaseDetailPage() {
                 <section class="panel" style="border-color: var(--rose); gap: 10px">
                   <div class="panel-title">Danger Zone</div>
                   <label class="row" style="gap: 6px; cursor: pointer">
-                    <input type="checkbox" checked={purgeOnDelete} onChange={(e) => purgeOnDelete.set((e.currentTarget as HTMLInputElement).checked)} />
+                    <input type="checkbox" checked={purgeOnDelete} onChange={(e) => purgeOnDelete.set((e.target as HTMLInputElement).checked)} />
                     <span>Purge data directory / ZFS dataset on delete</span>
                   </label>
                   <button type="button" class="btn btn-sm" style="align-self: flex-start; border-color: var(--rose); color: var(--rose)" disabled={busy} onClick={() => void removeDb()}>

@@ -62,7 +62,7 @@ export function AuthSignInView() {
               type="text"
               autocomplete="username"
               value={username}
-              onInput={(e) => username.set((e.currentTarget as HTMLInputElement).value)}
+              onInput={(e) => username.set((e.target as HTMLInputElement).value)}
               required
             />
           </label>
@@ -73,7 +73,7 @@ export function AuthSignInView() {
               type="password"
               autocomplete="current-password"
               value={password}
-              onInput={(e) => password.set((e.currentTarget as HTMLInputElement).value)}
+              onInput={(e) => password.set((e.target as HTMLInputElement).value)}
               required
             />
           </label>

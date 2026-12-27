@@ -86,7 +86,7 @@ export function BranchDatabaseModal(props: Props) {
                 placeholder="orders-pg-pr42"
                 required
                 value={newId}
-                onInput={(e) => newId.set((e.currentTarget as HTMLInputElement).value)}
+                onInput={(e) => newId.set((e.target as HTMLInputElement).value)}
               />
             </label>
             <label class="field">
@@ -95,7 +95,7 @@ export function BranchDatabaseModal(props: Props) {
                 class="input"
                 placeholder="PR #42 Preview"
                 value={name}
-                onInput={(e) => name.set((e.currentTarget as HTMLInputElement).value)}
+                onInput={(e) => name.set((e.target as HTMLInputElement).value)}
               />
             </label>
           </div>
@@ -105,7 +105,7 @@ export function BranchDatabaseModal(props: Props) {
             <select
               class="input"
               value={ttlHours}
-              onChange={(e) => ttlHours.set((e.currentTarget as HTMLSelectElement).value)}
+              onChange={(e) => ttlHours.set((e.target as HTMLSelectElement).value)}
             >
               <option value="0">No expiration</option>
               <option value="1">1 hour</option>

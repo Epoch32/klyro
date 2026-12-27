@@ -108,7 +108,7 @@ export function DatabaseBackupsTab(props: Props) {
                 style="width: 200px"
                 placeholder="Notes (optional)"
                 value={notes}
-                onInput={(e) => notes.set((e.currentTarget as HTMLInputElement).value)}
+                onInput={(e) => notes.set((e.target as HTMLInputElement).value)}
               />
               <button
                 type="button"
