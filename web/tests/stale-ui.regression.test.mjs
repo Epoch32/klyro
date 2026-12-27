@@ -88,6 +88,7 @@ test("every <For> loop in TSX specifies an explicit by={...} key", () => {
 
 test("store.ts exposes SSE revision counters, logout cleanup, and router refresh", () => {
   const storeSrc = fs.readFileSync(path.join(SRC_DIR, "store.ts"), "utf8");
+  const revisionsSrc = fs.readFileSync(path.join(SRC_DIR, "store", "revisions.ts"), "utf8");
   for (const rev of [
     "hostRev",
     "networkingRev",
@@ -96,7 +97,13 @@ test("store.ts exposes SSE revision counters, logout cleanup, and router refresh
     "offloadsRev",
     "gamesRev"
   ]) {
-    assert.ok(storeSrc.includes(`export const ${rev}`), `store.ts missing ${rev}`);
+    assert.ok(revisionsSrc.includes(`export const ${rev}`), `store/revisions.ts missing ${rev}`);
+    assert.ok(
+      new RegExp(`export\\s*\\{[^}]*\\b${rev}\\b[^}]*\\}\\s*from\\s*["']\\./store/revisions["']`).test(
+        storeSrc
+      ),
+      `store.ts missing re-export of ${rev}`
+    );
   }
   assert.ok(storeSrc.includes("refreshRouter"), "store.ts must refresh router on networking updates");
   assert.ok(storeSrc.includes("export async function logout"), "store.ts missing logout handler");

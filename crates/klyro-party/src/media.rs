@@ -145,7 +145,7 @@ fn compute_resolution_info(vs: &FfprobeStream) -> MediaResolutionInfo {
         .display_aspect_ratio
         .as_deref()
         .and_then(|d| parse_ratio_pair(d, ':').map(|(n, den)| n / den))
-        .unwrap_or_else(|| if dw > 0 && dh > 0 { dw as f64 / dh as f64 } else { 16.0 / 9.0 });
+        .unwrap_or(if dw > 0 && dh > 0 { dw as f64 / dh as f64 } else { 16.0 / 9.0 });
     let dar = vs
         .display_aspect_ratio
         .clone()
