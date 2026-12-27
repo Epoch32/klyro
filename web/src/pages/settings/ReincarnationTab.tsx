@@ -1,10 +1,23 @@
-import { For, Show, signal } from "@epoch32/visage";
+import { computed, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
-import { Download, RotateCcw, Shield, Upload } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  FileText,
+  Lock,
+  RotateCcw,
+  Shield,
+  Unlock,
+  Upload
+} from "lucide-react";
 import { apiFetch as req } from "../../api";
+import { vaultApi, type VaultKeystoreStatus } from "../../api/vault";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { isAdmin, refreshCore } from "../../store";
-import { downloadBlob } from "../../utils/format";
+import { downloadBlob, fmtAgo } from "../../utils/format";
 import { bindSelectValue } from "../../utils/selectSync";
 
 interface RecoverySummary {
@@ -18,9 +31,34 @@ interface RecoverySummary {
   system_files: string[];
 }
 
+function fmtDelta(bundleVal: number, hostVal: number): string {
+  const diff = bundleVal - hostVal;
+  if (diff === 0) return "no change";
+  return diff > 0 ? `+${diff}` : `${diff}`;
+}
+
+function deltaClass(bundleVal: number, hostVal: number): string {
+  const diff = bundleVal - hostVal;
+  if (diff === 0) return "badge badge-muted mono";
+  return diff > 0 ? "badge badge-sage mono" : "badge badge-peach mono";
+}
+
+function fileCategory(file: string): string {
+  if (file.startsWith("auth/")) return "Auth & Passkeys";
+  if (["router.json", "firewall.json", "routes.json", "routes-config.json", "wireguard.json", "dns.json", "dns-filter.json"].includes(file)) {
+    return "Network & Ingress";
+  }
+  if (["backups.json", "cloud-mounts.json", "alerts.json"].includes(file)) {
+    return "Automation & Alerts";
+  }
+  return "System";
+}
+
 export function ReincarnationTab() {
   const status = signal<RecoverySummary | null>(null);
   const s3Routes = signal<string[]>([]);
+  const vault = signal<VaultKeystoreStatus | null>(null);
+  const showFiles = signal(false);
 
   const exportPass = signal("");
   const exportConfirm = signal("");
@@ -28,18 +66,37 @@ export function ReincarnationTab() {
   const exportBusy = signal(false);
 
   const restorePass = signal("");
-  const restoreBundle = signal<any | null>(null);
+  const restoreBundle = signal<unknown | null>(null);
   const restoreFilename = signal("");
   const preview = signal<RecoverySummary | null>(null);
   const restoreBusy = signal(false);
 
+  const exportPassMismatch = computed(
+    () => exportConfirm().length > 0 && exportPass() !== exportConfirm()
+  );
+
+  const groupedFiles = computed(() => {
+    const s = status();
+    if (!s) return [];
+    const groups = new Map<string, string[]>();
+    for (const f of [...s.data_files, ...s.system_files]) {
+      const cat = fileCategory(f);
+      const list = groups.get(cat) ?? [];
+      list.push(f);
+      groups.set(cat, list);
+    }
+    return Array.from(groups.entries()).map(([category, files]) => ({ category, files }));
+  });
+
   async function loadStatus() {
     try {
-      const res = await req<{ summary: RecoverySummary; s3_routes: string[] }>(
-        "/v1/system/recovery/status"
-      );
-      status.set(res.summary);
-      s3Routes.set(res.s3_routes ?? []);
+      const [rec, v] = await Promise.all([
+        req<{ summary: RecoverySummary; s3_routes: string[] }>("/v1/system/recovery/status"),
+        vaultApi.status().catch(() => null)
+      ]);
+      status.set(rec.summary);
+      s3Routes.set(rec.s3_routes ?? []);
+      if (v) vault.set(v);
     } catch {
       // ignore if non-admin
     }
@@ -63,7 +120,7 @@ export function ReincarnationTab() {
         ok: boolean;
         filename: string;
         uploaded_s3: string | null;
-        bundle: any;
+        bundle: unknown;
       }>("/v1/system/recovery/export", {
         method: "POST",
         body: JSON.stringify({
@@ -73,7 +130,6 @@ export function ReincarnationTab() {
       });
 
       downloadBlob(res.filename, JSON.stringify(res.bundle, null, 2), "application/json");
-
       exportPass.set("");
       exportConfirm.set("");
       toast.success(
@@ -81,8 +137,8 @@ export function ReincarnationTab() {
           ? `Downloaded ${res.filename} and synced to ${res.uploaded_s3}`
           : `Downloaded encrypted recovery bundle (${res.filename})`
       );
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to export recovery bundle");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to export recovery bundle");
     } finally {
       exportBusy.set(false);
     }
@@ -112,7 +168,7 @@ export function ReincarnationTab() {
       const ok = await askConfirm({
         title: "Restore full Klyro system backup?",
         description:
-          "Replaces all workloads, saved secrets, network/firewall/VPN/DNS rules, and web proxy settings with the contents of this backup.",
+          "Replaces workloads, Vault secrets, native users, passkeys, API tokens, network/firewall/VPN/DNS rules, and embedded ingress routes with this backup.",
         confirmLabel: "Restore System",
         danger: true
       });
@@ -138,8 +194,8 @@ export function ReincarnationTab() {
         await loadStatus();
         toast.success(`Restored system backup from '${res.summary.hostname}'`);
       }
-    } catch (err: any) {
-      toast.error(err?.message || "Recovery bundle decryption/restore failed");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Recovery bundle decryption/restore failed");
     } finally {
       restoreBusy.set(false);
     }
@@ -157,14 +213,38 @@ export function ReincarnationTab() {
     >
       {() => (
         <div style="display: flex; flex-direction: column; gap: 18px">
-          <section class="panel">
-            <div class="panel-header">
+          <section class="panel" style="gap: 14px">
+            <div class="panel-header" style="flex-wrap: wrap; gap: 8px">
               <div class="row" style="gap: 8px">
                 <Shield size={15} color="#b4a7e8" />
                 <div class="panel-title">Full System Backup &amp; Restore</div>
               </div>
-              <span class="badge badge-accent mono">Encrypted</span>
+              <div class="row" style="gap: 6px">
+                <Show when={() => vault() !== null}>
+                  {() => (
+                    <span class={() => (vault()!.sealed ? "badge badge-rose mono" : "badge badge-sage mono")}>
+                      {() => (vault()!.sealed ? <Lock size={11} /> : <Unlock size={11} />)}
+                      <span>{() => (vault()!.sealed ? "Vault Sealed" : "Vault Unsealed")}</span>
+                    </span>
+                  )}
+                </Show>
+                <span class="badge badge-accent mono">AES Encrypted</span>
+              </div>
             </div>
+
+            <Show when={() => Boolean(vault()?.sealed)}>
+              {() => (
+                <div
+                  class="row"
+                  style="gap: 8px; padding: 10px 14px; border-radius: 10px; background: rgba(244, 114, 134, 0.12); border: 1px solid rgba(244, 114, 134, 0.35); color: var(--rose, #f87171); font-size: 13px"
+                >
+                  <AlertTriangle size={15} />
+                  <span>
+                    Vault is currently sealed. Exported bundles will omit plaintext Vault secrets until unsealed.
+                  </span>
+                </div>
+              )}
+            </Show>
 
             <div class="kv-grid">
               <div class="kv-item">
@@ -184,7 +264,7 @@ export function ReincarnationTab() {
                 <span class="kv-val mono">{() => String(status()?.secrets ?? 0)}</span>
               </div>
               <div class="kv-item">
-                <span class="kv-key">Host Config Files</span>
+                <span class="kv-key">Config Files</span>
                 <span class="kv-val mono">
                   {() =>
                     String((status()?.data_files.length ?? 0) + (status()?.system_files.length ?? 0))
@@ -192,10 +272,50 @@ export function ReincarnationTab() {
                 </span>
               </div>
             </div>
+
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              style="align-self: flex-start"
+              onClick={() => showFiles.update((v) => !v)}
+            >
+              {() => (showFiles() ? <ChevronDown size={13} /> : <ChevronRight size={13} />)}
+              <FileText size={13} />
+              <span>Included files breakdown</span>
+            </button>
+
+            <Show when={showFiles}>
+              {() => (
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px">
+                  <For<{ category: string; files: string[] }>
+                    each={groupedFiles}
+                    by={(g) => g.category}
+                  >
+                    {(g) => (
+                      <div style="padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-alt, rgba(255,255,255,0.02))">
+                        <div class="field-label" style="margin-bottom: 6px">{g.category}</div>
+                        <div style="display: flex; flex-wrap: wrap; gap: 4px">
+                          <For<string> each={() => g.files} by={(f) => f}>
+                            {(f) => <span class="badge badge-muted mono" style="font-size: 11px">{f}</span>}
+                          </For>
+                        </div>
+                      </div>
+                    )}
+                  </For>
+                </div>
+              )}
+            </Show>
           </section>
 
-          <form class="panel" style="display: flex; flex-direction: column; gap: 14px" onSubmit={(e: Event) => void handleExport(e)}>
-            <div class="panel-title">Export Encrypted Backup</div>
+          <form
+            class="panel"
+            style="display: flex; flex-direction: column; gap: 14px"
+            onSubmit={(e: Event) => void handleExport(e)}
+          >
+            <div class="panel-header">
+              <div class="panel-title">Export Encrypted Backup</div>
+              <span class="panel-sub">Includes native users, passkeys, API tokens, ingress routes &amp; secrets</span>
+            </div>
             <div class="field-row">
               <div class="field">
                 <label class="field-label">Recovery Passphrase (8+ chars)</label>
@@ -234,8 +354,11 @@ export function ReincarnationTab() {
                 )}
               </Show>
             </div>
-            <div class="row" style="justify-content: flex-end">
-              <button type="submit" class="btn btn-primary" disabled={exportBusy}>
+            <div class="row" style="justify-content: space-between; align-items: center">
+              <span class="panel-sub" style="color: var(--rose, #f87171)">
+                {() => (exportPassMismatch() ? "Passphrases do not match." : "")}
+              </span>
+              <button type="submit" class="btn btn-primary" disabled={() => exportBusy() || exportPassMismatch()}>
                 <Download size={13} />
                 <span>{() => (exportBusy() ? "Encrypting…" : "Export Encrypted Bundle")}</span>
               </button>
@@ -268,24 +391,65 @@ export function ReincarnationTab() {
 
             <Show when={() => preview() !== null}>
               {() => (
-                <div class="kv-grid">
-                  <div class="kv-item">
-                    <span class="kv-key">Bundle Host</span>
-                    <span class="kv-val mono">{() => preview()!.hostname}</span>
-                  </div>
-                  <div class="kv-item">
-                    <span class="kv-key">Workloads / Secrets</span>
-                    <span class="kv-val mono">
-                      {() => `${preview()!.workloads} workloads · ${preview()!.secrets} secrets`}
-                    </span>
-                  </div>
-                  <div class="kv-item">
-                    <span class="kv-key">Config Files</span>
-                    <span class="kv-val mono">
+                <div style="display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(158, 209, 178, 0.35); background: var(--sage-soft)">
+                  <div class="row" style="gap: 8px; color: var(--sage); font-size: 13px; font-weight: 600">
+                    <CheckCircle2 size={15} />
+                    <span>
                       {() =>
-                        `${preview()!.data_files.length} data · ${preview()!.system_files.length} system`
+                        `Bundle verified — from '${preview()!.hostname}' (${fmtAgo(preview()!.created_at_ms)})`
                       }
                     </span>
+                  </div>
+                  <div class="kv-grid">
+                    <div class="kv-item">
+                      <span class="kv-key">Workloads</span>
+                      <span class="row" style="gap: 6px">
+                        <span class="kv-val mono">{() => String(preview()!.workloads)}</span>
+                        <span class={() => deltaClass(preview()!.workloads, status()?.workloads ?? 0)}>
+                          {() => fmtDelta(preview()!.workloads, status()?.workloads ?? 0)}
+                        </span>
+                      </span>
+                    </div>
+                    <div class="kv-item">
+                      <span class="kv-key">Vault Secrets</span>
+                      <span class="row" style="gap: 6px">
+                        <span class="kv-val mono">{() => String(preview()!.secrets)}</span>
+                        <span class={() => deltaClass(preview()!.secrets, status()?.secrets ?? 0)}>
+                          {() => fmtDelta(preview()!.secrets, status()?.secrets ?? 0)}
+                        </span>
+                      </span>
+                    </div>
+                    <div class="kv-item">
+                      <span class="kv-key">Offloads &amp; Providers</span>
+                      <span class="row" style="gap: 6px">
+                        <span class="kv-val mono">
+                          {() => `${preview()!.offloads} / ${preview()!.providers}`}
+                        </span>
+                        <span
+                          class={() =>
+                            deltaClass(
+                              preview()!.offloads + preview()!.providers,
+                              (status()?.offloads ?? 0) + (status()?.providers ?? 0)
+                            )
+                          }
+                        >
+                          {() =>
+                            fmtDelta(
+                              preview()!.offloads + preview()!.providers,
+                              (status()?.offloads ?? 0) + (status()?.providers ?? 0)
+                            )
+                          }
+                        </span>
+                      </span>
+                    </div>
+                    <div class="kv-item">
+                      <span class="kv-key">Config Files</span>
+                      <span class="kv-val mono">
+                        {() =>
+                          `${preview()!.data_files.length} data · ${preview()!.system_files.length} system`
+                        }
+                      </span>
+                    </div>
                   </div>
                 </div>
               )}
@@ -307,7 +471,7 @@ export function ReincarnationTab() {
                   onClick={() => void handleRestore(true)}
                 >
                   <Upload size={13} />
-                  <span>Verify &amp; Preview</span>
+                  <span>Verify &amp; Diff</span>
                 </button>
                 <button
                   type="button"

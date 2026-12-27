@@ -19,6 +19,7 @@ const DATA_FILES: &[&str] = &[
     "dns.json",
     "dns-filter.json",
     "auth/users.json",
+    "auth/passkeys.json",
     "backups.json",
     "cloud-mounts.json",
     "alerts.json",
