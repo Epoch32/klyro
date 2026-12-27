@@ -99,6 +99,15 @@ impl NativeUserStore {
         iat >= rec.sessions_valid_after
     }
 
+    pub fn get_auth_user(&self, username: &str) -> Option<AuthenticatedUser> {
+        let key = normalize_username(username)?;
+        self.users
+            .read()
+            .expect("users lock")
+            .get(&key)
+            .map(record_to_auth_user)
+    }
+
     pub fn verify_password(&self, username: &str, password: &str) -> Option<AuthenticatedUser> {
         let key = normalize_username(username)?;
         let rec = self.users.read().expect("users lock").get(&key).cloned()?;

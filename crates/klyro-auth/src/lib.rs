@@ -3,10 +3,12 @@ pub mod native;
 pub mod oidc;
 pub mod pass_types;
 pub mod passes;
+pub mod passkeys;
 pub mod rate_limit;
 pub mod rbac;
 pub mod session;
 
+pub use passkeys::PasskeyStore;
 pub use rate_limit::LoginRateLimiter;
 
 pub use domain::{
@@ -76,6 +78,7 @@ pub struct AuthState {
     pub signer: SessionSigner,
     pub tokens: ApiTokenStore,
     pub users: NativeUserStore,
+    pub passkeys: PasskeyStore,
     pub login_limiter: LoginRateLimiter,
     pub enforce_auth: bool,
     pub session_ttl_secs: u64,
@@ -92,6 +95,7 @@ impl AuthState {
             signer: SessionSigner::from_master_key_bytes(master_key),
             tokens: ApiTokenStore::default(),
             users: NativeUserStore::default(),
+            passkeys: PasskeyStore::default(),
             login_limiter: LoginRateLimiter::new(),
             enforce_auth,
             session_ttl_secs: DEFAULT_SESSION_TTL_SECS,
@@ -109,6 +113,7 @@ impl AuthState {
             signer: SessionSigner::from_master_key_bytes(master_key),
             tokens: ApiTokenStore::open(data_dir),
             users: NativeUserStore::open(data_dir),
+            passkeys: PasskeyStore::open(data_dir),
             login_limiter: LoginRateLimiter::new(),
             enforce_auth,
             session_ttl_secs: DEFAULT_SESSION_TTL_SECS,
@@ -534,7 +539,140 @@ async fn handle_verify(State(auth): State<AuthState>, headers: HeaderMap) -> Res
     }
 }
 
-/// Mounts native auth, forward-auth verify, and optional OIDC endpoints onto an Axum router.
+#[derive(Debug, Deserialize)]
+struct PasskeyRegFinishBody {
+    challenge_id: String,
+    credential: webauthn_rs::prelude::RegisterPublicKeyCredential,
+}
+
+#[derive(Debug, Deserialize)]
+struct PasskeyAuthStartBody {
+    username: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct PasskeyAuthFinishBody {
+    challenge_id: String,
+    credential: webauthn_rs::prelude::PublicKeyCredential,
+}
+
+async fn handle_passkey_list(State(auth): State<AuthState>, headers: HeaderMap) -> Response {
+    let caller = match auth.authenticate_headers(&headers) {
+        Ok(u) => u,
+        Err(e) => return err_json(e).into_response(),
+    };
+    let count = auth.passkeys.count_for(&caller.username);
+    (StatusCode::OK, Json(serde_json::json!({ "count": count }))).into_response()
+}
+
+async fn handle_passkey_clear(State(auth): State<AuthState>, headers: HeaderMap) -> Response {
+    let caller = match auth.authenticate_headers(&headers) {
+        Ok(u) => u,
+        Err(e) => return err_json(e).into_response(),
+    };
+    match auth.passkeys.clear_for(&caller.username) {
+        Ok(removed) => (StatusCode::OK, Json(serde_json::json!({ "removed": removed }))).into_response(),
+        Err(e) => err_json(e).into_response(),
+    }
+}
+
+async fn handle_passkey_reg_start(State(auth): State<AuthState>, headers: HeaderMap) -> Response {
+    let caller = match auth.authenticate_headers(&headers) {
+        Ok(u) => u,
+        Err(e) => return err_json(e).into_response(),
+    };
+    let (rp_id, rp_origin) = match passkeys::rp_from_headers(&headers) {
+        Ok(pair) => pair,
+        Err(e) => return err_json(e).into_response(),
+    };
+    match auth
+        .passkeys
+        .start_registration(&caller.username, &caller.username, &rp_id, &rp_origin)
+    {
+        Ok((cid, options)) => (
+            StatusCode::OK,
+            Json(serde_json::json!({ "challenge_id": cid, "options": options })),
+        )
+            .into_response(),
+        Err(e) => err_json(e).into_response(),
+    }
+}
+
+async fn handle_passkey_reg_finish(
+    State(auth): State<AuthState>,
+    headers: HeaderMap,
+    Json(body): Json<PasskeyRegFinishBody>,
+) -> Response {
+    let caller = match auth.authenticate_headers(&headers) {
+        Ok(u) => u,
+        Err(e) => return err_json(e).into_response(),
+    };
+    match auth
+        .passkeys
+        .finish_registration(&body.challenge_id, &caller.username, &body.credential)
+    {
+        Ok(count) => (StatusCode::OK, Json(serde_json::json!({ "count": count }))).into_response(),
+        Err(e) => err_json(e).into_response(),
+    }
+}
+
+async fn handle_passkey_auth_start(
+    State(auth): State<AuthState>,
+    headers: HeaderMap,
+    Json(body): Json<PasskeyAuthStartBody>,
+) -> Response {
+    let (rp_id, rp_origin) = match passkeys::rp_from_headers(&headers) {
+        Ok(pair) => pair,
+        Err(e) => return err_json(e).into_response(),
+    };
+    match auth
+        .passkeys
+        .start_authentication(&body.username, &rp_id, &rp_origin)
+    {
+        Ok((cid, options)) => (
+            StatusCode::OK,
+            Json(serde_json::json!({ "challenge_id": cid, "options": options })),
+        )
+            .into_response(),
+        Err(e) => err_json(e).into_response(),
+    }
+}
+
+async fn handle_passkey_auth_finish(
+    State(auth): State<AuthState>,
+    headers: HeaderMap,
+    Json(body): Json<PasskeyAuthFinishBody>,
+) -> Response {
+    let username = match auth
+        .passkeys
+        .finish_authentication(&body.challenge_id, &body.credential)
+    {
+        Ok(u) => u,
+        Err(e) => return err_json(e).into_response(),
+    };
+    let Some(user) = auth.users.get_auth_user(&username) else {
+        return err_json(AuthError::Unauthenticated).into_response();
+    };
+    let cookie = match issue_session_cookie(&auth, &user, is_https_request(&headers)) {
+        Ok(c) => c,
+        Err(e) => return err_json(e).into_response(),
+    };
+    let mut resp = (
+        StatusCode::OK,
+        Json(AuthStatusBody {
+            authenticated: true,
+            oidc_configured: auth.oidc.is_some(),
+            native_configured: auth.users.has_users(),
+            enforce_auth: auth.auth_required(),
+            user: Some(user),
+        }),
+    )
+        .into_response();
+    resp.headers_mut().insert(SET_COOKIE, cookie);
+    resp
+}
+
+/// Mounts native auth, passkeys, forward-auth verify, and optional OIDC endpoints onto an Axum router.
 pub fn auth_router(auth: AuthState) -> Router {
     Router::new()
         .route("/auth/login", get(handle_login))
@@ -550,6 +688,12 @@ pub fn auth_router(auth: AuthState) -> Router {
         )
         .route("/auth/native/password", post(handle_native_set_password))
         .route("/auth/native/users/{username}", delete(handle_native_delete_user))
+        .route("/auth/passkey/list", get(handle_passkey_list))
+        .route("/auth/passkey", delete(handle_passkey_clear))
+        .route("/auth/passkey/register/start", post(handle_passkey_reg_start))
+        .route("/auth/passkey/register/finish", post(handle_passkey_reg_finish))
+        .route("/auth/passkey/login/start", post(handle_passkey_auth_start))
+        .route("/auth/passkey/login/finish", post(handle_passkey_auth_finish))
         .with_state(auth)
 }
 

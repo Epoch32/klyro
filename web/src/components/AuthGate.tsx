@@ -1,5 +1,6 @@
 import { Show, signal } from "@epoch32/visage";
 import { bootstrapApp } from "../store";
+import { loginWithPasskey, passkeysSupported } from "../utils/passkeys";
 
 export function AuthConnectingView() {
   return (
@@ -43,6 +44,24 @@ export function AuthSignInView() {
       await bootstrapApp();
     } catch {
       error.set("Unable to reach Klyro authentication service.");
+    } finally {
+      busy.set(false);
+    }
+  };
+
+  const submitPasskey = async () => {
+    const u = username().trim();
+    if (!u) {
+      error.set("Enter your username first to sign in with a passkey.");
+      return;
+    }
+    error.set(null);
+    busy.set(true);
+    try {
+      await loginWithPasskey(u);
+      await bootstrapApp();
+    } catch (err) {
+      error.set(err instanceof Error ? err.message : "Passkey sign-in failed.");
     } finally {
       busy.set(false);
     }
@@ -93,6 +112,18 @@ export function AuthSignInView() {
             {() => (busy() ? "Signing in…" : "Sign in")}
           </button>
         </form>
+        <Show when={() => passkeysSupported()}>
+          {() => (
+            <button
+              class="btn btn-ghost"
+              type="button"
+              disabled={busy}
+              onClick={() => void submitPasskey()}
+            >
+              Sign in with Passkey
+            </button>
+          )}
+        </Show>
       </div>
     </main>
   );

@@ -3,6 +3,7 @@ import { toast } from "@epoch32/visage/ui";
 import { KeyRound, Plus, Trash2, User } from "lucide-react";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { auth, isAdmin } from "../../store";
+import { passkeysSupported, registerPasskey } from "../../utils/passkeys";
 
 interface NativeUser {
   username: string;
@@ -21,6 +22,34 @@ export function NativeUsersTab() {
   const creating = signal(false);
   const selfPassword = signal("");
   const updatingSelf = signal(false);
+  const passkeyCount = signal(0);
+  const passkeyBusy = signal(false);
+
+  async function refreshPasskeys() {
+    try {
+      const res = await fetch("/auth/passkey/list", { credentials: "same-origin" });
+      if (res.ok) {
+        const data = (await res.json()) as { count: number };
+        passkeyCount.set(data.count ?? 0);
+      }
+    } catch {
+      // ignore
+    }
+  }
+  void refreshPasskeys();
+
+  async function handleRegisterPasskey() {
+    passkeyBusy.set(true);
+    try {
+      const count = await registerPasskey();
+      passkeyCount.set(count);
+      toast.success("Passkey registered");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      passkeyBusy.set(false);
+    }
+  }
 
   async function refresh() {
     if (!isAdmin()) return;
@@ -142,6 +171,31 @@ export function NativeUsersTab() {
             {() => (updatingSelf() ? "Updating…" : "Update Password")}
           </button>
         </form>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <div class="row" style="gap: 8px">
+            <KeyRound size={15} color="var(--sage)" />
+            <span class="panel-title">Passkeys (WebAuthn)</span>
+            <span class="badge badge-muted mono">{() => `${passkeyCount()} registered`}</span>
+          </div>
+          <Show when={() => passkeysSupported()}>
+            {() => (
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                disabled={passkeyBusy}
+                onClick={() => void handleRegisterPasskey()}
+              >
+                {() => (passkeyBusy() ? "Waiting for key…" : "Register Passkey")}
+              </button>
+            )}
+          </Show>
+        </div>
+        <div class="panel-sub">
+          Use a hardware security key, Touch ID, Windows Hello, or password manager passkey to sign in.
+        </div>
       </section>
 
       <Show when={isAdmin}>
