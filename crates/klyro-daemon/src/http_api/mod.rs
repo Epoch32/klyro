@@ -3,6 +3,8 @@ mod backups;
 mod cloud_mounts;
 mod cluster;
 mod console;
+mod databases;
+mod databases_ops;
 mod disk_ops;
 mod display;
 mod dns_filter;
@@ -505,6 +507,7 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .merge(car::car_router())
         .merge(wallboard::wallboard_router())
         .merge(vault::vault_router())
+        .merge(databases::databases_router())
         .with_state(svc);
 
     api_routes.merge(auth_routes).fallback(serve_web_ui)

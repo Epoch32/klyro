@@ -19,6 +19,7 @@ futures-util = "0.3"
 libc = "0.2"
 klyro-auth.workspace = true
 klyro-core.workspace = true
+klyro-db.workspace = true
 klyro-games.workspace = true
 klyro-host-ops.workspace = true
 klyro-ingress.workspace = true

@@ -86,6 +86,7 @@ export const tokens = signal<ApiTokenItem[]>([]);
 export const secretPaths = signal<string[]>([]);
 
 import {
+  databasesRev,
   gamesRev,
   hostRev,
   networkingRev,
@@ -94,6 +95,7 @@ import {
   workloadsRev
 } from "./store/revisions";
 export {
+  databasesRev,
   gamesRev,
   hostRev,
   networkingRev,
@@ -204,6 +206,8 @@ export function connectEventStream(): void {
             offloadsRev.update((v) => v + 1);
           } else if (kind.startsWith("game")) {
             gamesRev.update((v) => v + 1);
+          } else if (kind.startsWith("db.")) {
+            databasesRev.update((v) => v + 1);
           } else if (kind.startsWith("pkg.") || kind.startsWith("install.") || kind.startsWith("service.")) {
             hostRev.update((v) => v + 1);
             void refreshHost();
@@ -224,6 +228,8 @@ export function connectEventStream(): void {
           hostRev.update((v) => v + 1);
         } else if (msg.scope === "games") {
           gamesRev.update((v) => v + 1);
+        } else if (msg.scope === "databases") {
+          databasesRev.update((v) => v + 1);
         } else if (msg.scope === "offloads") {
           void refreshCore();
           offloadsRev.update((v) => v + 1);

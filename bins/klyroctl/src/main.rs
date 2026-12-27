@@ -1,4 +1,5 @@
 mod auth_cmd;
+mod db_cmd;
 mod hostname_cmd;
 mod reincarnate_cmd;
 mod ui;
@@ -106,6 +107,12 @@ enum Commands {
     Auth {
         #[command(subcommand)]
         action: auth_cmd::AuthAction,
+    },
+    /// Inspect and control managed PostgreSQL, Valkey, and MariaDB databases.
+    #[command(visible_alias = "databases")]
+    Db {
+        #[command(subcommand)]
+        action: db_cmd::DbAction,
     },
     /// View or atomically change the node hostname, Caddy domain, and SSO URLs.
     Hostname {
@@ -502,6 +509,7 @@ async fn run(cli: Cli) -> Result<bool> {
             workload_cmd::run(client, action, json).await
         }
         Commands::Auth { action } => auth_cmd::run(action, json).await,
+        Commands::Db { action } => db_cmd::run(action, json).await,
         Commands::Hostname { action } => hostname_cmd::run(action, json).await,
         Commands::Restore {
             bundle,

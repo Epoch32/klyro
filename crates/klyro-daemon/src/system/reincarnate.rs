@@ -24,6 +24,7 @@ const DATA_FILES: &[&str] = &[
     "alerts.json",
     "auth/api_tokens.json",
     "auth/guest_passes.json",
+    "databases/registry.json",
 ];
 
 use klyro_core::util::REINCARNATION_SYSTEM_PATHS as SYSTEM_FILES;

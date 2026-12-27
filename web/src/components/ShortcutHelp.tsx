@@ -7,6 +7,7 @@ const SHORTCUTS: [string, string][] = [
   ["?", "Toggle Keyboard Shortcuts"],
   ["g then o", "Go to Overview"],
   ["g then w", "Go to Workloads"],
+  ["g then d", "Go to Databases"],
   ["g then m", "Go to Machines"],
   ["g then n", "Go to Networking"],
   ["g then s", "Go to Storage & Images"],

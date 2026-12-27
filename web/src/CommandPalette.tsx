@@ -228,6 +228,15 @@ export function CommandPalette() {
                         </CommandItem>
                         <CommandItem
                           class="v-cmd-item"
+                          value="Managed Databases"
+                          shortcut="g d"
+                          keywords={["postgres", "valkey", "redis", "mariadb", "sql", "branch", "backup"]}
+                          onSelect={() => go("/databases")}
+                        >
+                          Databases
+                        </CommandItem>
+                        <CommandItem
+                          class="v-cmd-item"
                           value="Machines"
                           shortcut="g m"
                           keywords={["nodes", "cluster", "raft", "servers"]}

@@ -15,6 +15,7 @@ comfy-table = "7"
 klyro-auth.workspace = true
 klyro-container.workspace = true
 klyro-core.workspace = true
+klyro-db.workspace = true
 klyro-proto.workspace = true
 klyro-vault.workspace = true
 owo-colors = { version = "4", features = ["supports-colors"] }

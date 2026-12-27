@@ -5,6 +5,7 @@ import {
   Activity,
   Box,
   Cloud,
+  Database,
   Film,
   Gamepad2,
   HardDrive,
@@ -24,6 +25,7 @@ import {
 } from "lucide-react";
 import type { ClusterNode, WorkloadItem } from "./api";
 import { CommandPalette } from "./CommandPalette";
+import { attachGlobalShortcuts } from "./components/AppShortcuts";
 import { AuthConnectingView, AuthSignInView } from "./components/AuthGate";
 import { ConfirmHost } from "./components/ConfirmDialog";
 import { resolvePublicRouteView } from "./components/PublicGate";
@@ -32,6 +34,12 @@ import { TaskDrawer } from "./components/TaskDrawer";
 import { VaultSealedPill, VaultUnlockModal } from "./components/VaultSealedBanner";
 const ConsolePage = lazy(() =>
   import("./pages/Console").then((m) => ({ default: m.ConsolePage }))
+);
+const DatabasesPage = lazy(() =>
+  import("./pages/Databases").then((m) => ({ default: m.DatabasesPage }))
+);
+const DatabaseDetailPage = lazy(() =>
+  import("./pages/databases/DatabaseDetailPage").then((m) => ({ default: m.DatabaseDetailPage }))
 );
 const FunctionsPage = lazy(() =>
   import("./pages/Functions").then((m) => ({ default: m.FunctionsPage }))
@@ -99,25 +107,6 @@ import {
 } from "./store";
 import { subscribeTelemetryChannel } from "./telemetryWs";
 
-function isTypingTarget(el: EventTarget | null): boolean {
-  if (!(el instanceof HTMLElement)) return false;
-  if (el.closest(".xterm") || el.closest(".term-body")) return true;
-  const tag = el.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
-}
-
-const NAV_CHORDS: Record<string, string> = {
-  o: "/",
-  m: "/nodes",
-  w: "/workloads",
-  g: "/games",
-  n: "/networking",
-  s: "/storage",
-  l: "/offload",
-  c: "/console",
-  ",": "/settings"
-};
-
 function Shell() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -126,51 +115,16 @@ function Shell() {
     window.scrollTo(0, 0);
   });
   onCleanup(subscribeTelemetryChannel("host", (snap) => host.set(snap)));
-
-  // Global keyboard navigation chords (`g` + key) & `?` shortcut help
-  let chordPending = false;
-  let chordTimer: ReturnType<typeof setTimeout> | null = null;
-
-  function onGlobalKey(e: KeyboardEvent) {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (isTypingTarget(e.target)) return;
-
-    if (e.key === "?") {
-      e.preventDefault();
-      shortcutsOpen.update((v) => !v);
-      return;
-    }
-    if (e.key === "Escape") {
-      if (mobileNavOpen()) mobileNavOpen.set(false);
-      return;
-    }
-
-    const k = e.key.toLowerCase();
-    if (!chordPending && k === "g") {
-      chordPending = true;
-      if (chordTimer) clearTimeout(chordTimer);
-      chordTimer = setTimeout(() => {
-        chordPending = false;
-      }, 900);
-      return;
-    }
-    if (chordPending) {
-      chordPending = false;
-      if (chordTimer) clearTimeout(chordTimer);
-      const target = NAV_CHORDS[k];
-      if (target) {
-        e.preventDefault();
-        mobileNavOpen.set(false);
-        navigate(target);
-      }
-    }
-  }
-
-  window.addEventListener("keydown", onGlobalKey);
-  onCleanup(() => {
-    window.removeEventListener("keydown", onGlobalKey);
-    if (chordTimer) clearTimeout(chordTimer);
-  });
+  onCleanup(
+    attachGlobalShortcuts(
+      navigate,
+      () => shortcutsOpen.update((v) => !v),
+      () => {
+        if (mobileNavOpen()) mobileNavOpen.set(false);
+      },
+      () => mobileNavOpen.set(false)
+    )
+  );
 
   const activeWorkloads = computed<WorkloadItem[]>(() =>
     workloads()
@@ -233,6 +187,12 @@ function Shell() {
             <Show when={() => workloads().length > 0}>
               {() => <span class="nav-count">{() => workloads().length}</span>}
             </Show>
+          </Link>
+          <Link href="/databases" class="nav-link" onClick={closeNav}>
+            <span class="nav-link-inner">
+              <Database size={15} strokeWidth={1.85} />
+              <span>Databases</span>
+            </span>
           </Link>
           <Link href="/nodes" class="nav-link" onClick={closeNav}>
             <span class="nav-link-inner">
@@ -518,6 +478,8 @@ function Shell() {
                     <Route path="/nodes/:id" component={NodeDetailPage} />
                     <Route path="/workloads" component={WorkloadsPage} />
                     <Route path="/workloads/:id" component={WorkloadDetailPage} />
+                    <Route path="/databases" component={DatabasesPage} />
+                    <Route path="/databases/:id" component={DatabaseDetailPage} />
                     <Route path="/games" component={GamesPage} />
                     <Route path="/games/:id" component={GameDetailPage} />
                     <Route path="/watch-party" component={WatchPartyPage} />

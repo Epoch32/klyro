@@ -25,6 +25,7 @@ members = [
     "crates/klyro-observatory",
     "crates/klyro-party",
     "crates/klyro-ingress",
+    "crates/klyro-db",
     "crates/klyro-daemon",
     "bins/klyroctl",
     "bins/klyro-worker",
@@ -83,3 +84,4 @@ klyro-nas = { path = "crates/klyro-nas" }
 klyro-observatory = { path = "crates/klyro-observatory" }
 klyro-party = { path = "crates/klyro-party" }
 klyro-ingress = { path = "crates/klyro-ingress" }
+klyro-db = { path = "crates/klyro-db" }

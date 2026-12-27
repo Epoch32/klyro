@@ -1860,6 +1860,7 @@ dependencies = [
  "klyro-auth",
  "klyro-container",
  "klyro-core",
+ "klyro-db",
  "klyro-engine-media",
  "klyro-engine-s3",
  "klyro-games",
@@ -1889,6 +1890,18 @@ dependencies = [
  "tower 0.5.3",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "klyro-db"
+version = "0.46.2"
+dependencies = [
+ "klyro-core",
+ "klyro-host-ops",
+ "klyro-vault",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -2214,6 +2227,7 @@ dependencies = [
  "klyro-auth",
  "klyro-container",
  "klyro-core",
+ "klyro-db",
  "klyro-proto",
  "klyro-vault",
  "owo-colors",
