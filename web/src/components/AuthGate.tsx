@@ -1,3 +1,6 @@
+import { Show, signal } from "@epoch32/visage";
+import { bootstrapApp } from "../store";
+
 export function AuthConnectingView() {
   return (
     <main class="auth-gate">
@@ -14,6 +17,34 @@ export function AuthConnectingView() {
 }
 
 export function AuthSignInView() {
+  const username = signal("");
+  const password = signal("");
+  const error = signal<string | null>(null);
+  const busy = signal(false);
+
+  const submitLogin = async (e: Event) => {
+    e.preventDefault();
+    error.set(null);
+    busy.set(true);
+    try {
+      const res = await fetch("/auth/native/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ username: username(), password: password() })
+      });
+      if (!res.ok) {
+        error.set("Invalid username or password.");
+        return;
+      }
+      await bootstrapApp();
+    } catch {
+      error.set("Unable to reach Klyro authentication service.");
+    } finally {
+      busy.set(false);
+    }
+  };
+
   return (
     <main class="auth-gate">
       <div class="auth-card">
@@ -23,9 +54,40 @@ export function AuthSignInView() {
         <div>
           <h1 class="page-title">Sign in to Klyro</h1>
         </div>
-        <a class="btn btn-primary" href="/auth/login?return_to=/">
-          Continue with Authelia →
-        </a>
+        <form style="display: flex; flex-direction: column; gap: 10px" onSubmit={submitLogin}>
+          <label class="field">
+            <span class="field-label">Username</span>
+            <input
+              class="input"
+              type="text"
+              autocomplete="username"
+              value={username}
+              onInput={(e) => username.set((e.currentTarget as HTMLInputElement).value)}
+              required
+            />
+          </label>
+          <label class="field">
+            <span class="field-label">Password</span>
+            <input
+              class="input"
+              type="password"
+              autocomplete="current-password"
+              value={password}
+              onInput={(e) => password.set((e.currentTarget as HTMLInputElement).value)}
+              required
+            />
+          </label>
+          <Show when={() => Boolean(error())}>
+            {() => (
+              <div class="panel-sub" style="color: var(--danger, #f87171)">
+                {error}
+              </div>
+            )}
+          </Show>
+          <button class="btn btn-primary" type="submit" disabled={busy}>
+            {() => (busy() ? "Signing in…" : "Sign in")}
+          </button>
+        </form>
       </div>
     </main>
   );

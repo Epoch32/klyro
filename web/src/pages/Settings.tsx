@@ -3,15 +3,15 @@ import { Tabs } from "@epoch32/visage/ui";
 import { createUrlTab } from "../utils/urlTab";
 import { AccessTokensTab } from "./settings/AccessTokensTab";
 import { ApplianceStackTab } from "./settings/ApplianceStackTab";
-import { AutheliaTab } from "./settings/AutheliaTab";
 import { ManifestsTab } from "./settings/ManifestsTab";
+import { NativeUsersTab } from "./settings/NativeUsersTab";
 import { ReincarnationTab } from "./settings/ReincarnationTab";
 import { VaultSecretsTab } from "./settings/VaultSecretsTab";
 
 export function SettingsPage() {
   const { tab: activeTab, setTab: setActiveTab } = createUrlTab("appliance", [
     "appliance",
-    "sso",
+    "users",
     "access",
     "vault",
     "recovery",
@@ -34,13 +34,13 @@ export function SettingsPage() {
           {
             value: "appliance",
             label: "Appliance Stack",
-            content: () => <ApplianceStackTab onOpenSso={() => setActiveTab("sso")} />
+            content: () => <ApplianceStackTab />
           },
           {
-            value: "sso",
-            label: "Identity & SSO",
+            value: "users",
+            label: "Users",
             content: () => (
-              <Show when={() => activeTab() === "sso"}>{() => <AutheliaTab />}</Show>
+              <Show when={() => activeTab() === "users"}>{() => <NativeUsersTab />}</Show>
             )
           },
           {

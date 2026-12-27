@@ -160,9 +160,6 @@ pub fn probe_host_services(kvm_available: bool) -> Vec<HostServiceInfo> {
     // (component_name, systemd_unit, display_label, binary_hint, optional)
     const SYSTEMD_UNITS: &[(&str, &str, &str, &str, bool)] = &[
         ("containerd", "containerd", "containerd OCI", "containerd", false),
-        ("caddy", "caddy", "Caddy HTTPS Proxy", "caddy", false),
-        ("authelia", "authelia", "Authelia OIDC", "authelia", false),
-        ("lldap", "lldap", "LLDAP Directory", "lldap", false),
         ("avahi-daemon", "avahi-daemon", "Avahi mDNS (.local)", "avahi-daemon", false),
         ("tailscale", "tailscaled", "Tailscale / Headscale", "tailscale", true),
         ("cloudflared", "klyro-cloudflared", "Cloudflare Tunnel", "cloudflared", true),

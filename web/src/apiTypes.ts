@@ -13,6 +13,7 @@ export interface AuthUser {
 export interface AuthMeResponse {
   authenticated: boolean;
   oidc_configured: boolean;
+  native_configured?: boolean;
   enforce_auth: boolean;
   user: AuthUser | null;
 }

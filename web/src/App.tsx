@@ -450,14 +450,14 @@ function Shell() {
                 </div>
               )}
             </Show>
-            <Show when={() => Boolean(auth()?.authenticated && !auth()?.oidc_configured)}>
+            <Show when={() => Boolean(auth()?.authenticated && !auth()?.native_configured)}>
               {() => (
                 <Link
-                  href="/settings"
+                  href="/settings?tab=users"
                   class="badge badge-warn"
                   style="text-decoration: none"
                 >
-                  <span>Bootstrap Mode — Configure SSO →</span>
+                  <span>Bootstrap Mode — Create Admin User →</span>
                 </Link>
               )}
             </Show>

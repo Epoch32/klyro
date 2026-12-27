@@ -1,10 +1,13 @@
 pub mod authelia;
 pub mod lldap;
+pub mod native;
 pub mod oidc;
 pub mod pass_types;
 pub mod passes;
 pub mod rbac;
 pub mod session;
+
+pub use native::{NativeUserPublic, NativeUserRecord, NativeUserStore};
 
 pub use passes::{
     CreateGuestPassRequest, GuestPassManager, GuestPassPublicInfo, GuestPassSessionClaims,
@@ -20,11 +23,11 @@ pub use oidc::{OidcClient, OidcConfig, OidcDiscovery, generate_pkce_s256};
 pub use rbac::{AuthenticatedUser, GroupRoleMapping, Role};
 pub use session::{ApiTokenRecord, ApiTokenStore, SESSION_COOKIE_NAME, SessionSigner};
 
-use axum::extract::{Query, State};
+use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::header::{AUTHORIZATION, COOKIE, LOCATION, SET_COOKIE};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -71,6 +74,7 @@ pub struct AuthState {
     pub oidc: Option<OidcClient>,
     pub signer: SessionSigner,
     pub tokens: ApiTokenStore,
+    pub users: NativeUserStore,
     pub enforce_auth: bool,
     pub session_ttl_secs: u64,
 }
@@ -85,6 +89,7 @@ impl AuthState {
             oidc: oidc_cfg.map(OidcClient::new),
             signer: SessionSigner::from_master_key_bytes(master_key),
             tokens: ApiTokenStore::default(),
+            users: NativeUserStore::default(),
             enforce_auth,
             session_ttl_secs: DEFAULT_SESSION_TTL_SECS,
         }
@@ -100,9 +105,15 @@ impl AuthState {
             oidc: oidc_cfg.map(OidcClient::new),
             signer: SessionSigner::from_master_key_bytes(master_key),
             tokens: ApiTokenStore::open(data_dir),
+            users: NativeUserStore::open(data_dir),
             enforce_auth,
             session_ttl_secs: DEFAULT_SESSION_TTL_SECS,
         }
+    }
+
+    /// True whenever OIDC enforcement is enabled or at least one native user exists.
+    pub fn auth_required(&self) -> bool {
+        self.enforce_auth || self.users.has_users()
     }
 
     /// Resolves the caller from `Authorization: Bearer kl_...` or the signed `klyro_session` cookie.
@@ -122,7 +133,7 @@ impl AuthState {
             return self.signer.verify(token);
         }
 
-        if !self.enforce_auth {
+        if !self.auth_required() {
             let is_bootstrap = self.oidc.is_none();
             return Ok(AuthenticatedUser {
                 sub: if is_bootstrap { "local-bootstrap" } else { "local-dev" }.into(),
@@ -183,8 +194,185 @@ struct CallbackQuery {
 struct AuthStatusBody {
     authenticated: bool,
     oidc_configured: bool,
+    native_configured: bool,
     enforce_auth: bool,
     user: Option<AuthenticatedUser>,
+}
+
+#[derive(Debug, Deserialize)]
+struct NativeLoginBody {
+    username: String,
+    password: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct NativeSetupBody {
+    username: String,
+    #[serde(default)]
+    display_name: String,
+    password: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct NativeCreateUserBody {
+    username: String,
+    #[serde(default)]
+    display_name: String,
+    #[serde(default = "default_viewer_role")]
+    role: Role,
+    password: String,
+}
+
+fn default_viewer_role() -> Role {
+    Role::Viewer
+}
+
+#[derive(Debug, Deserialize)]
+struct NativePasswordBody {
+    #[serde(default)]
+    username: Option<String>,
+    password: String,
+}
+
+fn is_https_request(headers: &HeaderMap) -> bool {
+    headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|p| p.eq_ignore_ascii_case("https"))
+}
+
+fn issue_session_cookie(auth: &AuthState, user: &AuthenticatedUser, secure: bool) -> Result<HeaderValue, AuthError> {
+    let cookie_val = auth.signer.issue(user, auth.session_ttl_secs)?;
+    let secure_attr = if secure { "; Secure" } else { "" };
+    let set_cookie = format!(
+        "{SESSION_COOKIE_NAME}={cookie_val}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}{secure_attr}",
+        auth.session_ttl_secs
+    );
+    HeaderValue::from_str(&set_cookie).map_err(|_| AuthError::Internal("invalid cookie header".into()))
+}
+
+async fn handle_native_login(
+    State(auth): State<AuthState>,
+    headers: HeaderMap,
+    Json(body): Json<NativeLoginBody>,
+) -> Response {
+    let Some(user) = auth.users.verify_password(&body.username, &body.password) else {
+        return err_json(AuthError::Unauthenticated).into_response();
+    };
+    let cookie = match issue_session_cookie(&auth, &user, is_https_request(&headers)) {
+        Ok(c) => c,
+        Err(e) => return err_json(e).into_response(),
+    };
+    let mut resp = (
+        StatusCode::OK,
+        Json(AuthStatusBody {
+            authenticated: true,
+            oidc_configured: auth.oidc.is_some(),
+            native_configured: auth.users.has_users(),
+            enforce_auth: auth.auth_required(),
+            user: Some(user),
+        }),
+    )
+        .into_response();
+    resp.headers_mut().insert(SET_COOKIE, cookie);
+    resp
+}
+
+async fn handle_native_setup(
+    State(auth): State<AuthState>,
+    headers: HeaderMap,
+    Json(body): Json<NativeSetupBody>,
+) -> Response {
+    if auth.users.has_users() {
+        return err_json(AuthError::Forbidden("native auth already initialized".into()))
+            .into_response();
+    }
+    if let Err(e) = auth
+        .users
+        .create_user(&body.username, &body.display_name, Role::Admin, &body.password)
+    {
+        return err_json(e).into_response();
+    }
+    let Some(user) = auth.users.verify_password(&body.username, &body.password) else {
+        return err_json(AuthError::Internal("failed to load newly created user".into()))
+            .into_response();
+    };
+    let cookie = match issue_session_cookie(&auth, &user, is_https_request(&headers)) {
+        Ok(c) => c,
+        Err(e) => return err_json(e).into_response(),
+    };
+    let mut resp = (
+        StatusCode::CREATED,
+        Json(AuthStatusBody {
+            authenticated: true,
+            oidc_configured: auth.oidc.is_some(),
+            native_configured: true,
+            enforce_auth: true,
+            user: Some(user),
+        }),
+    )
+        .into_response();
+    resp.headers_mut().insert(SET_COOKIE, cookie);
+    resp
+}
+
+async fn handle_native_list_users(State(auth): State<AuthState>, headers: HeaderMap) -> Response {
+    if let Err(e) = auth.authorize(&headers, Role::Admin) {
+        return e.into_response();
+    }
+    (StatusCode::OK, Json(serde_json::json!({ "users": auth.users.list() }))).into_response()
+}
+
+async fn handle_native_create_user(
+    State(auth): State<AuthState>,
+    headers: HeaderMap,
+    Json(body): Json<NativeCreateUserBody>,
+) -> Response {
+    if let Err(e) = auth.authorize(&headers, Role::Admin) {
+        return e.into_response();
+    }
+    match auth
+        .users
+        .create_user(&body.username, &body.display_name, body.role, &body.password)
+    {
+        Ok(u) => (StatusCode::CREATED, Json(u)).into_response(),
+        Err(e) => err_json(e).into_response(),
+    }
+}
+
+async fn handle_native_set_password(
+    State(auth): State<AuthState>,
+    headers: HeaderMap,
+    Json(body): Json<NativePasswordBody>,
+) -> Response {
+    let caller = match auth.authenticate_headers(&headers) {
+        Ok(u) => u,
+        Err(e) => return err_json(e).into_response(),
+    };
+    let target = body.username.as_deref().unwrap_or(&caller.username);
+    if target != caller.username && !caller.role.satisfies(Role::Admin) {
+        return err_json(AuthError::Forbidden("cannot change another user's password".into()))
+            .into_response();
+    }
+    match auth.users.set_password(target, &body.password) {
+        Ok(()) => (StatusCode::OK, Json(serde_json::json!({ "updated": true }))).into_response(),
+        Err(e) => err_json(e).into_response(),
+    }
+}
+
+async fn handle_native_delete_user(
+    State(auth): State<AuthState>,
+    headers: HeaderMap,
+    AxumPath(username): AxumPath<String>,
+) -> Response {
+    if let Err(e) = auth.authorize(&headers, Role::Admin) {
+        return e.into_response();
+    }
+    match auth.users.delete_user(&username) {
+        Ok(true) => (StatusCode::OK, Json(serde_json::json!({ "deleted": true }))).into_response(),
+        Ok(false) => (StatusCode::NOT_FOUND, Json(serde_json::json!({ "error": "user not found" }))).into_response(),
+        Err(e) => err_json(e).into_response(),
+    }
 }
 
 async fn handle_login(
@@ -248,13 +436,16 @@ async fn handle_logout() -> Response {
 }
 
 async fn handle_me(State(auth): State<AuthState>, headers: HeaderMap) -> Response {
+    let native_configured = auth.users.has_users();
+    let enforce_auth = auth.auth_required();
     match auth.authenticate_headers(&headers) {
         Ok(user) => (
             StatusCode::OK,
             Json(AuthStatusBody {
                 authenticated: true,
                 oidc_configured: auth.oidc.is_some(),
-                enforce_auth: auth.enforce_auth,
+                native_configured,
+                enforce_auth,
                 user: Some(user),
             }),
         )
@@ -264,7 +455,8 @@ async fn handle_me(State(auth): State<AuthState>, headers: HeaderMap) -> Respons
             Json(AuthStatusBody {
                 authenticated: false,
                 oidc_configured: auth.oidc.is_some(),
-                enforce_auth: auth.enforce_auth,
+                native_configured,
+                enforce_auth,
                 user: None,
             }),
         )
@@ -272,13 +464,21 @@ async fn handle_me(State(auth): State<AuthState>, headers: HeaderMap) -> Respons
     }
 }
 
-/// Mounts `/auth/login`, `/auth/callback`, `/auth/logout`, and `/auth/me` onto an Axum router.
+/// Mounts OIDC and native auth endpoints onto an Axum router.
 pub fn auth_router(auth: AuthState) -> Router {
     Router::new()
         .route("/auth/login", get(handle_login))
         .route("/auth/callback", get(handle_callback))
         .route("/auth/logout", post(handle_logout))
         .route("/auth/me", get(handle_me))
+        .route("/auth/native/login", post(handle_native_login))
+        .route("/auth/native/setup", post(handle_native_setup))
+        .route(
+            "/auth/native/users",
+            get(handle_native_list_users).post(handle_native_create_user),
+        )
+        .route("/auth/native/password", post(handle_native_set_password))
+        .route("/auth/native/users/{username}", delete(handle_native_delete_user))
         .with_state(auth)
 }
 

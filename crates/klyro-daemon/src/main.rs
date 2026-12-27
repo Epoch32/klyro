@@ -82,6 +82,7 @@ async fn main() -> Result<()> {
     klyro_daemon::system::spawn_microseg_monitor(svc.clone());
     klyro_daemon::system::spawn_sleep_guardian(svc.clone());
     klyro_daemon::system::spawn_wake_packet_guardian(svc.clone());
+    klyro_daemon::system::spawn_embedded_ingress(svc.clone(), args.http_listen);
 
     // 1. REST status/health API
     let http_router = build_http_router(svc.clone());

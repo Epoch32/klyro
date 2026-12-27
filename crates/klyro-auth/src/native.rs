@@ -1,0 +1,379 @@
+use crate::rbac::{AuthenticatedUser, Role};
+use crate::AuthError;
+use rand::RngCore;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Stored user record in `<data_dir>/auth/users.json`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NativeUserRecord {
+    pub username: String,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default = "default_role")]
+    pub role: Role,
+    pub password_hash: String,
+    #[serde(default)]
+    pub created_at_ms: u64,
+}
+
+fn default_role() -> Role {
+    Role::Viewer
+}
+
+/// Public user view (never exposes `password_hash`).
+#[derive(Debug, Clone, Serialize)]
+pub struct NativeUserPublic {
+    pub username: String,
+    pub display_name: String,
+    pub role: Role,
+    pub created_at_ms: u64,
+}
+
+impl From<&NativeUserRecord> for NativeUserPublic {
+    fn from(r: &NativeUserRecord) -> Self {
+        Self {
+            username: r.username.clone(),
+            display_name: r.display_name.clone(),
+            role: r.role,
+            created_at_ms: r.created_at_ms,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct UsersFile {
+    #[serde(default)]
+    users: BTreeMap<String, NativeUserRecord>,
+}
+
+/// File-backed native user store compatible with `<data_dir>/auth/users.json`.
+#[derive(Clone, Default)]
+pub struct NativeUserStore {
+    path: Option<PathBuf>,
+    users: Arc<RwLock<BTreeMap<String, NativeUserRecord>>>,
+}
+
+impl NativeUserStore {
+    pub fn open(data_dir: &Path) -> Self {
+        let path = data_dir.join("auth").join("users.json");
+        let users = fs::read_to_string(&path)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<UsersFile>(&raw).ok())
+            .map(|f| f.users)
+            .unwrap_or_default();
+        Self {
+            path: Some(path),
+            users: Arc::new(RwLock::new(users)),
+        }
+    }
+
+    pub fn has_users(&self) -> bool {
+        !self.users.read().expect("users lock").is_empty()
+    }
+
+    pub fn list(&self) -> Vec<NativeUserPublic> {
+        self.users
+            .read()
+            .expect("users lock")
+            .values()
+            .map(NativeUserPublic::from)
+            .collect()
+    }
+
+    pub fn verify_password(&self, username: &str, password: &str) -> Option<AuthenticatedUser> {
+        let key = normalize_username(username)?;
+        let rec = self.users.read().expect("users lock").get(&key).cloned()?;
+        if !verify_password_hash(&rec.password_hash, password) {
+            return None;
+        }
+        Some(record_to_auth_user(&rec))
+    }
+
+    pub fn create_user(
+        &self,
+        username: &str,
+        display_name: &str,
+        role: Role,
+        password: &str,
+    ) -> Result<NativeUserPublic, AuthError> {
+        let key = normalize_username(username)
+            .ok_or_else(|| AuthError::Internal("invalid username".into()))?;
+        if password.len() < 8 {
+            return Err(AuthError::Internal(
+                "password must be at least 8 characters".into(),
+            ));
+        }
+        let rec = NativeUserRecord {
+            username: key.clone(),
+            display_name: if display_name.trim().is_empty() {
+                key.clone()
+            } else {
+                display_name.trim().to_string()
+            },
+            role,
+            password_hash: hash_password(password),
+            created_at_ms: now_unix_ms(),
+        };
+        let mut map = self.users.write().expect("users lock");
+        if map.contains_key(&key) {
+            return Err(AuthError::Internal(format!("user '{key}' already exists")));
+        }
+        map.insert(key, rec.clone());
+        self.persist_locked(&map)?;
+        Ok(NativeUserPublic::from(&rec))
+    }
+
+    pub fn set_password(&self, username: &str, password: &str) -> Result<(), AuthError> {
+        let key = normalize_username(username)
+            .ok_or_else(|| AuthError::Internal("invalid username".into()))?;
+        if password.len() < 8 {
+            return Err(AuthError::Internal(
+                "password must be at least 8 characters".into(),
+            ));
+        }
+        let mut map = self.users.write().expect("users lock");
+        let rec = map
+            .get_mut(&key)
+            .ok_or_else(|| AuthError::Internal(format!("user '{key}' not found")))?;
+        rec.password_hash = hash_password(password);
+        self.persist_locked(&map)
+    }
+
+    pub fn delete_user(&self, username: &str) -> Result<bool, AuthError> {
+        let Some(key) = normalize_username(username) else {
+            return Ok(false);
+        };
+        let mut map = self.users.write().expect("users lock");
+        if map.len() <= 1 && map.contains_key(&key) {
+            return Err(AuthError::Internal("cannot delete the last user".into()));
+        }
+        let removed = map.remove(&key).is_some();
+        if removed {
+            self.persist_locked(&map)?;
+        }
+        Ok(removed)
+    }
+
+    fn persist_locked(
+        &self,
+        users: &BTreeMap<String, NativeUserRecord>,
+    ) -> Result<(), AuthError> {
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| AuthError::Internal(format!("create auth dir: {e}")))?;
+        }
+        let payload = serde_json::to_string_pretty(&UsersFile {
+            users: users.clone(),
+        })
+        .map_err(|e| AuthError::Internal(format!("serialize users: {e}")))?;
+        let tmp = path.with_extension("json.tmp");
+        fs::write(&tmp, payload.as_bytes())
+            .map_err(|e| AuthError::Internal(format!("write users temp file: {e}")))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
+        }
+        fs::rename(&tmp, path).map_err(|e| AuthError::Internal(format!("rename users file: {e}")))
+    }
+}
+
+pub fn record_to_auth_user(rec: &NativeUserRecord) -> AuthenticatedUser {
+    let groups = match rec.role {
+        Role::Admin => vec!["klyro-admins".into()],
+        Role::Operator => vec!["klyro-operators".into()],
+        Role::Viewer => vec!["klyro-viewers".into()],
+    };
+    AuthenticatedUser {
+        sub: format!("native:{}", rec.username),
+        username: rec.username.clone(),
+        email: format!("{}@local", rec.username),
+        role: rec.role,
+        groups,
+        auth_method: "native".into(),
+    }
+}
+
+fn normalize_username(raw: &str) -> Option<String> {
+    let u = raw.trim().to_ascii_lowercase();
+    if u.is_empty() || u.len() > 64 {
+        return None;
+    }
+    if !u
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
+    {
+        return None;
+    }
+    Some(u)
+}
+
+fn hash_password(password: &str) -> String {
+    let mut salt = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut salt);
+    let salt_hex = hex_encode(&salt);
+    let digest = sha256_hex_salted(&salt, password);
+    format!("v1:{salt_hex}:{digest}")
+}
+
+fn sha256_hex_salted(salt: &[u8], password: &str) -> String {
+    let mut h = Sha256::new();
+    h.update(salt);
+    h.update(b":");
+    h.update(password.as_bytes());
+    hex_encode(&h.finalize())
+}
+
+fn verify_password_hash(stored: &str, password: &str) -> bool {
+    let mut parts = stored.split(':');
+    let (Some(ver), Some(salt_hex), Some(expected_hex), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    if ver != "v1" || expected_hex.len() != 64 {
+        return false;
+    }
+    let Some(salt_bytes) = hex_decode(salt_hex) else {
+        return false;
+    };
+    // Accept common v1 salted SHA-256 encodings for compatibility with pre-existing users.json.
+    let candidates = [
+        {
+            let mut h = Sha256::new();
+            h.update(&salt_bytes);
+            h.update(b":");
+            h.update(password.as_bytes());
+            hex_encode(&h.finalize())
+        },
+        {
+            let mut h = Sha256::new();
+            h.update(&salt_bytes);
+            h.update(password.as_bytes());
+            hex_encode(&h.finalize())
+        },
+        {
+            let mut h = Sha256::new();
+            h.update(salt_hex.as_bytes());
+            h.update(b":");
+            h.update(password.as_bytes());
+            hex_encode(&h.finalize())
+        },
+        {
+            let mut h = Sha256::new();
+            h.update(salt_hex.as_bytes());
+            h.update(password.as_bytes());
+            hex_encode(&h.finalize())
+        },
+    ];
+    candidates
+        .iter()
+        .any(|cand| ct_eq(cand.as_bytes(), expected_hex.as_bytes()))
+}
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    const LUT: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(LUT[(b >> 4) as usize] as char);
+        out.push(LUT[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+fn hex_decode(s: &str) -> Option<Vec<u8>> {
+    if s.len() % 2 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(s.len() / 2);
+    let bytes = s.as_bytes();
+    for pair in bytes.chunks_exact(2) {
+        let hi = (pair[0] as char).to_digit(16)?;
+        let lo = (pair[1] as char).to_digit(16)?;
+        out.push(((hi << 4) | lo) as u8);
+    }
+    Some(out)
+}
+
+fn now_unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::AuthState;
+    use axum::http::HeaderMap;
+
+    #[test]
+    fn native_user_store_persists_and_enforces_auth_over_bootstrap() {
+        let dir = std::env::temp_dir().join(format!(
+            "klyro_native_auth_{}_{}",
+            std::process::id(),
+            crate::session::random_hex_secret(4)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+
+        let auth = AuthState::open(&dir, b"master-key-test", None, false);
+        assert!(!auth.auth_required());
+        // Before any user exists, bootstrap is still allowed when enforce_auth=false.
+        assert!(auth.authenticate_headers(&HeaderMap::new()).is_ok());
+
+        let created = auth
+            .users
+            .create_user("Hazel", "Hazel", Role::Admin, "correct-horse-battery")
+            .unwrap();
+        assert_eq!(created.username, "hazel");
+        assert_eq!(created.role, Role::Admin);
+        assert!(auth.auth_required());
+        // Once a native user exists, unauthenticated requests are rejected!
+        assert!(auth.authenticate_headers(&HeaderMap::new()).is_err());
+
+        let public_json = serde_json::to_string(&created).unwrap();
+        assert!(!public_json.contains("password_hash"));
+
+        // Reopen simulates daemon restart.
+        let reopened = AuthState::open(&dir, b"master-key-test", None, false);
+        assert!(reopened.auth_required());
+        let user = reopened
+            .users
+            .verify_password("hazel", "correct-horse-battery")
+            .expect("valid password must verify");
+        assert_eq!(user.role, Role::Admin);
+        assert_eq!(user.auth_method, "native");
+        assert!(reopened.users.verify_password("hazel", "wrong").is_none());
+        assert!(reopened.users.delete_user("hazel").is_err());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let meta = fs::metadata(dir.join("auth").join("users.json")).unwrap();
+            assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

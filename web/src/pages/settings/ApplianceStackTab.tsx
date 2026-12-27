@@ -294,18 +294,6 @@ export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
               <RefreshCw size={12} />
               <span>Re-scan</span>
             </button>
-            <Show when={isAdmin}>
-              {() => (
-                <button
-                  type="button"
-                  class={() => (ssoActive() ? "btn btn-sm" : "btn btn-primary btn-sm")}
-                  onClick={() => httpsModalOpen.set(true)}
-                >
-                  <ShieldCheck size={12} />
-                  <span>{() => (ssoActive() ? "HTTPS Setup" : "Configure HTTPS & SSO")}</span>
-                </button>
-              )}
-            </Show>
             <Show when={() => isAdmin() && missingComponents().length > 0}>
               {() => (
                 <button

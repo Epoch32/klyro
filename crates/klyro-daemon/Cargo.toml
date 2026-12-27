@@ -21,6 +21,7 @@ klyro-auth.workspace = true
 klyro-core.workspace = true
 klyro-games.workspace = true
 klyro-host-ops.workspace = true
+klyro-ingress.workspace = true
 klyro-nas.workspace = true
 klyro-observatory.workspace = true
 klyro-party.workspace = true
