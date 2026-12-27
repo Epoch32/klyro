@@ -32,7 +32,7 @@ function parsePublicPassRoute(): { id: string; key: string } | null {
   return { id: decodeURIComponent(m[1]), key: qs.get("key") || "" };
 }
 
-/** Renders capability-scoped public routes (`/party/:id?invite=...`, `/tv?key=...`) without Authelia login. */
+/** Renders capability-scoped public routes (`/party/:id?invite=...`, `/tv?key=...`) without Klyro login. */
 export function resolvePublicRouteView() {
   const publicParty = parsePublicPartyRoute();
   if (publicParty) {

@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "OIDC (Authelia) Relying Party, PKCE S256, signed HttpOnly sessions, scoped API tokens, and RBAC for Klyro."
+description = "Native user auth, signed HttpOnly sessions, scoped API tokens, Guest Passes, optional OIDC, and RBAC for Klyro."
 
 [dependencies]
 axum.workspace = true

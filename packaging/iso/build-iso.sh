@@ -59,13 +59,6 @@ fuse3
 openssh-server
 EOF
 
-# Bundle official Authelia .deb (set KLYRO_BUNDLE_AUTHELIA=0 to disable)
-if [[ "${KLYRO_BUNDLE_AUTHELIA:-1}" == "1" ]]; then
-  "${ROOT_DIR}/packaging/authelia/fetch-authelia-deb.sh" "${KLYRO_AUTHELIA_VERSION:-4.38.18}" "${ARCH}"
-  cp "${DEB_DIR}"/authelia_*.deb config/packages.chroot/
-  cp "${ROOT_DIR}/packaging/authelia/authelia.service" config/includes.chroot/lib/systemd/system/authelia.service
-fi
-
 # Bundle Cloud Hypervisor static VMM + firmware .deb (set KLYRO_BUNDLE_CLOUD_HYPERVISOR=0 to disable)
 if [[ "${KLYRO_BUNDLE_CLOUD_HYPERVISOR:-1}" == "1" ]]; then
   "${ROOT_DIR}/packaging/cloud-hypervisor/fetch-cloud-hypervisor-deb.sh" \

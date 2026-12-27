@@ -92,7 +92,11 @@ pub async fn run_restore(
             continue;
         }
         let target = data_dir.join(name);
-        write_atomic(&target, content, matches!(name.as_str(), "wireguard.json" | "lldap.json" | "router.json"))?;
+        write_atomic(
+            &target,
+            content,
+            matches!(name.as_str(), "wireguard.json" | "auth/users.json" | "router.json"),
+        )?;
     }
 
     for (sys_path, is_secret) in ALLOWED_SYSTEM_PATHS {
@@ -106,7 +110,7 @@ pub async fn run_restore(
     write_atomic(&stage_path, &String::from_utf8_lossy(&plain), true)?;
 
     if !no_restart {
-        for svc in ["lldap", "authelia", "caddy", "klyrod"] {
+        for svc in ["caddy", "klyrod"] {
             let _ = tokio::process::Command::new("systemctl")
                 .args(["restart", svc])
                 .output()

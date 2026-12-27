@@ -47,7 +47,7 @@ TPM2 Hardware Seal / Shamir Recovery Shares
 - **Non-Lattice Root & Plugin Trust:** Embedded PKI issues short-lived mTLS X.509 certificates (auto-rotated every 24h), while offline root trust anchors, cluster bootstrap bundles, and WASM offload plugins adopt **SLH-DSA (SPHINCS+, NIST FIPS 205)** hash-based signatures—relying solely on standard hash functions with zero algebraic or lattice assumptions.
 
 ### 2.3 Authentication & Fine-Grained RBAC
-- **Identity Providers:** Local Argon2id user accounts, scoped API tokens, and native **OIDC/SSO** (Authentik, Authelia, Keycloak, GitHub, Google).
+- **Identity Providers:** Klyro Native Auth (built-in Argon2id local accounts by default), scoped API tokens, and optional **OIDC/SSO** (Authentik, Keycloak, Pocket ID, GitHub, Google).
 - **Scoped Authorization:** Permissions are scoped per namespace/project across workload types, storage pools, cloud providers, and **offload spend limits** (e.g., allowing a project team to deploy OCI stacks with a $10/mo S3 offload cap without viewing global cloud credentials or touching bare-metal networking).
 
 ### 2.4 Plugin & Offload Sandboxing
@@ -68,12 +68,12 @@ TPM2 Hardware Seal / Shamir Recovery Shares
 
 ---
 
-## Bundled Authelia OIDC + RBAC (`crates/klyro-auth`)
+## Native Auth, Forward-Auth & Optional OIDC + RBAC (`crates/klyro-auth`)
 
-For Web UI and REST API authentication, the turnkey appliance ISO bundles **Authelia** (official Debian `.deb` + `authelia.service`) as the built-in OIDC 1.0 + Argon2id + TOTP/WebAuthn Identity Provider, wired automatically into `klyrod`:
+For Web UI and REST API authentication, `klyrod` ships **Klyro Native Auth** built directly into `crates/klyro-auth` with zero external identity daemons required:
 
-- **Authorization Code + PKCE (S256):** `GET /auth/login` redirects to Authelia (or any external OIDC IdP configured via `KLYRO_OIDC_ISSUER`), and `GET /auth/callback` verifies CSRF `state`, exchanges the authorization code with the PKCE `code_verifier`, and fetches `/userinfo`.
+- **Built-in Argon2id Local User Store:** `NativeUserStore` persists users and Argon2id password hashes in `/var/lib/klyro/auth/users.json`, manageable via **Settings → Users** in the Web UI or `klyroctl auth` (`status`, `list`, `create-user`, `reset-password`, `delete-user`).
+- **Built-in Forward-Auth (`GET /auth/verify`):** Published Caddy routes forward auth checks to `127.0.0.1:8080/auth/verify`, which validates the `klyro_session` cookie and copies `Remote-User`, `Remote-Groups`, and `Remote-Email` headers (redirecting HTML requests to `/` or returning `401` otherwise).
 - **Cluster-Shared Stateless Sessions:** `klyrod` signs `HttpOnly`, `SameSite=Lax` (`Secure` on HTTPS) `klyro_session` cookies with an HMAC-SHA256 subkey derived from the cluster `MasterKey`—so sessions stay valid seamlessly across Raft leader failovers.
 - **Scoped API Tokens:** Admins can mint `kl_<id>_<secret>` bearer tokens (`POST /v1/tokens`) bound to `viewer`, `operator`, or `admin` roles (only SHA-256 digests are stored and compared in constant time).
-- **Group-to-Role RBAC Mapping:** Authelia `groups` claims map to `klyro-admins` → `Admin`, `klyro-operators` → `Operator`, and `klyro-viewers` → `Viewer` across all `/v1/*` endpoints.
-- **Bring-Your-Own-IdP Escape Hatch:** Point `KLYRO_OIDC_ISSUER` at an existing Authentik, Keycloak, Pocket ID, or external Authelia instance and disable local `authelia.service` with zero code changes.
+- **Optional External OIDC 1.0 + PKCE (S256):** Point `KLYRO_OIDC_ISSUER` at an external IdP (such as Authentik, Keycloak, or Pocket ID) to enable `GET /auth/login` → `/auth/callback` with CSRF `state`, PKCE `code_verifier`, and `/userinfo`, mapping `groups` claims to `klyro-admins` → `Admin`, `klyro-operators` → `Operator`, and `klyro-viewers` → `Viewer` across all `/v1/*` endpoints.

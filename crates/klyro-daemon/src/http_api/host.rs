@@ -1,9 +1,8 @@
 use super::{ApiErr, api_err, sse_no_buffer_headers};
 use crate::service::ControlService;
 use crate::system::{
-    HostSnapshot, SystemEvent, catalog_templates, configure_sso_files_and_start,
-    control_host_service, probe_storage_pools, scan_local_images, spawn_component_install,
-    spawn_image_pull,
+    HostSnapshot, SystemEvent, catalog_templates, control_host_service, probe_storage_pools,
+    scan_local_images, spawn_component_install, spawn_image_pull,
 };
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -26,20 +25,6 @@ pub(crate) struct PullImageBody {
 #[derive(Deserialize)]
 pub(crate) struct InstallComponentBody {
     component: String,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct BootstrapSsoBody {
-    domain: String,
-    #[serde(default = "default_admin_user")]
-    admin_username: String,
-    #[serde(default)]
-    admin_email: String,
-    admin_password: String,
-}
-
-fn default_admin_user() -> String {
-    "admin".into()
 }
 
 pub(crate) async fn http_host(
@@ -70,40 +55,6 @@ pub(crate) async fn http_control_service(
         .await
         .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
     Ok(Json(serde_json::json!({ "ok": true, "message": msg })))
-}
-
-pub(crate) async fn http_bootstrap_sso(
-    State(svc): State<ControlService>,
-    _auth: super::RequireAdmin,
-    Json(body): Json<BootstrapSsoBody>,
-) -> Result<Json<serde_json::Value>, ApiErr> {
-    if body.domain.trim().is_empty() || body.admin_password.len() < 8 {
-        return Err(api_err(
-            StatusCode::BAD_REQUEST,
-            "hostname/domain and an admin password (at least 8 characters) are required",
-        ));
-    }
-    let url = configure_sso_files_and_start(
-        body.domain.trim(),
-        body.admin_username.trim(),
-        body.admin_email.trim(),
-        &body.admin_password,
-    )
-    .await
-    .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
-    svc.tasks.record_instant(
-        "sso.bootstrap",
-        format!("Configured HTTPS & Authelia SSO ({url})"),
-        "authelia",
-        true,
-        format!("Caddy + Authelia active at {url}"),
-    );
-    svc.tasks.notify_state_changed("host");
-    Ok(Json(serde_json::json!({
-        "ok": true,
-        "public_url": url,
-        "message": format!("Caddy HTTPS & Authelia SSO configured and started for {url}. Restart klyrod via systemd to enforce OIDC.")
-    })))
 }
 
 pub(crate) async fn http_list_tasks(

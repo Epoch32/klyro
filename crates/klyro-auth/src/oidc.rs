@@ -119,7 +119,7 @@ impl OidcClient {
         &self.config
     }
 
-    /// Generates an OIDC Authorization Code + PKCE (S256) redirect URL for Authelia / any OIDC IdP.
+    /// Generates an OIDC Authorization Code + PKCE (S256) redirect URL for any OIDC IdP.
     pub async fn begin_login(&self, return_to: Option<String>) -> Result<String, AuthError> {
         let disc = self.discover().await?;
         let state = random_hex_secret(16);
@@ -177,7 +177,7 @@ impl OidcClient {
         }
 
         let disc = self.discover().await?;
-        // RFC 6749 §2.3.1 `client_secret_basic` (Authelia's default for confidential clients):
+        // RFC 6749 §2.3.1 `client_secret_basic` (standard default for confidential OIDC clients):
         // send client_id + client_secret in HTTP Basic Authorization, never duplicated in the form body.
         let basic_creds = BASE64_STD.encode(format!(
             "{}:{}",
@@ -277,8 +277,8 @@ impl OidcClient {
     }
 
     /// Rewrites issuer-scoped backend requests (discovery/token/userinfo) to `internal_url`
-    /// (e.g. `http://127.0.0.1:9091/authelia`) while preserving the public `Host` and
-    /// `X-Forwarded-Proto` headers so Authelia serves requests without routing out through
+    /// (e.g. `http://127.0.0.1:9091/oidc`) while preserving the public `Host` and
+    /// `X-Forwarded-Proto` headers so the IdP serves requests without routing out through
     /// public DNS / Cloudflare / hairpin NAT.
     pub(crate) fn resolve_backend_target(
         &self,

@@ -122,7 +122,7 @@ pub(crate) async fn http_upsert_route(
             saved.upstream_scheme,
             saved.upstream_host,
             saved.upstream_port,
-            if saved.protect_sso { "Authelia SSO" } else { "Public" }
+            if saved.protect_sso { "Klyro Auth" } else { "Public" }
         ),
     );
     svc.tasks.notify_state_changed("networking");
@@ -189,7 +189,7 @@ pub(crate) async fn http_update_route(
         format!(
             "{} · {}",
             if saved.enabled { "Active" } else { "Paused" },
-            if saved.protect_sso { "Authelia SSO" } else { "Public" }
+            if saved.protect_sso { "Klyro Auth" } else { "Public" }
         ),
     );
     svc.tasks.notify_state_changed("networking");

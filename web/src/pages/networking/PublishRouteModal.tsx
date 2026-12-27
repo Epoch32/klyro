@@ -272,7 +272,7 @@ export function PublishRouteModal(props: { draft: RouteFormDraft }) {
               checked={d.protectSso}
               onChange={(e: Event) => d.protectSso.set((e.target as HTMLInputElement).checked)}
             />
-            <span style="font-weight: 600">Protect with Authelia SSO (`forward_auth`)</span>
+            <span style="font-weight: 600">Protect with Klyro Auth (`forward_auth`)</span>
           </label>
 
           {/* Flashing Cross-Domain / External Zone Setup Warning */}

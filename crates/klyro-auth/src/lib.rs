@@ -1,5 +1,4 @@
-pub mod authelia;
-pub mod lldap;
+pub mod domain;
 pub mod native;
 pub mod oidc;
 pub mod pass_types;
@@ -7,6 +6,10 @@ pub mod passes;
 pub mod rbac;
 pub mod session;
 
+pub use domain::{
+    CADDY_LOCAL_CA_PATH, is_local_domain, normalize_appliance_domain, render_caddyfile,
+    session_cookie_domain,
+};
 pub use native::{NativeUserPublic, NativeUserRecord, NativeUserStore};
 
 pub use passes::{
@@ -14,11 +17,6 @@ pub use passes::{
     GuestPassSummary, PassScope, UpdateGuestPassRequest,
 };
 
-pub use authelia::{
-    AutheliaBootstrapConfig, CADDY_LOCAL_CA_PATH, hash_authelia_secret, is_local_domain,
-    normalize_appliance_domain, render_authelia_configuration, render_authelia_users_db,
-    render_caddyfile, render_klyro_oidc_env, session_cookie_domain,
-};
 pub use oidc::{OidcClient, OidcConfig, OidcDiscovery, generate_pkce_s256};
 pub use rbac::{AuthenticatedUser, GroupRoleMapping, Role};
 pub use session::{ApiTokenRecord, ApiTokenStore, SESSION_COOKIE_NAME, SessionSigner};
@@ -464,13 +462,49 @@ async fn handle_me(State(auth): State<AuthState>, headers: HeaderMap) -> Respons
     }
 }
 
-/// Mounts OIDC and native auth endpoints onto an Axum router.
+/// Forward-auth verification endpoint for Caddy/reverse proxies (`forward_auth 127.0.0.1:8080`).
+/// Returns `200` with `Remote-User`, `Remote-Groups`, and `Remote-Email` headers when authenticated,
+/// `302` to `/` for browser HTML requests, or `401` otherwise.
+async fn handle_verify(State(auth): State<AuthState>, headers: HeaderMap) -> Response {
+    match auth.authenticate_headers(&headers) {
+        Ok(user) => {
+            let mut resp = StatusCode::OK.into_response();
+            let hdrs = resp.headers_mut();
+            if let Ok(v) = HeaderValue::from_str(&user.username) {
+                hdrs.insert("Remote-User", v);
+            }
+            if let Ok(v) = HeaderValue::from_str(&user.groups.join(",")) {
+                hdrs.insert("Remote-Groups", v);
+            }
+            if let Ok(v) = HeaderValue::from_str(&user.email) {
+                hdrs.insert("Remote-Email", v);
+            }
+            resp
+        }
+        Err(_) => {
+            let wants_html = headers
+                .get(axum::http::header::ACCEPT)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|a| a.contains("text/html"));
+            if wants_html {
+                let mut resp = StatusCode::FOUND.into_response();
+                resp.headers_mut().insert(LOCATION, HeaderValue::from_static("/"));
+                resp
+            } else {
+                StatusCode::UNAUTHORIZED.into_response()
+            }
+        }
+    }
+}
+
+/// Mounts native auth, forward-auth verify, and optional OIDC endpoints onto an Axum router.
 pub fn auth_router(auth: AuthState) -> Router {
     Router::new()
         .route("/auth/login", get(handle_login))
         .route("/auth/callback", get(handle_callback))
         .route("/auth/logout", post(handle_logout))
         .route("/auth/me", get(handle_me))
+        .route("/auth/verify", get(handle_verify))
         .route("/auth/native/login", post(handle_native_login))
         .route("/auth/native/setup", post(handle_native_setup))
         .route(
@@ -495,152 +529,4 @@ fn extract_cookie<'a>(cookie_header: &'a str, name: &str) -> Option<&'a str> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn session_hmac_roundtrip_and_tamper_rejection() {
-        let signer = SessionSigner::from_master_key_bytes(b"cluster-master-key-32bytes-test!");
-        let user = AuthenticatedUser {
-            sub: "u-1".into(),
-            username: "hazel".into(),
-            email: "hazel@klyro.local".into(),
-            role: Role::Admin,
-            groups: vec!["klyro-admins".into()],
-            auth_method: "oidc".into(),
-        };
-        let token = signer.issue(&user, 3600).unwrap();
-        assert_eq!(signer.verify(&token).unwrap(), user);
-
-        let tampered = format!("{token}x");
-        assert!(signer.verify(&tampered).is_err());
-
-        let other_signer = SessionSigner::from_master_key_bytes(b"different-key");
-        assert!(other_signer.verify(&token).is_err());
-    }
-
-    #[test]
-    fn api_tokens_and_rbac_enforcement() {
-        let auth = AuthState::new(b"master-key", None, true);
-        let (viewer_tok, rec) = auth.tokens.create("monitoring", Role::Viewer);
-        let (admin_tok, _) = auth.tokens.create("automation", Role::Admin);
-
-        let mut viewer_headers = HeaderMap::new();
-        viewer_headers.insert(
-            AUTHORIZATION,
-            HeaderValue::from_str(&format!("Bearer {viewer_tok}")).unwrap(),
-        );
-        assert!(auth.authorize(&viewer_headers, Role::Viewer).is_ok());
-        assert!(auth.authorize(&viewer_headers, Role::Operator).is_err());
-
-        let mut admin_headers = HeaderMap::new();
-        admin_headers.insert(
-            AUTHORIZATION,
-            HeaderValue::from_str(&format!("Bearer {admin_tok}")).unwrap(),
-        );
-        assert!(auth.authorize(&admin_headers, Role::Admin).is_ok());
-
-        assert!(auth.tokens.revoke(&rec.id));
-        assert!(auth.authorize(&viewer_headers, Role::Viewer).is_err());
-    }
-
-    #[test]
-    fn api_token_store_persists_across_reopen_with_0600_mode() {
-        let dir = std::env::temp_dir().join(format!(
-            "klyro_token_persist_{}_{}",
-            std::process::id(),
-            session::random_hex_secret(4)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-
-        let store = ApiTokenStore::open(&dir);
-        let (tok_keep, rec_keep) = store.create("ci-deploy", Role::Operator);
-        let (tok_revoke, rec_revoke) = store.create("temp-script", Role::Viewer);
-
-        // Public HTTP serialization of ApiTokenRecord must never expose secret_sha256.
-        let public_json = serde_json::to_string(&rec_keep).unwrap();
-        assert!(!public_json.contains("secret_sha256"));
-
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let meta = std::fs::metadata(dir.join("auth").join("api_tokens.json")).unwrap();
-            assert_eq!(meta.permissions().mode() & 0o777, 0o600);
-        }
-
-        assert!(store.revoke(&rec_revoke.id));
-        drop(store);
-
-        // Simulate daemon restart by opening a fresh ApiTokenStore on the same data_dir.
-        let reopened = ApiTokenStore::open(&dir);
-        assert_eq!(reopened.list().len(), 1);
-        let user = reopened.verify_bearer(&tok_keep).expect("persisted token must verify");
-        assert_eq!(user.role, Role::Operator);
-        assert_eq!(user.username, "token:ci-deploy");
-        assert!(reopened.verify_bearer(&tok_revoke).is_none());
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn renders_valid_authelia_oidc_pkce_bundle() {
-        let local_cfg = AutheliaBootstrapConfig::for_domain("klyro");
-        assert_eq!(local_cfg.domain, "klyro.local");
-        let yaml = render_authelia_configuration(&local_cfg);
-        assert!(yaml.contains("tcp://127.0.0.1:9091/authelia"));
-        assert!(yaml.contains("client_id: 'klyro-ui'"));
-        assert!(yaml.contains("require_pkce: true"));
-        assert!(yaml.contains("pkce_challenge_method: 'S256'"));
-        assert!(yaml.contains("https://klyro.local/auth/callback"));
-
-        let caddy_local = render_caddyfile(&local_cfg);
-        assert!(caddy_local.contains("klyro.local {"));
-        assert!(caddy_local.contains("tls internal"));
-        assert!(caddy_local.contains("reverse_proxy 127.0.0.1:9091"));
-        assert!(caddy_local.contains("reverse_proxy 127.0.0.1:8080"));
-
-        let env_local = render_klyro_oidc_env(&local_cfg);
-        assert!(env_local.contains("KLYRO_OIDC_ISSUER=https://klyro.local/authelia"));
-        assert!(env_local.contains("KLYRO_OIDC_INTERNAL_URL=http://127.0.0.1:9091/authelia"));
-        assert!(env_local.contains("KLYRO_OIDC_CA_CERT="));
-
-        let public_cfg = AutheliaBootstrapConfig::for_domain("klyro.example.com");
-        let caddy_pub = render_caddyfile(&public_cfg);
-        assert!(caddy_pub.contains("klyro.example.com {"));
-        assert!(!caddy_pub.contains("tls internal"));
-        let env_pub = render_klyro_oidc_env(&public_cfg);
-        assert!(env_pub.contains("KLYRO_OIDC_INTERNAL_URL=http://127.0.0.1:9091/authelia"));
-        assert!(!env_pub.contains("KLYRO_OIDC_CA_CERT="));
-
-        let users = render_authelia_users_db(&local_cfg);
-        assert!(users.contains("klyro-admins"));
-    }
-
-    #[test]
-    fn oidc_client_rewrites_issuer_urls_to_internal_loopback() {
-        let client = OidcClient::new(OidcConfig {
-            issuer_url: "https://klyro.example.com/authelia".into(),
-            internal_url: Some("http://127.0.0.1:9091/authelia".into()),
-            client_id: "klyro-ui".into(),
-            client_secret: "secret".into(),
-            redirect_uri: "https://klyro.example.com/auth/callback".into(),
-            scopes: vec!["openid".into()],
-            group_mapping: GroupRoleMapping::default(),
-            cookie_secure: true,
-        });
-        let (target, fwd) = client
-            .resolve_backend_target("https://klyro.example.com/authelia/api/oidc/token");
-        assert_eq!(target, "http://127.0.0.1:9091/authelia/api/oidc/token");
-        assert_eq!(fwd, Some(("klyro.example.com".into(), "https".into())));
-
-        let (other, other_fwd) =
-            client.resolve_backend_target("https://other.example.com/authelia/api/oidc/token");
-        assert_eq!(other, "https://other.example.com/authelia/api/oidc/token");
-        assert_eq!(other_fwd, None);
-
-        let (prefix_clash, clash_fwd) =
-            client.resolve_backend_target("https://klyro.example.com/authelia2/token");
-        assert_eq!(prefix_clash, "https://klyro.example.com/authelia2/token");
-        assert_eq!(clash_fwd, None);
-    }
-}
+mod tests;

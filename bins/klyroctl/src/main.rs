@@ -1,5 +1,4 @@
 mod auth_cmd;
-mod auth_lldap;
 mod hostname_cmd;
 mod reincarnate_cmd;
 mod ui;
@@ -103,7 +102,7 @@ enum Commands {
         #[command(subcommand)]
         action: workload_cmd::WorkloadAction,
     },
-    /// Inspect SSO status or reset an Authelia user password.
+    /// Manage Klyro native user accounts and inspect auth status.
     Auth {
         #[command(subcommand)]
         action: auth_cmd::AuthAction,

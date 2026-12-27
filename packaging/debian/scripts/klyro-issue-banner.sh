@@ -17,7 +17,6 @@ cat > /etc/issue <<EOF
   KLYRO HYPERVISOR & CLOUD OFFLOAD APPLIANCE  (${HOST})
 ----------------------------------------------------------------------
   Web UI (HTTPS):    https://${DOMAIN}
-  Auth / 2FA:        https://${DOMAIN}/authelia
   gRPC API (mTLS):   https://${IP}:50051
   S3 Gateway:        http://${IP}:9000
   Media Origin:      http://${IP}:8081

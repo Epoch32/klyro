@@ -413,16 +413,6 @@ export const api = {
     }),
   applyFirewall: () =>
     apiFetch<FirewallSnapshot>("/v1/firewall/apply", { method: "POST" }),
-  bootstrapSso: (payload: {
-    domain: string;
-    admin_username: string;
-    admin_email: string;
-    admin_password: string;
-  }) =>
-    apiFetch<{ ok: boolean; public_url: string; message: string }>("/v1/host/bootstrap-sso", {
-      method: "POST",
-      body: JSON.stringify(payload)
-    }),
   tasks: () => apiFetch<{ tasks: TaskRecord[] }>("/v1/tasks"),
   networks: () => apiFetch<NetworksResponse>("/v1/networks"),
   createNetwork: (name: string, cidr: string) =>

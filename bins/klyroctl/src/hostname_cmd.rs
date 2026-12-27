@@ -1,25 +1,22 @@
 use crate::ui;
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
-use klyro_auth::{
-    CADDY_LOCAL_CA_PATH, is_local_domain, normalize_appliance_domain, session_cookie_domain,
-};
+use klyro_auth::{CADDY_LOCAL_CA_PATH, is_local_domain, normalize_appliance_domain};
 use std::fs;
 use std::path::Path;
 
 const CADDYFILE_PATH: &str = "/etc/caddy/Caddyfile";
-const AUTHELIA_CFG_PATH: &str = "/etc/authelia/configuration.yml";
 const OIDC_ENV_PATH: &str = "/etc/klyro/oidc.env";
 
 #[derive(Debug, Subcommand)]
 pub enum HostnameAction {
     /// Display the current OS hostname and configured Klyro/Caddy domain.
     Get,
-    /// Atomically update OS hostname, Caddyfile, Authelia URLs, and klyrod OIDC config.
+    /// Atomically update OS hostname, Caddyfile, and optional klyrod OIDC config.
     Set {
         /// New hostname or FQDN (e.g. klyro.example.com or homelab).
         domain: String,
-        /// Write configs without restarting authelia, caddy, or klyrod.
+        /// Write configs without restarting caddy or klyrod.
         #[arg(long)]
         no_restart: bool,
     },
@@ -120,59 +117,7 @@ pub fn rewrite_caddyfile_domain(raw: &str, new_domain: &str) -> String {
     rendered
 }
 
-/// Rewrites `session.cookies` domain/URLs and Klyro `redirect_uris` in `/etc/authelia/configuration.yml`.
-pub fn rewrite_authelia_domain(raw: &str, new_domain: &str) -> String {
-    let cookie_dom = session_cookie_domain(new_domain);
-    let klyro_url = format!("https://{new_domain}");
-    let authelia_url = format!("https://{new_domain}/authelia");
-    let redirect = format!("https://{new_domain}/auth/callback");
-
-    let mut out = Vec::new();
-    let mut in_cookies = false;
-    let mut in_klyro_client = false;
-
-    for line in raw.lines() {
-        let trimmed = line.trim();
-        if !line.starts_with(' ') && !line.starts_with('\t') && !trimmed.is_empty() {
-            in_cookies = false;
-            in_klyro_client = false;
-        }
-        if trimmed == "cookies:" {
-            in_cookies = true;
-        }
-        if trimmed.contains("client_id:") {
-            in_klyro_client = trimmed.contains("'klyro-ui'") || trimmed.contains("\"klyro-ui\"") || trimmed.ends_with("klyro-ui");
-        }
-
-        if in_cookies && trimmed.starts_with("- domain:") {
-            let indent = &line[..line.len() - line.trim_start().len()];
-            out.push(format!("{indent}- domain: '{cookie_dom}'"));
-            continue;
-        }
-        if in_cookies && trimmed.starts_with("authelia_url:") {
-            let indent = &line[..line.len() - line.trim_start().len()];
-            out.push(format!("{indent}authelia_url: '{authelia_url}'"));
-            continue;
-        }
-        if in_cookies && trimmed.starts_with("default_redirection_url:") {
-            let indent = &line[..line.len() - line.trim_start().len()];
-            out.push(format!("{indent}default_redirection_url: '{klyro_url}'"));
-            continue;
-        }
-        if in_klyro_client && trimmed.starts_with("- 'https://") && trimmed.ends_with("/auth/callback'") {
-            let indent = &line[..line.len() - line.trim_start().len()];
-            out.push(format!("{indent}- '{redirect}'"));
-            continue;
-        }
-        out.push(line.to_string());
-    }
-
-    let mut rendered = out.join("\n");
-    rendered.push('\n');
-    rendered
-}
-
-/// Rewrites `KLYRO_OIDC_ISSUER`, `KLYRO_OIDC_REDIRECT_URI`, and `KLYRO_OIDC_CA_CERT` in `/etc/klyro/oidc.env`.
+/// Rewrites `KLYRO_OIDC_REDIRECT_URI` and `KLYRO_OIDC_CA_CERT` in optional `/etc/klyro/oidc.env`.
 pub fn rewrite_oidc_env_domain(raw: &str, new_domain: &str) -> String {
     let want_ca = is_local_domain(new_domain);
     let mut out = Vec::new();
@@ -180,9 +125,7 @@ pub fn rewrite_oidc_env_domain(raw: &str, new_domain: &str) -> String {
 
     for line in raw.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with("KLYRO_OIDC_ISSUER=") {
-            out.push(format!("KLYRO_OIDC_ISSUER=https://{new_domain}/authelia"));
-        } else if trimmed.starts_with("KLYRO_OIDC_REDIRECT_URI=") {
+        if trimmed.starts_with("KLYRO_OIDC_REDIRECT_URI=") {
             out.push(format!("KLYRO_OIDC_REDIRECT_URI=https://{new_domain}/auth/callback"));
         } else if trimmed.starts_with("KLYRO_OIDC_CA_CERT=") {
             if want_ca {
@@ -283,15 +226,7 @@ async fn cmd_set(raw_domain: &str, no_restart: bool, json: bool) -> Result<bool>
         updated_files.push(CADDYFILE_PATH);
     }
 
-    // 3. Rewrite Authelia configuration if present
-    if Path::new(AUTHELIA_CFG_PATH).exists() {
-        let raw = fs::read_to_string(AUTHELIA_CFG_PATH)?;
-        let next = rewrite_authelia_domain(&raw, &fqdn);
-        write_atomic_with_mode(AUTHELIA_CFG_PATH, &next, 0o600)?;
-        updated_files.push(AUTHELIA_CFG_PATH);
-    }
-
-    // 4. Rewrite OIDC env if present
+    // 3. Rewrite optional OIDC env if present
     if Path::new(OIDC_ENV_PATH).exists() {
         let raw = fs::read_to_string(OIDC_ENV_PATH)?;
         let next = rewrite_oidc_env_domain(&raw, &fqdn);
@@ -299,10 +234,10 @@ async fn cmd_set(raw_domain: &str, no_restart: bool, json: bool) -> Result<bool>
         updated_files.push(OIDC_ENV_PATH);
     }
 
-    // 5. Restart affected services cleanly
+    // 4. Restart affected services cleanly
     let mut restarted: Vec<&str> = Vec::new();
     if !no_restart {
-        for svc in ["authelia", "caddy", "klyrod"] {
+        for svc in ["caddy", "klyrod"] {
             let active = tokio::process::Command::new("systemctl")
                 .args(["is-enabled", svc])
                 .output()
@@ -358,10 +293,7 @@ async fn cmd_set(raw_domain: &str, no_restart: bool, json: bool) -> Result<bool>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use klyro_auth::{
-        AutheliaBootstrapConfig, render_authelia_configuration, render_caddyfile,
-        render_klyro_oidc_env,
-    };
+    use klyro_auth::render_caddyfile;
 
     #[test]
     fn validates_hostnames_and_rejects_urls() {
@@ -373,25 +305,19 @@ mod tests {
     }
 
     #[test]
-    fn rewrites_caddy_authelia_and_oidc_configs_cleanly() {
-        let cfg = AutheliaBootstrapConfig::for_domain("klyro.local");
-        let caddy = rewrite_caddyfile_domain(&render_caddyfile(&cfg), "app.example.com");
+    fn rewrites_caddy_and_oidc_configs_cleanly() {
+        let caddy = rewrite_caddyfile_domain(&render_caddyfile("klyro.local"), "app.example.com");
         assert!(caddy.contains("app.example.com {"));
         assert!(!caddy.contains("tls internal"));
 
         let caddy_back = rewrite_caddyfile_domain(&caddy, "box.local");
         assert!(caddy_back.contains("box.local {\n    tls internal"));
 
-        let auth = rewrite_authelia_domain(&render_authelia_configuration(&cfg), "app.example.com");
-        assert!(auth.contains("- domain: 'example.com'"));
-        assert!(auth.contains("authelia_url: 'https://app.example.com/authelia'"));
-        assert!(auth.contains("default_redirection_url: 'https://app.example.com'"));
-        assert!(auth.contains("- 'https://app.example.com/auth/callback'"));
-
-        let env = rewrite_oidc_env_domain(&render_klyro_oidc_env(&cfg), "app.example.com");
-        assert!(env.contains("KLYRO_OIDC_ISSUER=https://app.example.com/authelia"));
+        let env = rewrite_oidc_env_domain(
+            "KLYRO_OIDC_REDIRECT_URI=https://klyro.local/auth/callback\nKLYRO_OIDC_CA_CERT=/tmp/ca.crt\n",
+            "app.example.com",
+        );
         assert!(env.contains("KLYRO_OIDC_REDIRECT_URI=https://app.example.com/auth/callback"));
-        assert!(env.contains("KLYRO_OIDC_INTERNAL_URL=http://127.0.0.1:9091/authelia"));
         assert!(!env.contains("KLYRO_OIDC_CA_CERT="));
     }
 }

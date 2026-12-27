@@ -1,6 +1,5 @@
 use super::installer_apps::{
-    install_authelia, install_cloud_hypervisor, install_cloudflared, install_lldap,
-    install_tailscale,
+    install_cloud_hypervisor, install_cloudflared, install_tailscale,
 };
 use super::progress::{ProgressWindow, run_apt_install_with_progress};
 use super::TaskHub;
@@ -13,8 +12,6 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
         "all"
             | "all-missing"
             | "cloud-hypervisor"
-            | "authelia"
-            | "lldap"
             | "caddy"
             | "caddy-cloudflare"
             | "avahi-daemon"
@@ -62,7 +59,6 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
                 "containerd".into(),
                 "caddy".into(),
                 "avahi-daemon".into(),
-                "authelia".into(),
             ]
         } else if normalized == "all-missing" {
             let missing = super::host_services::missing_installable_components();
@@ -83,8 +79,6 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
         let mut apt_pkgs: Vec<String> = Vec::new();
         let mut enable_units: Vec<&str> = Vec::new();
         let mut want_ch = false;
-        let mut want_authelia = false;
-        let mut want_lldap = false;
         let mut want_caddy_cf = false;
         let mut want_cloudflared = false;
         let mut want_tailscale = false;
@@ -92,8 +86,6 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
         for t in &targets {
             match *t {
                 "cloud-hypervisor" => want_ch = true,
-                "authelia" => want_authelia = true,
-                "lldap" => want_lldap = true,
                 "caddy-cloudflare" => want_caddy_cf = true,
                 "cloudflared" => want_cloudflared = true,
                 "tailscale" => want_tailscale = true,
@@ -148,12 +140,10 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
         // Allocate real proportional progress windows across ONLY the selected phases.
         let apt_w: u16 = if !apt_pkgs.is_empty() { 50 } else { 0 };
         let ch_w: u16 = if want_ch { 25 } else { 0 };
-        let auth_w: u16 = if want_authelia { 25 } else { 0 };
-        let lldap_w: u16 = if want_lldap { 25 } else { 0 };
         let caddy_cf_w: u16 = if want_caddy_cf { 25 } else { 0 };
         let cf_w: u16 = if want_cloudflared { 25 } else { 0 };
         let ts_w: u16 = if want_tailscale { 25 } else { 0 };
-        let total_w = (apt_w + ch_w + auth_w + lldap_w + caddy_cf_w + cf_w + ts_w).max(1);
+        let total_w = (apt_w + ch_w + caddy_cf_w + cf_w + ts_w).max(1);
         let mut cursor: u16 = 0;
         let mut next_window = |weight: u16| -> ProgressWindow {
             let start = ((cursor * 100) / total_w) as u8;
@@ -197,25 +187,7 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
             }
         }
 
-        // 3. Official Authelia release binary (real byte download + extract + systemd unit)
-        if want_authelia {
-            let win = next_window(auth_w);
-            if let Err(err) = install_authelia(&tasks, &task_id_clone, win).await {
-                tasks.append_log(&task_id_clone, err.clone(), None);
-                failed.push(err);
-            }
-        }
-
-        // 4. Official LLDAP lightweight LDAP server + lldap_set_password
-        if want_lldap {
-            let win = next_window(lldap_w);
-            if let Err(err) = install_lldap(&tasks, &task_id_clone, win).await {
-                tasks.append_log(&task_id_clone, err.clone(), None);
-                failed.push(err);
-            }
-        }
-
-        // 5. Official Caddy binary pre-built with caddy-dns/cloudflare
+        // 3. Official Caddy binary pre-built with caddy-dns/cloudflare
         if want_caddy_cf {
             let win = next_window(caddy_cf_w);
             if let Err(err) =

@@ -426,7 +426,6 @@ export interface PublishedRoute {
 export interface CaddyRoutesStatus {
   caddy_installed: boolean;
   caddy_active: boolean;
-  authelia_active: boolean;
   base_domain: string | null;
   custom_base_domain: string | null;
   klyro_domain: string | null;

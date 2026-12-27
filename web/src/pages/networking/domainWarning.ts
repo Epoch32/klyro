@@ -51,8 +51,7 @@ export function isCoveredByAnyCookie(host: string, cookieDomains: string[]): boo
 
 /**
  * Checks whether a target hostname (or custom base domain) falls outside the Klyro
- * panel's DNS zone or active Authelia SSO cookie domains, and returns concrete
- * setup instructions when extra DNS / Caddy / Authelia configuration is needed.
+ * panel's DNS zone or active session cookie domains, and returns concise DNS/auth guidance.
  */
 export function analyzeDomainSetup(
   rawHost: string,
@@ -76,49 +75,20 @@ export function analyzeDomainSetup(
   const inCookieZone =
     cookieDomains.length > 0 ? isCoveredByAnyCookie(host, cookieDomains) : inKlyroZone;
 
-  // Case 1: Authelia SSO enabled, same root zone as Klyro, but Authelia cookie is narrowed to klyro.<root>
-  if (protectSso && inKlyroZone && !inCookieZone && klyroRoot) {
-    return {
-      severity: "sso-mismatch",
-      title: `Authelia SSO cookie is scoped to ${cookieDomains.join(", ")}`,
-      summary: `Browsers will not send your Authelia login cookie to ${host} until the cookie domain covers *.${klyroRoot}.`,
-      steps: [
-        `Re-run Settings → Appliance Stack → Configure & Start HTTPS + SSO (which widens the cookie domain to ${klyroRoot}), OR`,
-        `Edit /etc/authelia/configuration.yml → session.cookies[0].domain: '${klyroRoot}' and restart authelia.`
-      ]
-    };
-  }
-
-  // Case 2: Authelia SSO enabled on a completely different root domain than Klyro
   if (protectSso && !inCookieZone) {
-    const authPortal = `auth.${targetRoot}`;
     const dnsTarget = klyroHost || "this Klyro server's public IP";
-    const snippet = `# 1. /etc/caddy/conf.d/auth-${targetRoot}.caddy
-${authPortal} {
-    handle /authelia* {
-        reverse_proxy 127.0.0.1:9091
-    }
-}
-
-# 2. /etc/authelia/configuration.yml -> session.cookies:
-    - domain: '${targetRoot}'
-      authelia_url: 'https://${authPortal}/authelia'
-      default_redirection_url: 'https://${host}'`;
-
     return {
       severity: "sso-mismatch",
       title: `${host} is outside Klyro's domain zone (${klyroRoot ?? "local"})`,
       summary:
-        "Browsers never share session cookies across different root domains. To use Authelia SSO here, set up DNS plus a portal & cookie entry for this domain:",
+        "Browsers do not share Klyro Native Auth session cookies across different root domains.",
       steps: [
-        `In your DNS provider for ${targetRoot}, create A/CNAME records for ${host} and ${authPortal} pointing to ${dnsTarget}.`,
-        `Add the Caddy portal block for ${authPortal} and the second session.cookies entry below, then reload Caddy and restart Authelia (or disable Authelia SSO on this route for public/app-native auth).`
-      ],
-      snippet
+        `Keep protected routes under *.${klyroRoot ?? targetRoot} to share your Klyro session cookie automatically, OR`,
+        `Point DNS for ${host} to ${dnsTarget} and disable Klyro Auth on this route if the app handles its own login.`
+      ]
     };
   }
 
-  // Case 3: Public route (no SSO) on an external domain outside Klyro's zone
   if (!inKlyroZone && !isLocalHost(host) && klyroRoot) {
     const dnsTarget = klyroHost || "this Klyro server's public IP";
     return {
@@ -128,7 +98,7 @@ ${authPortal} {
         "Caddy will automatically issue a Let's Encrypt certificate and route traffic as soon as public DNS points here:",
       steps: [
         `In your DNS provider for ${targetRoot}, create an A record (or CNAME to ${dnsTarget}) for ${host}.`,
-        "Ensure ports 80 and 443 reach this Klyro host (or proxy via Cloudflare with SSL/TLS set to Full)."
+        "Make sure TCP ports 80 and 443 are forwarded to this host (or enable Cloudflare DNS-01 wildcard certs above)."
       ]
     };
   }

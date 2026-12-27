@@ -2,19 +2,16 @@ import { computed, For, Show, signal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
 import {
   Activity,
-  ArrowRight,
   Box,
   Download,
   HardDrive,
   Network,
   Play,
   RefreshCw,
-  RotateCw,
-  ShieldCheck
+  RotateCw
 } from "lucide-react";
 import { api, type HostServiceInfo } from "../../api";
 import { askConfirm } from "../../components/ConfirmDialog";
-import { Modal } from "../../components/Modal";
 import {
   allMissingComponents,
   host,
@@ -45,17 +42,9 @@ function needsAttentionDetail(s: HostServiceInfo): string | null {
   return d;
 }
 
-export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
+export function ApplianceStackTab() {
   const busyService = signal<string | null>(null);
   const rescanning = signal(false);
-
-  // HTTPS + Authelia initial bootstrap modal
-  const httpsModalOpen = signal(false);
-  const ssoDomain = signal("");
-  const ssoUser = signal("admin");
-  const ssoEmail = signal("");
-  const ssoPassword = signal("");
-  const ssoBusy = signal(false);
 
   const allServices = computed<HostServiceInfo[]>(() => host()?.services ?? []);
   const klyrodSvc = computed(() => allServices().find((s) => s.name === "klyrod"));
@@ -78,11 +67,6 @@ export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
     () =>
       optionalServices().filter((s) => s.state === "active" || s.state === "available").length
   );
-  const ssoActive = computed(() => {
-    const caddy = allServices().find((s) => s.name === "caddy");
-    const authelia = allServices().find((s) => s.name === "authelia");
-    return caddy?.state === "active" && authelia?.state === "active";
-  });
 
   const byGroup = (group: StackGroup) =>
     computed(() =>
@@ -92,7 +76,6 @@ export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
   const computeServices = byGroup("compute");
   const networkServices = byGroup("network");
   const storageServices = byGroup("storage");
-  const identityServices = byGroup("identity");
   const monitoringServices = byGroup("monitoring");
   const otherServices = computed(() =>
     managedServices().filter((s) => !SERVICE_META[s.name])
@@ -133,32 +116,6 @@ export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
     }
     await installHostComponent(name);
     taskDrawerOpen.set(true);
-  }
-
-  async function handleBootstrapSso(e: Event) {
-    e.preventDefault();
-    const dom = (ssoDomain().trim() || host()?.hostname || "").trim();
-    if (!dom || ssoPassword().length < 8) {
-      toast.error("Enter a hostname/domain and an admin password (8+ characters)");
-      return;
-    }
-    ssoBusy.set(true);
-    try {
-      const res = await api.bootstrapSso({
-        domain: dom,
-        admin_username: ssoUser().trim() || "admin",
-        admin_email: ssoEmail().trim(),
-        admin_password: ssoPassword()
-      });
-      ssoPassword.set("");
-      httpsModalOpen.set(false);
-      toast.success(res.message);
-      await Promise.all([refreshHost(), refreshAuth(), refreshRoutes()]);
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to configure HTTPS & Authelia SSO");
-    } finally {
-      ssoBusy.set(false);
-    }
   }
 
   function renderGroup(
@@ -383,92 +340,11 @@ export function ApplianceStackTab(props: { onOpenSso?: () => void }) {
 
       {renderGroup("Storage & NAS", <HardDrive size={15} color="#e8c49e" />, storageServices)}
 
-      {renderGroup(
-        "Identity & Directory",
-        <ShieldCheck size={15} color="#e8c49e" />,
-        identityServices,
-        props.onOpenSso ? (
-          <button type="button" class="btn btn-sm" onClick={props.onOpenSso}>
-            <span>Manage SSO</span>
-            <ArrowRight size={12} />
-          </button>
-        ) : null
-      )}
-
       {renderGroup("Hardware & Power Monitoring", <Activity size={15} color="#b4a7e8" />, monitoringServices)}
 
       <Show when={() => otherServices().length > 0}>
         {() => renderGroup("Additional Components", <Box size={15} color="#a8a8b5" />, otherServices)}
       </Show>
-
-      {/* Initial HTTPS + Authelia Bootstrap Modal */}
-      <Modal open={httpsModalOpen} onOpenChange={(v) => httpsModalOpen.set(v)}>
-        {() => (
-          <>
-            <div class="panel-title">Configure HTTPS &amp; Authelia SSO</div>
-            <form class="dialog-form" onSubmit={(e: Event) => void handleBootstrapSso(e)}>
-              <Show when={ssoActive}>
-                {() => (
-                  <div class="warn-banner">
-                    Caddy and Authelia are already active. Re-running bootstrap rewrites Caddyfile
-                    and resets Authelia’s initial configuration. For day-to-day user, group, or OIDC
-                    changes, use the Identity &amp; SSO tab instead.
-                  </div>
-                )}
-              </Show>
-              <div class="field-row">
-                <div class="field">
-                  <label class="field-label">Hostname or Public Domain</label>
-                  <input
-                    class="input mono"
-                    placeholder={() => `${host()?.hostname ?? "klyro"}.local`}
-                    value={ssoDomain}
-                    onInput={(e: Event) => ssoDomain.set((e.target as HTMLInputElement).value)}
-                  />
-                </div>
-                <div class="field">
-                  <label class="field-label">Admin Username</label>
-                  <input
-                    class="input mono"
-                    placeholder="admin"
-                    value={ssoUser}
-                    onInput={(e: Event) => ssoUser.set((e.target as HTMLInputElement).value)}
-                  />
-                </div>
-              </div>
-              <div class="field-row">
-                <div class="field">
-                  <label class="field-label">Admin Email (optional)</label>
-                  <input
-                    class="input mono"
-                    placeholder="admin@example.com"
-                    value={ssoEmail}
-                    onInput={(e: Event) => ssoEmail.set((e.target as HTMLInputElement).value)}
-                  />
-                </div>
-                <div class="field">
-                  <label class="field-label">Admin Password (8+ chars)</label>
-                  <input
-                    class="input"
-                    type="password"
-                    placeholder="Hashed with Argon2id on host"
-                    value={ssoPassword}
-                    onInput={(e: Event) => ssoPassword.set((e.target as HTMLInputElement).value)}
-                  />
-                </div>
-              </div>
-              <div class="dialog-actions">
-                <button type="button" class="btn" onClick={() => httpsModalOpen.set(false)}>
-                  Cancel
-                </button>
-                <button type="submit" class="btn btn-primary" disabled={ssoBusy}>
-                  {() => (ssoBusy() ? "Configuring…" : "Configure & Start")}
-                </button>
-              </div>
-            </form>
-          </>
-        )}
-      </Modal>
     </div>
   );
 }

@@ -153,6 +153,121 @@ fn ensure_caddy_env_dropin() {
     }
 }
 
+/// Ensures Debian's `caddy.service` has a restart drop-in installed and reloaded.
+pub(crate) async fn ensure_caddy_restart_dropin() {
+    let changed = tokio::task::spawn_blocking(write_caddy_dropin_if_needed)
+        .await
+        .unwrap_or(false);
+    if changed {
+        let _ = tokio::process::Command::new("systemctl")
+            .arg("daemon-reload")
+            .output()
+            .await;
+    }
+}
+
+/// Validates `/etc/caddy/Caddyfile`, ensures the restart drop-in is installed, and restarts Caddy.
+pub(crate) async fn restart_caddy_checked() -> Result<(), String> {
+    ensure_caddy_restart_dropin().await;
+    let val = tokio::process::Command::new("caddy")
+        .args([
+            "validate",
+            "--config",
+            "/etc/caddy/Caddyfile",
+            "--adapter",
+            "caddyfile",
+        ])
+        .output()
+        .await
+        .map_err(|e| format!("caddy validate failed: {e}"))?;
+    if !val.status.success() {
+        let stderr = String::from_utf8_lossy(&val.stderr).trim().to_string();
+        return Err(format!("caddy config invalid: {stderr}"));
+    }
+    let _ = tokio::process::Command::new("systemctl")
+        .args(["reset-failed", "caddy"])
+        .output()
+        .await;
+    let _ = tokio::process::Command::new("systemctl")
+        .args(["enable", "caddy"])
+        .output()
+        .await;
+    let restart = tokio::process::Command::new("systemctl")
+        .args(["restart", "caddy"])
+        .output()
+        .await
+        .map_err(|e| format!("systemctl restart caddy: {e}"))?;
+    if !restart.status.success() {
+        let err = String::from_utf8_lossy(&restart.stderr).trim().to_string();
+        return Err(format!("caddy failed to start: {err}"));
+    }
+    Ok(())
+}
+
+/// Starts, stops, or restarts a managed host appliance service via systemd.
+pub async fn control_host_service(
+    tasks: &super::TaskHub,
+    service: &str,
+    action: &str,
+) -> Result<String, String> {
+    let unit = match service {
+        "caddy" | "avahi-daemon" | "containerd" | "tailscaled" | "smbd" | "nfs-server"
+        | "rtslib-fb-targetctl" | "klyro-cloudflared" => service,
+        "tailscale" => "tailscaled",
+        "samba" => "smbd",
+        "nfs" => "nfs-server",
+        "targetcli" => "rtslib-fb-targetctl",
+        "cloudflared" => "klyro-cloudflared",
+        _ => return Err(format!("unsupported service '{service}'")),
+    };
+    if !matches!(action, "start" | "stop" | "restart") {
+        return Err(format!(
+            "unsupported action '{action}' (expected start, stop, or restart)"
+        ));
+    }
+    if unit == "klyro-cloudflared"
+        && matches!(action, "start" | "restart")
+        && !Path::new("/etc/systemd/system/klyro-cloudflared.service").exists()
+    {
+        return Err(
+            "Cloudflare Tunnel is installed, but no tunnel token is configured yet — open Networking → Apps & Domains to connect it."
+                .into(),
+        );
+    }
+    if service == "caddy" && matches!(action, "start" | "restart") {
+        ensure_caddy_restart_dropin().await;
+    }
+    let args: Vec<&str> = match action {
+        "start" => vec!["enable", "--now", unit],
+        "restart" => vec!["restart", unit],
+        _ => vec!["stop", unit],
+    };
+    if matches!(action, "start" | "restart") {
+        let _ = tokio::process::Command::new("systemctl")
+            .args(["reset-failed", unit])
+            .output()
+            .await;
+    }
+    let out = tokio::process::Command::new("systemctl")
+        .args(&args)
+        .output()
+        .await
+        .map_err(|e| format!("systemctl failed: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        tasks.record_instant("service.control", format!("{action} {service}"), service, false, &err);
+        return Err(if err.is_empty() {
+            format!("systemctl {action} {service} exited with {}", out.status)
+        } else {
+            err
+        });
+    }
+    let msg = format!("Service '{service}' {action} succeeded");
+    tasks.record_instant("service.control", format!("{action} {service}"), service, true, &msg);
+    tasks.notify_state_changed("host");
+    Ok(msg)
+}
+
 /// Returns true if `hostname` is a single-level subdomain of `wildcard_domain` (e.g. `app.example.com` for `example.com`).
 pub fn matches_wildcard_domain(hostname: &str, wildcard_domain: &str) -> bool {
     let suffix = format!(".{wildcard_domain}");
@@ -177,10 +292,10 @@ fn render_route_body(
     out.push_str(&format!("{indent}}}\n"));
 
     if r.protect_sso {
-        out.push_str(&format!("{indent}forward_auth 127.0.0.1:9091 {{\n"));
-        out.push_str(&format!("{indent}    uri /authelia/api/authz/forward-auth\n"));
+        out.push_str(&format!("{indent}forward_auth 127.0.0.1:8080 {{\n"));
+        out.push_str(&format!("{indent}    uri /auth/verify\n"));
         out.push_str(&format!(
-            "{indent}    copy_headers Remote-User Remote-Groups Remote-Email Remote-Name\n"
+            "{indent}    copy_headers Remote-User Remote-Groups Remote-Email\n"
         ));
         out.push_str(&format!("{indent}}}\n"));
     }

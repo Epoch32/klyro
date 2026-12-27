@@ -1,8 +1,5 @@
 use anyhow::{Context, Result};
-use klyro_auth::{
-    AutheliaBootstrapConfig, render_authelia_configuration, render_authelia_users_db,
-    render_caddyfile,
-};
+use klyro_auth::{normalize_appliance_domain, render_caddyfile};
 use std::fs;
 use std::path::Path;
 
@@ -154,23 +151,14 @@ pub fn write_setup_output(
     fs::write(&env_path, &rendered.klyrod_env)?;
     written.push(env_path.display().to_string());
 
-    // Stage Caddy + Authelia configs under /etc/klyro/ for reference. Do NOT write
-    // /etc/klyro/oidc.env yet — klyrod stays in loopback bootstrap mode until Caddy + Authelia
-    // are installed and started via Settings -> Appliance Stack -> Configure & Start HTTPS + SSO.
-    let authelia_cfg = AutheliaBootstrapConfig::for_domain(&ans.hostname);
-    let authelia_dir = etc_dir.join("authelia");
+    // Stage a native Caddyfile under /etc/klyro/caddy/ for reference.
+    // Users authenticate with Klyro Native Auth (Settings -> Users or `klyroctl auth`).
+    let domain = normalize_appliance_domain(&ans.hostname);
     let caddy_dir = etc_dir.join("caddy");
-    fs::create_dir_all(&authelia_dir)?;
     fs::create_dir_all(&caddy_dir)?;
-    let authelia_yml = authelia_dir.join("configuration.yml");
-    let authelia_users = authelia_dir.join("users_database.yml");
     let caddyfile = caddy_dir.join("Caddyfile");
-    fs::write(&authelia_yml, render_authelia_configuration(&authelia_cfg))?;
-    fs::write(&authelia_users, render_authelia_users_db(&authelia_cfg))?;
-    fs::write(&caddyfile, render_caddyfile(&authelia_cfg))?;
+    fs::write(&caddyfile, render_caddyfile(&domain))?;
     written.push(caddyfile.display().to_string());
-    written.push(authelia_yml.display().to_string());
-    written.push(authelia_users.display().to_string());
 
     if let (Some(prov), Some(off)) = (&rendered.providers_toml, &rendered.offloads_toml) {
         let p_path = etc_dir.join("providers.toml");

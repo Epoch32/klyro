@@ -1,4 +1,4 @@
-export type StackGroup = "compute" | "network" | "storage" | "identity" | "monitoring";
+export type StackGroup = "compute" | "network" | "storage" | "monitoring";
 
 export interface ServiceMeta {
   group: StackGroup;
@@ -114,16 +114,6 @@ export const SERVICE_META: Record<string, ServiceMeta> = {
   cryptsetup: {
     group: "storage",
     summary: "LUKS disk encryption and XFS/Btrfs/exFAT formatting"
-  },
-  authelia: {
-    group: "identity",
-    summary: "OIDC login portal, 2FA, and passkeys",
-    isDaemon: true
-  },
-  lldap: {
-    group: "identity",
-    summary: "Lightweight LDAP user and group directory",
-    isDaemon: true
   },
   nut: {
     group: "monitoring",

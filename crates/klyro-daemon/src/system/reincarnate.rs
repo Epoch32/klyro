@@ -18,7 +18,7 @@ const DATA_FILES: &[&str] = &[
     "wireguard.json",
     "dns.json",
     "dns-filter.json",
-    "lldap.json",
+    "auth/users.json",
     "backups.json",
     "cloud-mounts.json",
     "alerts.json",
@@ -169,7 +169,7 @@ pub async fn apply_reincarnation_payload(
             let secret = matches!(
                 *name,
                 "wireguard.json"
-                    | "lldap.json"
+                    | "auth/users.json"
                     | "router.json"
                     | "auth/api_tokens.json"
                     | "auth/guest_passes.json"

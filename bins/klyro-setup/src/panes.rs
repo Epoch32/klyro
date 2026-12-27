@@ -373,25 +373,25 @@ pub(crate) fn render_done_pane(frame: &mut Frame<'_>, area: Rect, app: &WizardAp
         Line::styled("  then open http://localhost:8080", Style::default().fg(C_DIM)),
         Line::raw(""),
         Line::styled(
-            format!("Enable HTTPS (https://{domain}):"),
+            "Finish setup:",
             Style::default().fg(C_MUTED),
         ),
         Line::styled(
-            "  1. Settings -> Appliance Stack -> Install All (or Caddy + Authelia)",
+            "  1. Open Settings -> Users to create your admin account",
             Style::default().fg(C_TEXT),
         ),
         Line::styled(
-            format!("  2. Click Configure & Start HTTPS + SSO ({domain})"),
-            Style::default().fg(C_TEXT),
-        ),
-        Line::styled(
-            "  3. Ensure TCP 80/443 reach this host (pause CF proxy for 1st cert)",
+            "     (or run: sudo klyroctl auth create-user admin)",
             Style::default().fg(C_DIM),
+        ),
+        Line::styled(
+            format!("  2. Configure domain / optional Caddy HTTPS for https://{domain}"),
+            Style::default().fg(C_TEXT),
         ),
     ];
 
     let mut files = vec![
-        kv_dot_row(false, "HTTPS UI", format!("https://{domain} (after step 2)")),
+        kv_dot_row(false, "HTTPS UI", format!("https://{domain} (with Caddy/ingress)")),
         kv_dot_row(true, "gRPC", format!("https://{ip}:50051")),
         kv_dot_row(true, "S3 Gateway", format!("http://{ip}:9000")),
         Line::raw(""),

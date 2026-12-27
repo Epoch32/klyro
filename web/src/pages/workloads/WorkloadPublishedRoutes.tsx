@@ -78,7 +78,7 @@ export function WorkloadPublishedRoutes(props: {
                         <div class="row" style="gap: 6px">
                           <span class={r.protect_sso ? "badge badge-accent" : "badge badge-sage"}>
                             {r.protect_sso ? <ShieldCheck size={12} /> : null}
-                            <span>{r.protect_sso ? "Authelia SSO" : "Public"}</span>
+                            <span>{r.protect_sso ? "Klyro Auth" : "Public"}</span>
                           </span>
                           {r.wake_on_http ? (
                             <span class="badge badge-accent">

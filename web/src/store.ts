@@ -45,7 +45,6 @@ export const publishedRoutes = signal<RoutesResponse>({
   status: {
     caddy_installed: false,
     caddy_active: false,
-    authelia_active: false,
     base_domain: null,
     custom_base_domain: null,
     klyro_domain: null,

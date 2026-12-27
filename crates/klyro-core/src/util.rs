@@ -10,10 +10,7 @@ use std::path::{Component, Path, PathBuf};
 pub const REINCARNATION_SYSTEM_PATHS: &[(&str, bool)] = &[
     ("/etc/caddy/Caddyfile", false),
     ("/etc/caddy/conf.d/klyro-routes.caddy", false),
-    ("/etc/authelia/configuration.yml", true),
-    ("/etc/authelia/users_database.yml", true),
     ("/etc/klyro/oidc.env", true),
-    ("/etc/lldap/lldap_config.toml", true),
 ];
 
 /// Encodes raw bytes as lowercase hexadecimal without intermediate per-byte allocations.

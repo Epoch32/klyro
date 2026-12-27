@@ -18,6 +18,7 @@ import { askConfirm } from "../../components/ConfirmDialog";
 import { CopyChip } from "../../components/CopyChip";
 import { BaseDomainModal } from "./BaseDomainModal";
 import {
+  auth,
   installHostComponent,
   isAdmin,
   publishedRoutes,
@@ -60,7 +61,7 @@ export function PublishedRoutesTab() {
   const baseDomainWarning = computed(() => {
     const raw = customBaseInput().trim();
     if (!raw) return null;
-    return analyzeDomainSetup(`app.${raw}`, status().authelia_active, status());
+    return analyzeDomainSetup(`app.${raw}`, Boolean(auth()?.native_configured), status());
   });
 
   function openBaseModal() {
@@ -92,7 +93,7 @@ export function PublishedRoutesTab() {
     draft.upstreamPort.set("8080");
     draft.upstreamScheme.set("http");
     draft.skipTlsVerify.set(false);
-    draft.protectSso.set(status().authelia_active);
+    draft.protectSso.set(Boolean(auth()?.native_configured));
     draft.wakeOnHttp.set(false);
     draft.idleSleepMins.set("0");
     if (prefillWorkloadId) {
@@ -231,11 +232,11 @@ export function PublishedRoutesTab() {
                   }
                 </span>
               </span>
-              <Show when={() => status().authelia_active}>
+              <Show when={() => Boolean(auth()?.native_configured)}>
                 {() => (
                   <span class="badge badge-accent">
                     <ShieldCheck size={12} />
-                    <span>SSO Enabled</span>
+                    <span>Klyro Auth Active</span>
                   </span>
                 )}
               </Show>
@@ -333,7 +334,7 @@ export function PublishedRoutesTab() {
               class={() => (authFilter() === "sso" ? "pill active" : "pill")}
               onClick={() => authFilter.set("sso")}
             >
-              Authelia SSO
+              Klyro Auth
             </button>
             <button
               type="button"
@@ -412,12 +413,12 @@ export function PublishedRoutesTab() {
                         type="button"
                         class={r.protect_sso ? "badge badge-accent" : "badge badge-sage"}
                         style="border: none; cursor: pointer"
-                        title={isAdmin() ? "Click to toggle Authelia SSO protection" : undefined}
+                        title={isAdmin() ? "Click to toggle Klyro Auth protection" : undefined}
                         disabled={() => !isAdmin()}
                         onClick={() => void handleToggle(r, { protect_sso: !r.protect_sso })}
                       >
                         {r.protect_sso ? <ShieldCheck size={12} /> : <Shield size={12} />}
-                        <span>{r.protect_sso ? "Authelia SSO" : "Public"}</span>
+                        <span>{r.protect_sso ? "Klyro Auth" : "Public"}</span>
                       </button>
                       {(() => {
                         const warn = analyzeDomainSetup(r.hostname, r.protect_sso, status());

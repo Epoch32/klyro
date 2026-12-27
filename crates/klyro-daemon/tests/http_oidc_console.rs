@@ -4,7 +4,7 @@ use klyro_daemon::{DaemonConfig, build_http_router, init_control_service, system
 use tokio::net::TcpListener;
 
 #[tokio::test]
-async fn authelia_oidc_pkce_cookie_and_rbac_end_to_end() {
+async fn oidc_pkce_cookie_and_rbac_end_to_end() {
     use axum::body::Body;
     use axum::http::{Request as HttpRequest, StatusCode, header};
     use axum::routing::{get, post};
@@ -13,7 +13,7 @@ async fn authelia_oidc_pkce_cookie_and_rbac_end_to_end() {
     use klyro_auth::{GroupRoleMapping, OidcConfig};
     use tower::ServiceExt;
 
-    // 1. Spin up a local mock Authelia OIDC provider
+    // 1. Spin up a local mock OIDC provider
     let idp_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let idp_addr = idp_listener.local_addr().unwrap();
     let issuer = format!("http://{idp_addr}");
@@ -47,16 +47,16 @@ async fn authelia_oidc_pkce_cookie_and_rbac_end_to_end() {
                 );
                 assert!(body.contains("code_verifier="));
                 assert!(body.contains("code=test-auth-code"));
-                Json(serde_json::json!({ "access_token": "mock-authelia-access-token" }))
+                Json(serde_json::json!({ "access_token": "mock-oidc-access-token" }))
             }),
         )
         .route(
             "/api/oidc/userinfo",
             get(|headers: axum::http::HeaderMap| async move {
                 let auth = headers.get(header::AUTHORIZATION).unwrap().to_str().unwrap();
-                assert_eq!(auth, "Bearer mock-authelia-access-token");
+                assert_eq!(auth, "Bearer mock-oidc-access-token");
                 Json(serde_json::json!({
-                    "sub": "authelia-user-1",
+                    "sub": "oidc-user-1",
                     "preferred_username": "hazel",
                     "email": "hazel@klyro.local",
                     "groups": ["klyro-admins"]
@@ -104,7 +104,7 @@ async fn authelia_oidc_pkce_cookie_and_rbac_end_to_end() {
         .unwrap();
     assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
 
-    // 4. Begin login -> 302 redirect to Authelia with PKCE S256 & state
+    // 4. Begin login -> 302 redirect to OIDC with PKCE S256 & state
     let login = app
         .clone()
         .oneshot(HttpRequest::get("/auth/login").body(Body::empty()).unwrap())

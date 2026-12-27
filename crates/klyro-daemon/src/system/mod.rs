@@ -1,6 +1,5 @@
 mod alert_evaluator;
 pub use klyro_observatory::alerts;
-pub(crate) mod authelia;
 pub(crate) mod backups;
 pub(crate) mod cloud_mounts;
 mod console;
@@ -31,7 +30,6 @@ pub(crate) mod routes_tls;
 pub(crate) mod sandboxes;
 pub(crate) mod sleep_guardian;
 pub(crate) mod snapshots;
-pub(crate) mod sso;
 pub(crate) mod wake_packet;
 mod ups_guardian;
 pub(crate) mod wallboard;
@@ -65,5 +63,6 @@ pub use ingress::spawn_embedded_ingress;
 pub use installer::spawn_component_install;
 pub use router::RouterManager;
 pub use routes::{CaddyRoutesStatus, PublishedRoute, PublishedRoutesManager};
-pub use routes_tls::{CLOUDFLARE_VAULT_PATH, Dns01TlsConfig, Dns01TlsStatus};
-pub use sso::{configure_sso_files_and_start, control_host_service};
+pub use routes_tls::{
+    CLOUDFLARE_VAULT_PATH, Dns01TlsConfig, Dns01TlsStatus, control_host_service,
+};

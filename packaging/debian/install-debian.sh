@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Turnkey Klyro installer for stock Debian 12/13 bare-metal hosts.
-# Installs the full appliance stack: Caddy, Authelia, Avahi, Cloud Hypervisor,
+# Installs the full appliance stack: Caddy, Avahi, Cloud Hypervisor,
 # QEMU/KVM, LXC, containerd, SDN networking, and Klyro packages.
 #
 # Usage: sudo ./packaging/debian/install-debian.sh [deb-dir]
@@ -50,17 +50,6 @@ elif [[ -x "${ROOT_DIR}/packaging/cloud-hypervisor/fetch-cloud-hypervisor-deb.sh
   apt-get install -y "${ROOT_DIR}/dist/deb"/cloud-hypervisor_*.deb
 fi
 
-echo "==> Installing Authelia OIDC identity provider..."
-if compgen -G "${DEB_DIR}/authelia_*.deb" > /dev/null; then
-  apt-get install -y "${DEB_DIR}"/authelia_*.deb
-elif [[ -x "${ROOT_DIR}/packaging/authelia/fetch-authelia-deb.sh" ]]; then
-  "${ROOT_DIR}/packaging/authelia/fetch-authelia-deb.sh" "${KLYRO_AUTHELIA_VERSION:-4.38.18}" "${ARCH}"
-  apt-get install -y "${ROOT_DIR}/dist/deb"/authelia_*.deb
-fi
-if [[ -f "${ROOT_DIR}/packaging/authelia/authelia.service" && ! -f /lib/systemd/system/authelia.service ]]; then
-  install -Dm644 "${ROOT_DIR}/packaging/authelia/authelia.service" /lib/systemd/system/authelia.service
-fi
-
 if [[ -d "${DEB_DIR}" ]] && compgen -G "${DEB_DIR}/klyro-daemon_*.deb" > /dev/null; then
   echo "==> Installing Klyro .deb packages from ${DEB_DIR}..."
   apt-get install -y "${DEB_DIR}"/klyro-daemon_*.deb "${DEB_DIR}"/klyro-cli_*.deb
@@ -74,4 +63,4 @@ systemctl daemon-reload
 systemctl enable --now avahi-daemon.service containerd.service klyrod.service
 
 echo "==> Klyro appliance stack installed!"
-echo "    Run 'sudo klyro-setup' to configure hostname, Caddy HTTPS, and Authelia SSO."
+echo "    Run 'sudo klyro-setup' to configure hostname and optional Caddy HTTPS."

@@ -48,12 +48,11 @@ fn default_scheme() -> String {
 }
 
 
-/// Live Caddy & Authelia publishing status surfaced by `GET /v1/routes`.
+/// Live Caddy publishing status surfaced by `GET /v1/routes`.
 #[derive(Debug, Clone, Serialize)]
 pub struct CaddyRoutesStatus {
     pub caddy_installed: bool,
     pub caddy_active: bool,
-    pub authelia_active: bool,
     pub base_domain: Option<String>,
     pub custom_base_domain: Option<String>,
     pub klyro_domain: Option<String>,
@@ -340,7 +339,7 @@ impl PublishedRoutesManager {
         // Ensure Caddy auto-restarts on crash, then try zero-downtime reload.
         // Debian's Caddy 2.6.2 can panic on `caddy reload`, killing the process;
         // verify Caddy is still active afterward and fall back to `systemctl restart`.
-        super::sso::ensure_caddy_restart_dropin().await;
+        super::routes_tls::ensure_caddy_restart_dropin().await;
         let reload = Command::new("caddy")
             .args([
                 "reload",
@@ -396,7 +395,6 @@ impl PublishedRoutesManager {
     pub fn status_with_vault(&self, token_in_vault: bool) -> CaddyRoutesStatus {
         let caddy_installed = binary_exists("caddy");
         let caddy_active = systemd_active("caddy").as_deref() == Some("active");
-        let authelia_active = systemd_active("authelia").as_deref() == Some("active");
         let (detected_base, klyro_domain, cookie_domains) = detect_host_domains();
         let cfg = self.config.read().expect("routes config lock").clone();
         let custom_base_domain = cfg.default_base_domain;
@@ -408,7 +406,6 @@ impl PublishedRoutesManager {
         CaddyRoutesStatus {
             caddy_installed,
             caddy_active,
-            authelia_active,
             base_domain,
             custom_base_domain,
             klyro_domain,
@@ -425,8 +422,7 @@ impl PublishedRoutesManager {
     }
 }
 
-/// Reads the appliance's base domain from `/etc/klyro/oidc.env` and all active
-/// Authelia `session.cookies[].domain` entries from `/etc/authelia/configuration.yml`.
+/// Reads the appliance's base domain from `/etc/klyro/oidc.env` (if configured) or `/etc/caddy/Caddyfile`.
 fn detect_host_domains() -> (Option<String>, Option<String>, Vec<String>) {
     let mut base_domain: Option<String> = None;
     let mut klyro_domain: Option<String> = None;
@@ -451,41 +447,26 @@ fn detect_host_domains() -> (Option<String>, Option<String>, Vec<String>) {
         }
     }
 
-    let mut cookie_domains: Vec<String> = Vec::new();
-    if let Ok(yml) = fs::read_to_string("/etc/authelia/configuration.yml") {
-        let mut in_cookies = false;
-        for line in yml.lines() {
+    if klyro_domain.is_none()
+        && let Ok(caddy) = fs::read_to_string(CADDYFILE_PATH)
+    {
+        for line in caddy.lines() {
             let trimmed = line.trim();
-            if trimmed == "cookies:" {
-                in_cookies = true;
+            if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with("import ") {
                 continue;
             }
-            // Stop once we exit the `session:` block back to a top-level YAML key.
-            if in_cookies
-                && !line.starts_with(' ')
-                && !line.starts_with('\t')
-                && !trimmed.is_empty()
-                && !trimmed.starts_with('#')
-            {
-                break;
-            }
-            if in_cookies && trimmed.starts_with("- domain:") {
-                let val = trimmed
-                    .trim_start_matches("- domain:")
-                    .trim()
-                    .trim_matches('\'')
-                    .trim_matches('"')
-                    .to_ascii_lowercase();
-                if !val.is_empty() && !cookie_domains.contains(&val) {
-                    if base_domain.is_none() {
-                        base_domain = Some(session_cookie_domain(&val));
-                    }
-                    cookie_domains.push(val);
+            if let Some(host) = trimmed.strip_suffix('{') {
+                let h = host.trim().to_ascii_lowercase();
+                if !h.is_empty() && h.contains('.') && !h.starts_with('*') {
+                    klyro_domain = Some(h.clone());
+                    base_domain = Some(session_cookie_domain(&h));
+                    break;
                 }
             }
         }
     }
 
+    let cookie_domains = base_domain.clone().into_iter().collect();
     (base_domain, klyro_domain, cookie_domains)
 }
 
@@ -538,7 +519,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn renders_caddy_routes_with_authelia_forward_auth_and_tls() {
+    fn renders_caddy_routes_with_native_forward_auth_and_tls() {
         let dir = std::env::temp_dir().join(format!("klyro-routes-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let mgr = PublishedRoutesManager::new(&dir);
@@ -582,8 +563,8 @@ mod tests {
 
         let snippet = mgr.render_caddy_snippet();
         assert!(snippet.contains("jellyfin.example.com {"));
-        assert!(snippet.contains("forward_auth 127.0.0.1:9091"));
-        assert!(snippet.contains("uri /authelia/api/authz/forward-auth"));
+        assert!(snippet.contains("forward_auth 127.0.0.1:8080"));
+        assert!(snippet.contains("uri /auth/verify"));
         assert!(snippet.contains("reverse_proxy 10.88.0.2:8096"));
         assert!(snippet.contains("proxmox-old.local {"));
         assert!(snippet.contains("tls internal"));
