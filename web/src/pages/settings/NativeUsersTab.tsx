@@ -135,7 +135,7 @@ export function NativeUsersTab() {
             placeholder="New password (min 8 chars)"
             minLength={8}
             value={selfPassword}
-            onInput={(e) => selfPassword.set((e.target as HTMLInputElement).value)}
+            onInput={(e: Event) => selfPassword.set((e.target as HTMLInputElement).value)}
             required
           />
           <button class="btn btn-primary btn-sm" type="submit" disabled={updatingSelf}>
@@ -216,7 +216,7 @@ export function NativeUsersTab() {
                   type="text"
                   placeholder="username"
                   value={newUsername}
-                  onInput={(e) => newUsername.set((e.target as HTMLInputElement).value)}
+                  onInput={(e: Event) => newUsername.set((e.target as HTMLInputElement).value)}
                   required
                 />
                 <input
@@ -224,12 +224,12 @@ export function NativeUsersTab() {
                   type="text"
                   placeholder="Display name"
                   value={newDisplayName}
-                  onInput={(e) => newDisplayName.set((e.target as HTMLInputElement).value)}
+                  onInput={(e: Event) => newDisplayName.set((e.target as HTMLInputElement).value)}
                 />
                 <select
                   class="input"
                   value={newRole}
-                  onChange={(e) =>
+                  onChange={(e: Event) =>
                     newRole.set(
                       (e.target as HTMLSelectElement).value as "admin" | "operator" | "viewer"
                     )
@@ -245,7 +245,7 @@ export function NativeUsersTab() {
                   placeholder="Password (min 8 chars)"
                   minLength={8}
                   value={newPassword}
-                  onInput={(e) => newPassword.set((e.target as HTMLInputElement).value)}
+                  onInput={(e: Event) => newPassword.set((e.target as HTMLInputElement).value)}
                   required
                 />
                 <button class="btn btn-primary btn-sm" type="submit" disabled={creating}>

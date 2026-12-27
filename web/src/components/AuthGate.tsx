@@ -24,6 +24,9 @@ export function AuthSignInView() {
 
   const submitLogin = async (e: Event) => {
     e.preventDefault();
+    const form = e.currentTarget instanceof HTMLFormElement ? new FormData(e.currentTarget) : null;
+    const u = String(form?.get("username") ?? username() ?? "").trim();
+    const p = String(form?.get("password") ?? password() ?? "");
     error.set(null);
     busy.set(true);
     try {
@@ -31,7 +34,7 @@ export function AuthSignInView() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
-        body: JSON.stringify({ username: username(), password: password() })
+        body: JSON.stringify({ username: u, password: p })
       });
       if (!res.ok) {
         error.set("Invalid username or password.");
@@ -60,9 +63,10 @@ export function AuthSignInView() {
             <input
               class="input"
               type="text"
+              name="username"
               autocomplete="username"
               value={username}
-              onInput={(e) => username.set((e.target as HTMLInputElement).value)}
+              onInput={(e: Event) => username.set((e.target as HTMLInputElement).value)}
               required
             />
           </label>
@@ -71,9 +75,10 @@ export function AuthSignInView() {
             <input
               class="input"
               type="password"
+              name="password"
               autocomplete="current-password"
               value={password}
-              onInput={(e) => password.set((e.target as HTMLInputElement).value)}
+              onInput={(e: Event) => password.set((e.target as HTMLInputElement).value)}
               required
             />
           </label>
