@@ -167,14 +167,54 @@ async fn main() -> Result<()> {
         cfg.node_id, cfg.grpc_listen
     );
 
+    let svc_for_shutdown = svc.clone();
     grpc_server_builder(pki.as_ref())?
         .add_service(control_server(svc))
         .add_service(raft_rpc_svc)
-        .serve_with_shutdown(cfg.grpc_listen, async {
-            let _ = tokio::signal::ctrl_c().await;
+        .serve_with_shutdown(cfg.grpc_listen, async move {
+            wait_for_shutdown_signal().await;
             info!("shutting down klyrod");
+            stop_dnsmasq_pid(&svc_for_shutdown.dnsmasq.pid_path());
         })
         .await?;
 
     Ok(())
+}
+
+async fn wait_for_shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut sigterm = signal(SignalKind::terminate()).ok();
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = async {
+                if let Some(ref mut s) = sigterm {
+                    let _ = s.recv().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
+fn stop_dnsmasq_pid(pid_path: &std::path::Path) {
+    let Ok(raw) = std::fs::read_to_string(pid_path) else {
+        return;
+    };
+    let Ok(pid) = raw.trim().parse::<i32>() else {
+        return;
+    };
+    if pid > 1 {
+        #[cfg(unix)]
+        unsafe {
+            libc::kill(pid, libc::SIGTERM);
+        }
+        info!(pid, "sent SIGTERM to SDN dnsmasq child");
+    }
 }
