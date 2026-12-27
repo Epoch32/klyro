@@ -18,12 +18,7 @@ impl IssuedCert {
             fs::create_dir_all(parent)?;
         }
         fs::write(cert_path, &self.cert_pem)?;
-        fs::write(key_path, &self.key_pem)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(key_path, fs::Permissions::from_mode(0o600))?;
-        }
+        crate::envelope::write_secret_file_0600(key_path, self.key_pem.as_bytes())?;
         Ok(())
     }
 }

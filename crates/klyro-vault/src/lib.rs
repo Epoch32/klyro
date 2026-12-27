@@ -1,10 +1,14 @@
 pub mod envelope;
+pub mod keystore;
 pub mod passphrase;
 pub mod pki;
+mod systemd_creds;
 
-pub use envelope::{CipherSuite, MasterKey, SealedSecret, Vault};
+pub use envelope::{CipherSuite, MasterKey, SealedSecret, Vault, generate_ephemeral_subkey};
+pub use keystore::{KeyBackend, KeystoreStatus, MasterKeyStore, SystemdCredsCaps};
 pub use passphrase::{
-    EncryptedBundle, RECOVERY_BUNDLE_MAGIC, ct_eq, decrypt_with_passphrase,
+    EncryptedBundle, RECOVERY_BUNDLE_MAGIC, SEALED_MASTER_KEY_MAGIC, ct_eq,
+    decrypt_sealed_master_key, decrypt_with_passphrase, encrypt_sealed_master_key,
     encrypt_with_passphrase, hmac_sha256,
 };
 pub use pki::{ClusterCa, IssuedCert};
@@ -21,6 +25,9 @@ pub enum VaultError {
 
     #[error("decryption failed: invalid key, corrupted ciphertext, or mismatched AAD")]
     AuthFailed,
+
+    #[error("vault is sealed — unlock it in Settings or via `klyroctl vault unseal`")]
+    Sealed,
 
     #[error("PKI error: {0}")]
     Pki(#[from] rcgen::Error),

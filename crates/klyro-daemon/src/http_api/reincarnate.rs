@@ -55,6 +55,12 @@ pub(crate) async fn http_export_recovery(
     _auth: super::RequireAdmin,
     Json(body): Json<ExportRecoveryBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
+    if svc.vault.is_sealed() {
+        return Err(api_err(
+            StatusCode::LOCKED,
+            "vault is sealed — unlock the vault before exporting a recovery bundle",
+        ));
+    }
     let svc_bg = svc.clone();
     let passphrase = body.passphrase.trim().to_string();
     let (summary, bundle) = tokio::task::spawn_blocking(move || {

@@ -14,6 +14,7 @@ klyro-core.workspace = true
 rand = "0.8"
 rcgen = { version = "0.13", features = ["x509-parser"] }
 serde.workspace = true
+serde_json.workspace = true
 sha2 = "0.10"
 thiserror.workspace = true
 zeroize = { version = "1", features = ["derive"] }

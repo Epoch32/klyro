@@ -38,6 +38,7 @@ mod router_diagnostics;
 mod routes;
 mod sandboxes;
 mod telemetry_ws;
+mod vault;
 mod wake;
 mod wallboard;
 mod wasm_functions;
@@ -525,6 +526,7 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .merge(passes::passes_router())
         .merge(car::car_router())
         .merge(wallboard::wallboard_router())
+        .merge(vault::vault_router())
         .with_state(svc);
 
     api_routes.merge(auth_routes).fallback(serve_web_ui)

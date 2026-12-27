@@ -9,8 +9,10 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 pub const RECOVERY_BUNDLE_MAGIC: &str = "KLYRO-RECOVERY-V1";
+pub const SEALED_MASTER_KEY_MAGIC: &str = "KLYRO-SEALED-KEY-V1";
 pub const DEFAULT_PBKDF2_ITERATIONS: u32 = 200_000;
 const RECOVERY_AAD: &[u8] = b"klyro-recovery-bundle-v1";
+const SEALED_MASTER_KEY_AAD: &[u8] = b"klyro-sealed-master-key-v1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EncryptedBundle {
@@ -93,13 +95,15 @@ fn pbkdf2_hmac_sha256(passphrase: &[u8], salt: &[u8], iterations: u32) -> Zeroiz
     Zeroizing::new(out)
 }
 
-pub fn encrypt_with_passphrase(
+fn encrypt_bundle_with_aad(
+    magic: &str,
+    aad: &[u8],
     passphrase: &str,
     plaintext: &[u8],
 ) -> Result<EncryptedBundle, VaultError> {
     if passphrase.len() < 8 {
         return Err(VaultError::Crypto(
-            "recovery passphrase must be at least 8 characters".into(),
+            "passphrase must be at least 8 characters".into(),
         ));
     }
     let mut salt = [0u8; 16];
@@ -114,13 +118,13 @@ pub fn encrypt_with_passphrase(
             Nonce::from_slice(&nonce_bytes),
             Payload {
                 msg: plaintext,
-                aad: RECOVERY_AAD,
+                aad,
             },
         )
         .map_err(|e| VaultError::Crypto(format!("encrypt failed: {e}")))?;
 
     Ok(EncryptedBundle {
-        magic: RECOVERY_BUNDLE_MAGIC.into(),
+        magic: magic.into(),
         kdf: "pbkdf2-hmac-sha256".into(),
         iterations: DEFAULT_PBKDF2_ITERATIONS,
         salt_b64: B64.encode(salt),
@@ -129,12 +133,14 @@ pub fn encrypt_with_passphrase(
     })
 }
 
-pub fn decrypt_with_passphrase(
+fn decrypt_bundle_with_aad(
+    expected_magic: &str,
+    aad: &[u8],
     passphrase: &str,
     bundle: &EncryptedBundle,
 ) -> Result<Vec<u8>, VaultError> {
-    if bundle.magic != RECOVERY_BUNDLE_MAGIC || bundle.kdf != "pbkdf2-hmac-sha256" {
-        return Err(VaultError::Crypto("unsupported recovery bundle format".into()));
+    if bundle.magic != expected_magic || bundle.kdf != "pbkdf2-hmac-sha256" {
+        return Err(VaultError::Crypto("unsupported encrypted bundle format".into()));
     }
     if !(10_000..=2_000_000).contains(&bundle.iterations) {
         return Err(VaultError::Crypto("invalid PBKDF2 iteration count".into()));
@@ -159,10 +165,52 @@ pub fn decrypt_with_passphrase(
             Nonce::from_slice(&nonce_bytes),
             Payload {
                 msg: &ciphertext,
-                aad: RECOVERY_AAD,
+                aad,
             },
         )
         .map_err(|_| VaultError::AuthFailed)
+}
+
+pub fn encrypt_with_passphrase(
+    passphrase: &str,
+    plaintext: &[u8],
+) -> Result<EncryptedBundle, VaultError> {
+    encrypt_bundle_with_aad(RECOVERY_BUNDLE_MAGIC, RECOVERY_AAD, passphrase, plaintext)
+}
+
+pub fn decrypt_with_passphrase(
+    passphrase: &str,
+    bundle: &EncryptedBundle,
+) -> Result<Vec<u8>, VaultError> {
+    decrypt_bundle_with_aad(RECOVERY_BUNDLE_MAGIC, RECOVERY_AAD, passphrase, bundle)
+}
+
+pub fn encrypt_sealed_master_key(
+    passphrase: &str,
+    key: &crate::MasterKey,
+) -> Result<EncryptedBundle, VaultError> {
+    let encoded = key.encode_b64();
+    encrypt_bundle_with_aad(
+        SEALED_MASTER_KEY_MAGIC,
+        SEALED_MASTER_KEY_AAD,
+        passphrase,
+        encoded.as_bytes(),
+    )
+}
+
+pub fn decrypt_sealed_master_key(
+    passphrase: &str,
+    bundle: &EncryptedBundle,
+) -> Result<crate::MasterKey, VaultError> {
+    let raw = Zeroizing::new(decrypt_bundle_with_aad(
+        SEALED_MASTER_KEY_MAGIC,
+        SEALED_MASTER_KEY_AAD,
+        passphrase,
+        bundle,
+    )?);
+    let encoded = std::str::from_utf8(&raw)
+        .map_err(|_| VaultError::Crypto("decrypted master key is not valid UTF-8".into()))?;
+    crate::MasterKey::decode_b64(encoded)
 }
 
 #[cfg(test)]
@@ -180,5 +228,15 @@ mod tests {
         raw[0] ^= 0x55;
         bundle.ciphertext_b64 = B64.encode(raw);
         assert!(decrypt_with_passphrase("correct-horse-battery", &bundle).is_err());
+    }
+
+    #[test]
+    fn sealed_master_key_roundtrips_and_rejects_cross_magic() {
+        let mk = crate::MasterKey::generate();
+        let bundle = encrypt_sealed_master_key("sealed-boot-pass", &mk).unwrap();
+        let decoded = decrypt_sealed_master_key("sealed-boot-pass", &bundle).unwrap();
+        assert_eq!(decoded.key_id(), mk.key_id());
+        assert!(decrypt_sealed_master_key("wrong-password", &bundle).is_err());
+        assert!(decrypt_with_passphrase("sealed-boot-pass", &bundle).is_err());
     }
 }

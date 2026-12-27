@@ -22,6 +22,9 @@ service KlyroControl {
   rpc RestartWorkload(RestartWorkloadRequest) returns (WorkloadActionResponse);
   rpc InspectWorkload(InspectWorkloadRequest) returns (InspectWorkloadResponse);
   rpc GetWorkloadLogs(GetWorkloadLogsRequest) returns (GetWorkloadLogsResponse);
+  rpc GetVaultStatus(VaultStatusRequest) returns (VaultStatusResponse);
+  rpc UnsealVault(UnsealVaultRequest) returns (VaultStatusResponse);
+  rpc SealVault(SealVaultRequest) returns (VaultStatusResponse);
 }
 
 message StatusRequest {}
@@ -244,4 +247,25 @@ message GetWorkloadLogsRequest {
 message GetWorkloadLogsResponse {
   string id = 1;
   string logs = 2;
+}
+
+message VaultStatusRequest {}
+
+message UnsealVaultRequest {
+  string passphrase = 1;
+}
+
+message SealVaultRequest {}
+
+message VaultStatusResponse {
+  bool sealed = 1;
+  bool sealed_boot = 2;
+  string backend = 3;
+  string key_id = 4;
+  string active_path = 5;
+  bool systemd_creds_available = 6;
+  bool tpm2_available = 7;
+  string tpm2_status = 8;
+  bool credential_injected = 9;
+  bool dropin_installed = 10;
 }

@@ -4,6 +4,7 @@ mod hostname_cmd;
 mod reincarnate_cmd;
 mod ui;
 mod update_cmd;
+mod vault_cmd;
 mod workload_cmd;
 
 use anyhow::{Context, Result};
@@ -74,6 +75,11 @@ enum Commands {
     Secret {
         #[command(subcommand)]
         action: SecretAction,
+    },
+    /// Inspect Vault key protection, unseal Sealed Boot, or seal live Vault.
+    Vault {
+        #[command(subcommand)]
+        action: vault_cmd::VaultAction,
     },
     /// Manage multi-node HA Raft cluster membership.
     Cluster {
@@ -418,6 +424,10 @@ async fn run(cli: Cli) -> Result<bool> {
                 }
             }
             Ok(true)
+        }
+        Commands::Vault { action } => {
+            let client = connect(&cli.endpoint, &cli.pki_dir).await?;
+            vault_cmd::run(client, action, json).await
         }
         Commands::Cluster { action } => {
             let mut client = connect(&cli.endpoint, &cli.pki_dir).await?;

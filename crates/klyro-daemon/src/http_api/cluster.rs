@@ -29,6 +29,8 @@ pub(crate) struct HttpStatus {
     caller: String,
     role: String,
     packs: InstalledPacks,
+    vault_sealed: bool,
+    sealed_boot: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -106,7 +108,7 @@ pub(crate) async fn http_put_secret(
     let sealed = svc
         .vault
         .seal(path, body.value.as_bytes())
-        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(super::vault::vault_error_to_api)?;
     let (raft_index, _) = svc
         .raft
         .commit(StateCommand::PutSecret {
@@ -260,6 +262,8 @@ pub(crate) async fn http_status(
             games: std::path::Path::new("/etc/klyro/packs/games.enabled").exists(),
             party: std::path::Path::new("/etc/klyro/packs/party.enabled").exists(),
         },
+        vault_sealed: svc.vault.is_sealed(),
+        sealed_boot: svc.keystore.sealed_path().is_file(),
     }))
 }
 

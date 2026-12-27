@@ -6,6 +6,8 @@ import { askConfirm } from "../../components/ConfirmDialog";
 import { CopyChip } from "../../components/CopyChip";
 import { Modal } from "../../components/Modal";
 import { isAdmin, secretPaths } from "../../store";
+import { vaultStatus } from "../../api/vault";
+import { VaultProtectionCard } from "./VaultProtectionCard";
 
 export function VaultSecretsTab() {
   const modalOpen = signal(false);
@@ -98,6 +100,7 @@ export function VaultSecretsTab() {
     >
       {() => (
         <div style="display: flex; flex-direction: column; gap: 18px">
+          <VaultProtectionCard />
           <section class="table-shell">
             <div class="table-bar" style="flex-wrap: wrap; gap: 10px">
               <div class="row" style="gap: 8px">
@@ -124,7 +127,13 @@ export function VaultSecretsTab() {
                     </div>
                   )}
                 </Show>
-                <button type="button" class="btn btn-primary btn-sm" onClick={openNewSecret}>
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm"
+                  disabled={() => Boolean(vaultStatus()?.sealed)}
+                  title={() => (vaultStatus()?.sealed ? "Unlock Vault to add secrets" : "")}
+                  onClick={openNewSecret}
+                >
                   <Plus size={12} />
                   <span>Add Secret</span>
                 </button>
@@ -166,6 +175,8 @@ export function VaultSecretsTab() {
                           <button
                             type="button"
                             class="btn btn-ghost btn-sm"
+                            disabled={() => Boolean(vaultStatus()?.sealed)}
+                            title={() => (vaultStatus()?.sealed ? "Unlock Vault to update secrets" : "")}
                             onClick={() => openRotateSecret(p)}
                           >
                             <RotateCw size={12} />

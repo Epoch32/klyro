@@ -27,6 +27,7 @@ use tracing::warn;
 pub struct ControlService {
     pub raft: KlyroRaft,
     pub vault: Arc<Vault>,
+    pub keystore: Arc<klyro_vault::MasterKeyStore>,
     pub router: OffloadRouter,
     pub s3_state: S3GatewayState,
     pub dns_zone: SplitDnsZone,
@@ -145,6 +146,17 @@ impl ControlService {
         }
         self.s3_state.reload(buckets, backends);
         Ok(())
+    }
+
+    /// Re-syncs secret-backed engines and kicks off deferred auto-mount cloud filesystems after unseal.
+    pub async fn reconcile_after_unseal(&self) {
+        let _ = self.sync_live_engines(&self.raft.state());
+        let svc = self.clone();
+        tokio::spawn(async move {
+            crate::system::cloud_mounts::mount_all_auto_cloud_mounts(&svc).await;
+        });
+        self.tasks.notify_state_changed("offloads");
+        self.tasks.notify_state_changed("host");
     }
 
     fn register_custom_dns_records(&self) {

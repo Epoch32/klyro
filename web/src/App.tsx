@@ -29,6 +29,7 @@ import { ConfirmHost } from "./components/ConfirmDialog";
 import { resolvePublicRouteView } from "./components/PublicGate";
 import { ShortcutHelpDialog } from "./components/ShortcutHelp";
 import { TaskDrawer } from "./components/TaskDrawer";
+import { VaultSealedPill, VaultUnlockModal } from "./components/VaultSealedBanner";
 const ConsolePage = lazy(() =>
   import("./pages/Console").then((m) => ({ default: m.ConsolePage }))
 );
@@ -460,6 +461,7 @@ function Shell() {
                 </Link>
               )}
             </Show>
+            <VaultSealedPill />
           </div>
 
           <div class="row" style="gap: 8px">
@@ -543,6 +545,7 @@ function Shell() {
     <TaskDrawer />
     <ConfirmHost />
     <ShortcutHelpDialog />
+    <VaultUnlockModal />
     </>
   );
 }

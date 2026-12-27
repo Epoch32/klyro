@@ -159,6 +159,9 @@ if [ -f /etc/apt/sources.list.d/klyro.sources ]; then
   fi
 fi
 if [ -d /run/systemd/system ]; then
+  if command -v systemd-creds >/dev/null 2>&1; then
+    systemd-creds setup >/dev/null 2>&1 || true
+  fi
   systemctl daemon-reload >/dev/null 2>&1 || true
   if [ "$1" = "configure" ]; then
     systemctl enable klyrod.service >/dev/null 2>&1 || true

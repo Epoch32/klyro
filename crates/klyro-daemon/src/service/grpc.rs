@@ -12,10 +12,12 @@ use klyro_proto::api::{
     ListWorkloadsResponse, PendingPackageInfo, PutSecretRequest, PutSecretResponse,
     RestartWorkloadRequest, RollbackUpdateRequest, RollbackUpdateResponse,
     SetUpdateChannelRequest, SetUpdateChannelResponse, SnapshotRecord, StartWorkloadRequest,
-    StatusRequest, StatusResponse, StopWorkloadRequest, WorkloadActionResponse, WorkloadInfo,
+    SealVaultRequest, StatusRequest, StatusResponse, StopWorkloadRequest, UnsealVaultRequest,
+    VaultStatusRequest, VaultStatusResponse, WorkloadActionResponse, WorkloadInfo,
 };
 use klyro_raft::{StateCommand, StateResponse};
 use klyro_updater::{ApplyOptions, UpdateChannel, UpdaterError};
+use klyro_vault::{KeyBackend, KeystoreStatus, VaultError};
 use std::path::PathBuf;
 use tonic::{Request, Response, Status};
 
@@ -32,7 +34,7 @@ impl KlyroControl for ControlService {
             raft_role: rs.role,
             raft_term: rs.current_term,
             last_applied_index: rs.last_applied_index,
-            vault_unsealed: true,
+            vault_unsealed: !self.vault.is_sealed(),
             providers_count: st.providers.len() as u32,
             offloads_count: st.offloads.len() as u32,
             workloads_count: st.workloads.len() as u32,
@@ -114,7 +116,7 @@ impl KlyroControl for ControlService {
         let sealed = self
             .vault
             .seal(&req.path, &req.plaintext)
-            .map_err(|e| Status::internal(e.to_string()))?;
+            .map_err(map_vault_err)?;
 
         let (raft_index, _) = self
             .raft
@@ -409,6 +411,73 @@ impl KlyroControl for ControlService {
             .tail_logs(&req.id, req.tail_lines as usize)
             .map_err(Status::internal)?;
         Ok(Response::new(GetWorkloadLogsResponse { id: req.id, logs }))
+    }
+
+    async fn get_vault_status(
+        &self,
+        _request: Request<VaultStatusRequest>,
+    ) -> Result<Response<VaultStatusResponse>, Status> {
+        let ks = self.keystore.clone();
+        let v = self.vault.clone();
+        let st = tokio::task::spawn_blocking(move || ks.status(&v))
+            .await
+            .map_err(|e| Status::internal(e.to_string()))?;
+        Ok(Response::new(to_proto_vault_status(st)))
+    }
+
+    async fn unseal_vault(
+        &self,
+        request: Request<UnsealVaultRequest>,
+    ) -> Result<Response<VaultStatusResponse>, Status> {
+        let pw = request.into_inner().passphrase;
+        let ks = self.keystore.clone();
+        let v = self.vault.clone();
+        let st = tokio::task::spawn_blocking(move || ks.unseal_from_sealed_file(&v, &pw))
+            .await
+            .map_err(|e| Status::internal(e.to_string()))?
+            .map_err(map_vault_err)?;
+        self.reconcile_after_unseal().await;
+        Ok(Response::new(to_proto_vault_status(st)))
+    }
+
+    async fn seal_vault(
+        &self,
+        _request: Request<SealVaultRequest>,
+    ) -> Result<Response<VaultStatusResponse>, Status> {
+        let st = self.keystore.seal_live(&self.vault).map_err(map_vault_err)?;
+        let _ = self.sync_offload_engines(&self.raft.state());
+        self.tasks.notify_state_changed("host");
+        self.tasks.notify_state_changed("offloads");
+        Ok(Response::new(to_proto_vault_status(st)))
+    }
+}
+
+fn to_proto_vault_status(st: KeystoreStatus) -> VaultStatusResponse {
+    let backend = match st.backend {
+        KeyBackend::PlaintextFile => "plaintext_file",
+        KeyBackend::SystemdCreds => "systemd_creds",
+        KeyBackend::SealedBoot => "sealed_boot",
+    };
+    VaultStatusResponse {
+        sealed: st.sealed,
+        sealed_boot: st.sealed_boot,
+        backend: backend.into(),
+        key_id: st.key_id.unwrap_or_default(),
+        active_path: st.active_path,
+        systemd_creds_available: st.systemd_creds.available,
+        tpm2_available: st.systemd_creds.tpm2_available,
+        tpm2_status: st.systemd_creds.tpm2_status,
+        credential_injected: st.systemd_creds.credential_injected,
+        dropin_installed: st.systemd_creds.dropin_installed,
+    }
+}
+
+fn map_vault_err(err: VaultError) -> Status {
+    match err {
+        VaultError::AuthFailed => Status::unauthenticated(err.to_string()),
+        VaultError::Sealed => Status::failed_precondition(err.to_string()),
+        VaultError::Crypto(_) => Status::invalid_argument(err.to_string()),
+        VaultError::Io(_) | VaultError::Pki(_) => Status::internal(err.to_string()),
     }
 }
 

@@ -134,6 +134,11 @@ pub async fn apply_reincarnation_payload(
     if dry_run {
         return Ok(summary);
     }
+    if svc.vault.is_sealed() {
+        return Err(
+            "vault is sealed — unlock the vault before restoring a recovery bundle".into(),
+        );
+    }
 
     // 1. Re-seal Vault secrets into Raft using the target host's master key.
     for (path, hex) in &payload.secrets_hex {

@@ -32,6 +32,8 @@ export interface NodeStatus {
     games: boolean;
     party: boolean;
   };
+  vault_sealed?: boolean;
+  sealed_boot?: boolean;
 }
 
 export interface TelemetryPoint {

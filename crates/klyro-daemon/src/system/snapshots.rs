@@ -302,7 +302,11 @@ pub fn spawn_boot_orchestrator(svc: ControlService) {
         {
             warn!(error = %e, "auto-start WireGuard VPN on boot failed");
         }
-        crate::system::cloud_mounts::mount_all_auto_cloud_mounts(&svc).await;
+        if svc.vault.is_sealed() {
+            info!("vault is sealed — deferring auto cloud mounts until unsealed");
+        } else {
+            crate::system::cloud_mounts::mount_all_auto_cloud_mounts(&svc).await;
+        }
 
         let targets: Vec<(String, Workload)> = svc
             .raft

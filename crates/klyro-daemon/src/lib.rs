@@ -16,7 +16,7 @@ use klyro_raft::KlyroRaft;
 use klyro_sdn::{DnsmasqManager, SplitDnsZone};
 use klyro_telemetry::{SpendLedger, TelemetryHandle};
 use klyro_updater::{DEFAULT_SOURCES_PATH, SnapshotBackend, UpdateManager};
-use klyro_vault::{ClusterCa, MasterKey, Vault};
+use klyro_vault::{ClusterCa, MasterKeyStore, generate_ephemeral_subkey};
 use klyro_wasm_host::{PluginLimits, WasmPluginHost};
 use service::ControlService;
 use std::collections::BTreeMap;
@@ -86,9 +86,15 @@ pub fn ensure_pki(pki_dir: &Path, node_id: u64) -> Result<PkiFiles> {
 pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService, Option<PkiFiles>)> {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     std::fs::create_dir_all(&cfg.data_dir)?;
-    let master_key = MasterKey::load_or_create(&cfg.data_dir.join("master.key"))?;
-    let session_subkey = master_key.derive_subkey(b"klyro-http-session-v1");
-    let vault = Arc::new(Vault::new(master_key));
+    let keystore = Arc::new(MasterKeyStore::new(&cfg.data_dir));
+    let (vault_inner, maybe_session_subkey) = keystore.load_on_boot(!cfg.insecure)?;
+    let vault = Arc::new(vault_inner);
+    let session_subkey = maybe_session_subkey.unwrap_or_else(generate_ephemeral_subkey);
+    if vault.is_sealed() {
+        tracing::warn!(
+            "Klyro Vault started SEALED (Sealed Boot enabled) — unlock in Settings or via `klyroctl vault unseal`"
+        );
+    }
 
     let pki = if cfg.insecure {
         None
@@ -164,6 +170,7 @@ pub async fn init_control_service(cfg: &DaemonConfig) -> Result<(ControlService,
     let svc = ControlService {
         raft,
         vault,
+        keystore,
         router,
         s3_state,
         dns_zone,
