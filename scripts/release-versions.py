@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
+import textwrap
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -94,37 +96,170 @@ def read_deb_versions_at_ref(ref: str | None) -> dict[str, str]:
     return versions
 
 
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _use_color() -> bool:
+    if os.environ.get("NO_COLOR"):
+        return False
+    if os.environ.get("FORCE_COLOR"):
+        return True
+    return sys.stdout.isatty()
+
+
+def _vis_len(text: str) -> int:
+    return len(_ANSI_RE.sub("", text))
+
+
+def _pad(text: str, width: int) -> str:
+    return text + " " * max(0, width - _vis_len(text))
+
+
+class _Style:
+    def __init__(self, enabled: bool) -> None:
+        self.enabled = enabled
+
+    def _wrap(self, code: str, text: str) -> str:
+        return f"\x1b[{code}m{text}\x1b[0m" if self.enabled else text
+
+    def bold(self, text: str) -> str:
+        return self._wrap("1", text)
+
+    def dim(self, text: str) -> str:
+        return self._wrap("2", text)
+
+    def cyan(self, text: str) -> str:
+        return self._wrap("36", text)
+
+    def green(self, text: str) -> str:
+        return self._wrap("32", text)
+
+    def yellow(self, text: str) -> str:
+        return self._wrap("33", text)
+
+    def magenta(self, text: str) -> str:
+        return self._wrap("35", text)
+
+    def badge(self, level: str | None) -> str:
+        if not level:
+            return self.dim("  —  ")
+        lvl = level.upper()
+        if lvl == "MAJOR":
+            return self._wrap("1;31", f" {lvl} ")
+        if lvl == "MINOR":
+            return self._wrap("1;33", f" {lvl} ")
+        return self._wrap("1;32", f" {lvl} ")
+
+
+def _summarize_reasons(reasons: list[str]) -> str:
+    files = 0
+    assets = 0
+    packaging = False
+    deps: list[str] = []
+    other: list[str] = []
+    for r in reasons:
+        if r.startswith("file:"):
+            files += 1
+        elif r.startswith("asset:"):
+            assets += 1
+        elif r.startswith("packaging:"):
+            packaging = True
+        elif r.startswith("dep:"):
+            deps.append(r[4:])
+        else:
+            other.append(r)
+
+    parts: list[str] = []
+    if files:
+        parts.append(f"{files} file" if files == 1 else f"{files} files")
+    if assets:
+        parts.append(f"{assets} web asset" if assets == 1 else f"{assets} web assets")
+    if packaging:
+        parts.append("packaging")
+    if deps:
+        if len(deps) <= 2:
+            parts.append(f"dep: {', '.join(deps)}")
+        else:
+            parts.append(f"deps: {deps[0]}, {deps[1]} +{len(deps) - 2}")
+    parts.extend(other)
+    return " · ".join(parts)
+
+
+def _print_box(st: _Style, title: str, rows: list[str]) -> None:
+    inner = max([len(title) + 2, *(_vis_len(r) for r in rows)], default=40)
+    inner = max(inner, 56)
+    title_seg = f"─ {st.bold(title)} "
+    top_fill = "─" * max(1, inner + 2 - _vis_len(title_seg))
+    print(f"{st.dim('╭')}{title_seg}{st.dim(top_fill + '╮')}")
+    for row in rows:
+        print(f"{st.dim('│')} {_pad(row, inner)} {st.dim('│')}")
+    print(f"{st.dim('╰' + '─' * (inner + 2) + '╯')}")
+
+
 def print_human_plan(plan: dict[str, Any]) -> None:
-    print(f"Release version plan ({plan['since']}..{plan['target']}, mode={plan['bump']}):")
+    st = _Style(_use_color())
     rel = plan["release_version"]
-    rel_tag = f" [{rel['bump'].upper()}]" if rel.get("bump") else ""
-    print(f"  Umbrella release tag : {rel['old']} -> {rel['new']} ({rel['tag']}){rel_tag}")
     web = plan["web"]
-    w_tag = (
-        f"{web['old_version']} -> {web['new_version']} [{web['bump'].upper()}]"
-        if web["changed"]
-        else f"{web['old_version']} (unchanged)"
+    has_changes = plan.get("has_changes", bool(rel.get("bump")))
+
+    rel_ver = (
+        f"{st.dim(rel['old'])} {st.dim('→')} {st.bold(rel['new'])}  {st.cyan('(' + rel['tag'] + ')')}"
+        if rel["new"] != rel["old"]
+        else f"{st.dim(rel['old'])}  {st.dim('(' + rel['tag'] + ', unchanged)')}"
     )
-    print(f"  Web UI (package.json): {w_tag}")
-    print("\nDeliverable .deb packages:")
+    web_ver = (
+        f"{st.dim(web['old_version'])} {st.dim('→')} {st.bold(web['new_version'])}"
+        if web["changed"]
+        else f"{st.dim(web['old_version'])}  {st.dim('(unchanged)')}"
+    )
+
+    header_rows = [
+        f"{st.dim('Range  ')}  {st.cyan(plan['since'])} {st.dim('→')} {st.cyan(plan['target'])}    {st.dim('Mode')}  {st.bold(plan['bump'])}",
+        f"{st.dim('Release')}  {_pad(rel_ver, 36)}  {st.badge(rel.get('bump'))}",
+        f"{st.dim('Web UI ')}  {_pad(web_ver, 36)}  {st.badge(web.get('bump') if web['changed'] else None)}",
+    ]
+    _print_box(st, "Klyro Release Plan", header_rows)
+
+    print(f"\n{st.bold('Deliverable .deb packages')}")
+    print(st.dim("─" * 60))
+    deb_w = max((len(k) for k in plan["debs"]), default=12) + 2
     for deb_name, info in plan["debs"].items():
         if info["changed"]:
-            lvl = (info.get("bump") or "patch").upper()
-            status = f"{info['old_version']} -> {info['new_version']} [{lvl}]"
+            ver = f"{st.dim(info['old_version'])} {st.dim('→')} {st.bold(info['new_version'])}"
+            badge = st.badge(info.get("bump") or "patch")
+            why = st.dim(_summarize_reasons(info["reasons"]))
+            print(f"  {st.green('●')} {_pad(deb_name, deb_w)} {_pad(ver, 18)} {badge}  {why}")
         else:
-            status = f"{info['old_version']} (unchanged)"
-        why = f" ({', '.join(info['reasons'])})" if info["changed"] else ""
-        print(f"  {deb_name:<14} {status}{why}")
+            ver = st.dim(info["old_version"])
+            print(f"  {st.dim('○')} {_pad(st.dim(deb_name), deb_w)} {_pad(ver, 18)} {st.dim('unchanged')}")
 
     changed_crates = [k for k, v in plan["crates"].items() if v["changed"]]
     unchanged_crates = [k for k, v in plan["crates"].items() if not v["changed"]]
-    print(f"\nWorkspace crates bumped ({len(changed_crates)}/{len(plan['crates'])}):")
-    for cname in changed_crates:
-        c = plan["crates"][cname]
-        lvl = (c.get("bump") or "patch").upper()
-        print(f"  {cname:<24} {c['old_version']} -> {c['new_version']} [{lvl}]  ({', '.join(c['reasons'])})")
+    total_crates = len(plan["crates"])
+
+    print(f"\n{st.bold('Workspace crates')}  {st.dim(f'({len(changed_crates)}/{total_crates} bumped)')}")
+    print(st.dim("─" * 60))
+    if changed_crates:
+        cw = max((len(k) for k in changed_crates), default=16) + 2
+        for cname in changed_crates:
+            c = plan["crates"][cname]
+            ver = f"{st.dim(c['old_version'])} {st.dim('→')} {st.bold(c['new_version'])}"
+            badge = st.badge(c.get("bump") or "patch")
+            why = st.dim(_summarize_reasons(c["reasons"]))
+            print(f"  {st.green('●')} {_pad(cname, cw)} {_pad(ver, 18)} {badge}  {why}")
+    elif not has_changes:
+        print(f"  {st.dim('No crate or deliverable changes detected.')}")
+
     if unchanged_crates:
-        print(f"\nUnchanged crates ({len(unchanged_crates)}): {', '.join(unchanged_crates)}")
+        print(f"\n{st.dim(f'Unchanged crates ({len(unchanged_crates)}):')}")
+        wrapped = textwrap.fill(
+            ", ".join(unchanged_crates),
+            width=74,
+            initial_indent="  ",
+            subsequent_indent="  ",
+            break_on_hyphens=False,
+        )
+        print(st.dim(wrapped))
 
 
 def main() -> int:
