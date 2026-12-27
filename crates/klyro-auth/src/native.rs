@@ -20,6 +20,8 @@ pub struct NativeUserRecord {
     pub password_hash: String,
     #[serde(default)]
     pub created_at_ms: u64,
+    #[serde(default)]
+    pub sessions_valid_after: u64,
 }
 
 fn default_role() -> Role {
@@ -86,11 +88,30 @@ impl NativeUserStore {
             .collect()
     }
 
+    pub fn is_session_valid(&self, username: &str, iat: u64) -> bool {
+        let Some(key) = normalize_username(username) else {
+            return false;
+        };
+        let map = self.users.read().expect("users lock");
+        let Some(rec) = map.get(&key) else {
+            return false;
+        };
+        iat >= rec.sessions_valid_after
+    }
+
     pub fn verify_password(&self, username: &str, password: &str) -> Option<AuthenticatedUser> {
         let key = normalize_username(username)?;
         let rec = self.users.read().expect("users lock").get(&key).cloned()?;
         if !verify_password_hash(&rec.password_hash, password) {
             return None;
+        }
+        // Transparently upgrade legacy v1 SHA-256 hashes to v2 PBKDF2-HMAC-SHA256 on login.
+        if !rec.password_hash.starts_with("v2:") {
+            let mut map = self.users.write().expect("users lock");
+            if let Some(entry) = map.get_mut(&key) {
+                entry.password_hash = hash_password(password);
+                let _ = self.persist_locked(&map);
+            }
         }
         Some(record_to_auth_user(&rec))
     }
@@ -119,6 +140,7 @@ impl NativeUserStore {
             role,
             password_hash: hash_password(password),
             created_at_ms: now_unix_ms(),
+            sessions_valid_after: 0,
         };
         let mut map = self.users.write().expect("users lock");
         if map.contains_key(&key) {
@@ -142,6 +164,7 @@ impl NativeUserStore {
             .get_mut(&key)
             .ok_or_else(|| AuthError::Internal(format!("user '{key}' not found")))?;
         rec.password_hash = hash_password(password);
+        rec.sessions_valid_after = now_unix_secs();
         self.persist_locked(&map)
     }
 
@@ -217,32 +240,76 @@ fn normalize_username(raw: &str) -> Option<String> {
     Some(u)
 }
 
+const PBKDF2_ITERS: u32 = 100_000;
+
 fn hash_password(password: &str) -> String {
     let mut salt = [0u8; 16];
     rand::thread_rng().fill_bytes(&mut salt);
     let salt_hex = hex_encode(&salt);
-    let digest = sha256_hex_salted(&salt, password);
-    format!("v1:{salt_hex}:{digest}")
+    let dk = pbkdf2_hmac_sha256(password.as_bytes(), &salt, PBKDF2_ITERS);
+    format!("v2:{PBKDF2_ITERS}:{salt_hex}:{}", hex_encode(&dk))
 }
 
-fn sha256_hex_salted(salt: &[u8], password: &str) -> String {
-    let mut h = Sha256::new();
-    h.update(salt);
-    h.update(b":");
-    h.update(password.as_bytes());
-    hex_encode(&h.finalize())
+fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
+    let mut k_block = [0u8; 64];
+    if key.len() > 64 {
+        let hashed = Sha256::digest(key);
+        k_block[..32].copy_from_slice(&hashed);
+    } else {
+        k_block[..key.len()].copy_from_slice(key);
+    }
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for i in 0..64 {
+        ipad[i] ^= k_block[i];
+        opad[i] ^= k_block[i];
+    }
+    let mut inner = Sha256::new();
+    inner.update(ipad);
+    inner.update(msg);
+    let inner_hash = inner.finalize();
+
+    let mut outer = Sha256::new();
+    outer.update(opad);
+    outer.update(inner_hash);
+    outer.finalize().into()
+}
+
+fn pbkdf2_hmac_sha256(password: &[u8], salt: &[u8], iterations: u32) -> [u8; 32] {
+    let mut salt_block = Vec::with_capacity(salt.len() + 4);
+    salt_block.extend_from_slice(salt);
+    salt_block.extend_from_slice(&1u32.to_be_bytes());
+    let mut u = hmac_sha256(password, &salt_block);
+    let mut out = u;
+    for _ in 1..iterations {
+        u = hmac_sha256(password, &u);
+        for (dst, &src) in out.iter_mut().zip(u.iter()) {
+            *dst ^= src;
+        }
+    }
+    out
 }
 
 fn verify_password_hash(stored: &str, password: &str) -> bool {
-    let mut parts = stored.split(':');
-    let (Some(ver), Some(salt_hex), Some(expected_hex), None) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
-        return false;
-    };
-    if ver != "v1" || expected_hex.len() != 64 {
+    let parts: Vec<&str> = stored.split(':').collect();
+    if parts.len() == 4 && parts[0] == "v2" {
+        let Ok(iters) = parts[1].parse::<u32>() else {
+            return false;
+        };
+        if !(1_000..=2_000_000).contains(&iters) || parts[3].len() != 64 {
+            return false;
+        }
+        let Some(salt_bytes) = hex_decode(parts[2]) else {
+            return false;
+        };
+        let dk = pbkdf2_hmac_sha256(password.as_bytes(), &salt_bytes, iters);
+        return ct_eq(hex_encode(&dk).as_bytes(), parts[3].as_bytes());
+    }
+    if parts.len() != 3 || parts[0] != "v1" || parts[2].len() != 64 {
         return false;
     }
+    let salt_hex = parts[1];
+    let expected_hex = parts[2];
     let Some(salt_bytes) = hex_decode(salt_hex) else {
         return false;
     };
@@ -322,6 +389,13 @@ fn now_unix_ms() -> u64 {
         .unwrap_or(0)
 }
 
+fn now_unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -366,6 +440,21 @@ mod tests {
         assert_eq!(user.auth_method, "native");
         assert!(reopened.users.verify_password("hazel", "wrong").is_none());
         assert!(reopened.users.delete_user("hazel").is_err());
+
+        // Password change rotates to v2 PBKDF2-HMAC-SHA256 and revokes older sessions.
+        let old_tok = reopened.signer.issue(&user, 3600).unwrap();
+        let (_, old_iat) = reopened.signer.verify_with_iat(&old_tok).unwrap();
+        reopened
+            .users
+            .set_password("hazel", "new-correct-horse-battery")
+            .unwrap();
+        assert!(!reopened.users.is_session_valid("hazel", old_iat.saturating_sub(1)));
+        assert!(reopened
+            .users
+            .verify_password("hazel", "new-correct-horse-battery")
+            .is_some());
+        let raw_users = fs::read_to_string(dir.join("auth").join("users.json")).unwrap();
+        assert!(raw_users.contains("\"v2:100000:"));
 
         #[cfg(unix)]
         {

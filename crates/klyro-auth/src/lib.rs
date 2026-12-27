@@ -3,8 +3,11 @@ pub mod native;
 pub mod oidc;
 pub mod pass_types;
 pub mod passes;
+pub mod rate_limit;
 pub mod rbac;
 pub mod session;
+
+pub use rate_limit::LoginRateLimiter;
 
 pub use domain::{
     CADDY_LOCAL_CA_PATH, is_local_domain, normalize_appliance_domain, render_caddyfile,
@@ -73,6 +76,7 @@ pub struct AuthState {
     pub signer: SessionSigner,
     pub tokens: ApiTokenStore,
     pub users: NativeUserStore,
+    pub login_limiter: LoginRateLimiter,
     pub enforce_auth: bool,
     pub session_ttl_secs: u64,
 }
@@ -88,6 +92,7 @@ impl AuthState {
             signer: SessionSigner::from_master_key_bytes(master_key),
             tokens: ApiTokenStore::default(),
             users: NativeUserStore::default(),
+            login_limiter: LoginRateLimiter::new(),
             enforce_auth,
             session_ttl_secs: DEFAULT_SESSION_TTL_SECS,
         }
@@ -104,6 +109,7 @@ impl AuthState {
             signer: SessionSigner::from_master_key_bytes(master_key),
             tokens: ApiTokenStore::open(data_dir),
             users: NativeUserStore::open(data_dir),
+            login_limiter: LoginRateLimiter::new(),
             enforce_auth,
             session_ttl_secs: DEFAULT_SESSION_TTL_SECS,
         }
@@ -128,7 +134,11 @@ impl AuthState {
         if let Some(cookie_hdr) = headers.get(COOKIE).and_then(|v| v.to_str().ok())
             && let Some(token) = extract_cookie(cookie_hdr, SESSION_COOKIE_NAME)
         {
-            return self.signer.verify(token);
+            let (user, iat) = self.signer.verify_with_iat(token)?;
+            if user.auth_method == "native" && !self.users.is_session_valid(&user.username, iat) {
+                return Err(AuthError::SessionExpired);
+            }
+            return Ok(user);
         }
 
         if !self.auth_required() {
@@ -249,14 +259,41 @@ fn issue_session_cookie(auth: &AuthState, user: &AuthenticatedUser, secure: bool
     HeaderValue::from_str(&set_cookie).map_err(|_| AuthError::Internal("invalid cookie header".into()))
 }
 
+fn login_rate_key(headers: &HeaderMap, username: &str) -> String {
+    let ip = headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(',').next())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("direct");
+    format!("{ip}:{}", username.trim().to_ascii_lowercase())
+}
+
 async fn handle_native_login(
     State(auth): State<AuthState>,
     headers: HeaderMap,
     Json(body): Json<NativeLoginBody>,
 ) -> Response {
+    let rate_key = login_rate_key(&headers, &body.username);
+    if let Some(retry_after) = auth.login_limiter.check(&rate_key) {
+        let mut resp = (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(AuthErrorBody {
+                error: "too many failed login attempts; please try again later".into(),
+            }),
+        )
+            .into_response();
+        if let Ok(v) = HeaderValue::from_str(&retry_after.to_string()) {
+            resp.headers_mut().insert("retry-after", v);
+        }
+        return resp;
+    }
     let Some(user) = auth.users.verify_password(&body.username, &body.password) else {
+        auth.login_limiter.record_failure(&rate_key);
         return err_json(AuthError::Unauthenticated).into_response();
     };
+    auth.login_limiter.clear(&rate_key);
     let cookie = match issue_session_cookie(&auth, &user, is_https_request(&headers)) {
         Ok(c) => c,
         Err(e) => return err_json(e).into_response(),

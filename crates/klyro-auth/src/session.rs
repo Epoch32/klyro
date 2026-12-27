@@ -50,6 +50,10 @@ impl SessionSigner {
     }
 
     pub fn verify(&self, token: &str) -> Result<AuthenticatedUser, AuthError> {
+        self.verify_with_iat(token).map(|(user, _)| user)
+    }
+
+    pub fn verify_with_iat(&self, token: &str) -> Result<(AuthenticatedUser, u64), AuthError> {
         let Some((payload_b64, sig_b64)) = token.split_once('.') else {
             return Err(AuthError::InvalidSession);
         };
@@ -69,7 +73,7 @@ impl SessionSigner {
         if unix_now() >= claims.exp {
             return Err(AuthError::SessionExpired);
         }
-        Ok(claims.user)
+        Ok((claims.user, claims.iat))
     }
 }
 
