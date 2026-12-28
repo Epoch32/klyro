@@ -40,7 +40,8 @@ apt-get install -y --no-install-recommends \
   lxc \
   containerd \
   lvm2 \
-  fuse3
+  fuse3 \
+  logrotate
 
 echo "==> Installing Cloud Hypervisor + rust-hypervisor-firmware..."
 if compgen -G "${DEB_DIR}/cloud-hypervisor_*.deb" > /dev/null; then

@@ -120,7 +120,7 @@ if want_pkg "klyro-daemon"; then
   fi
   build_pkg "klyro-daemon" "${PKG_VER}" \
     "Klyro control-plane, offload daemon, and first-boot TUI wizard" \
-    "ca-certificates, curl, iproute2, nftables, dnsmasq-base, caddy, avahi-daemon, libnss-mdns, bridge-utils, ${QEMU_PKG}, qemu-utils, ovmf, lxc, containerd, lvm2, fuse3"
+    "ca-certificates, curl, iproute2, nftables, dnsmasq-base, caddy, avahi-daemon, libnss-mdns, bridge-utils, ${QEMU_PKG}, qemu-utils, ovmf, lxc, containerd, lvm2, fuse3, logrotate"
   install -Dm755 "${ROOT_DIR}/target/release/klyrod" "${PKG}/usr/bin/klyrod"
   install -Dm755 "${ROOT_DIR}/target/release/klyro-setup" "${PKG}/usr/bin/klyro-setup"
   install -Dm755 "${ROOT_DIR}/packaging/debian/scripts/klyro-issue-banner.sh" "${PKG}/usr/local/libexec/klyro/klyro-issue-banner.sh"
@@ -130,6 +130,7 @@ if want_pkg "klyro-daemon"; then
   install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/klyro-firstboot.service" "${PKG}/lib/systemd/system/klyro-firstboot.service"
   install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/klyro-issue-banner.service" "${PKG}/lib/systemd/system/klyro-issue-banner.service"
   install -Dm644 "${ROOT_DIR}/packaging/debian/sysctl/99-klyro.conf" "${PKG}/etc/sysctl.d/99-klyro.conf"
+  install -Dm644 "${ROOT_DIR}/packaging/debian/logrotate/klyro" "${PKG}/etc/logrotate.d/klyro"
   install -Dm644 "${ROOT_DIR}/packaging/debian/apt/klyro.sources" "${PKG}/etc/apt/sources.list.d/klyro.sources"
   if [[ -f "${ROOT_DIR}/dist/apt-repo/klyro-archive-keyring.gpg" ]]; then
     install -Dm644 "${ROOT_DIR}/dist/apt-repo/klyro-archive-keyring.gpg" "${PKG}/usr/share/keyrings/klyro-archive-keyring.gpg"
@@ -140,6 +141,7 @@ if want_pkg "klyro-daemon"; then
   fi
   cat > "${PKG}/DEBIAN/conffiles" <<EOF
 /etc/apt/sources.list.d/klyro.sources
+/etc/logrotate.d/klyro
 /etc/sysctl.d/99-klyro.conf
 EOF
   cat > "${PKG}/DEBIAN/postinst" <<'EOF'

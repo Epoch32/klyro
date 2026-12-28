@@ -1,0 +1,24 @@
+/var/lib/klyro/logs/*.log /var/lib/klyro/run/vmm/*.log {
+    daily
+    rotate 14
+    maxsize 50M
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+}
+
+/var/lib/klyro/run/dns/queries.log {
+    daily
+    rotate 7
+    maxsize 50M
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+    postrotate
+        systemctl kill -s SIGUSR2 klyro-dnsmasq.service >/dev/null 2>&1 || true
+    endscript
+}
