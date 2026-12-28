@@ -1,6 +1,7 @@
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::process::Command;
+use subtle::ConstantTimeEq;
 
 #[derive(Debug, Clone)]
 pub struct PresenceConfig {
@@ -102,7 +103,10 @@ pub fn hash_pin(pin: &str) -> String {
 
 pub fn verify_pin(pin: &str, expected_hex: &str) -> bool {
     let actual = hash_pin(pin);
-    actual.eq_ignore_ascii_case(expected_hex.trim())
+    actual
+        .as_bytes()
+        .ct_eq(expected_hex.trim().to_ascii_lowercase().as_bytes())
+        .into()
 }
 
 #[derive(Debug, Clone, Serialize)]

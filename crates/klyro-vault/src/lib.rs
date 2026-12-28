@@ -9,7 +9,7 @@ pub use keystore::{KeyBackend, KeystoreStatus, MasterKeyStore, SystemdCredsCaps}
 pub use passphrase::{
     EncryptedBundle, RECOVERY_BUNDLE_MAGIC, SEALED_MASTER_KEY_MAGIC, ct_eq,
     decrypt_sealed_master_key, decrypt_with_passphrase, encrypt_sealed_master_key,
-    encrypt_with_passphrase, hmac_sha256,
+    encrypt_with_passphrase, hmac_sha256, pbkdf2_hmac_sha256, random_hex,
 };
 pub use pki::{ClusterCa, IssuedCert};
 

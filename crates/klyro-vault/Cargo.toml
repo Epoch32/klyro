@@ -10,11 +10,14 @@ description = "Zero-trust AES-256-GCM envelope encryption vault and embedded mTL
 [dependencies]
 aes-gcm = "0.10"
 base64 = "0.22"
+hmac = "0.12"
 klyro-core.workspace = true
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 rand = "0.8"
 rcgen = { version = "0.13", features = ["x509-parser"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
+subtle = "2"
 thiserror.workspace = true
 zeroize = { version = "1", features = ["derive"] }

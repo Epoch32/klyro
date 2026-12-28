@@ -8,6 +8,7 @@ rust-version.workspace = true
 description = "Core domain types, TOML manifest schemas, policy expression parser, and semantic validator for Klyro."
 
 [dependencies]
+hex = "0.4"
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

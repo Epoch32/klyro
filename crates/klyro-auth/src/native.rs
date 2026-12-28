@@ -259,46 +259,6 @@ fn hash_password(password: &str) -> String {
         .to_string()
 }
 
-fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
-    let mut k_block = [0u8; 64];
-    if key.len() > 64 {
-        let hashed = Sha256::digest(key);
-        k_block[..32].copy_from_slice(&hashed);
-    } else {
-        k_block[..key.len()].copy_from_slice(key);
-    }
-    let mut ipad = [0x36u8; 64];
-    let mut opad = [0x5cu8; 64];
-    for i in 0..64 {
-        ipad[i] ^= k_block[i];
-        opad[i] ^= k_block[i];
-    }
-    let mut inner = Sha256::new();
-    inner.update(ipad);
-    inner.update(msg);
-    let inner_hash = inner.finalize();
-
-    let mut outer = Sha256::new();
-    outer.update(opad);
-    outer.update(inner_hash);
-    outer.finalize().into()
-}
-
-fn pbkdf2_hmac_sha256(password: &[u8], salt: &[u8], iterations: u32) -> [u8; 32] {
-    let mut salt_block = Vec::with_capacity(salt.len() + 4);
-    salt_block.extend_from_slice(salt);
-    salt_block.extend_from_slice(&1u32.to_be_bytes());
-    let mut u = hmac_sha256(password, &salt_block);
-    let mut out = u;
-    for _ in 1..iterations {
-        u = hmac_sha256(password, &u);
-        for (dst, &src) in out.iter_mut().zip(u.iter()) {
-            *dst ^= src;
-        }
-    }
-    out
-}
-
 fn verify_password_hash(stored: &str, password: &str) -> bool {
     if stored.starts_with("$argon2") {
         let Ok(parsed) = PasswordHash::new(stored) else {
@@ -319,8 +279,8 @@ fn verify_password_hash(stored: &str, password: &str) -> bool {
         let Ok(salt_bytes) = hex::decode(parts[2]) else {
             return false;
         };
-        let dk = pbkdf2_hmac_sha256(password.as_bytes(), &salt_bytes, iters);
-        return ct_eq(hex::encode(dk).as_bytes(), parts[3].as_bytes());
+        let dk = klyro_vault::pbkdf2_hmac_sha256(password.as_bytes(), &salt_bytes, iters);
+        return klyro_vault::ct_eq(hex::encode(*dk).as_bytes(), parts[3].as_bytes());
     }
     if parts.len() != 3 || parts[0] != "v1" || parts[2].len() != 64 {
         return false;
@@ -361,18 +321,7 @@ fn verify_password_hash(stored: &str, password: &str) -> bool {
     ];
     candidates
         .iter()
-        .any(|cand| ct_eq(cand.as_bytes(), expected_hex.as_bytes()))
-}
-
-fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (&x, &y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
+        .any(|cand| klyro_vault::ct_eq(cand.as_bytes(), expected_hex.as_bytes()))
 }
 
 fn now_unix_ms() -> u64 {
@@ -470,8 +419,8 @@ mod tests {
         fs::create_dir_all(&auth_dir).unwrap();
 
         let salt = [0x42u8; 16];
-        let dk = pbkdf2_hmac_sha256(b"legacy-v2-password", &salt, 100_000);
-        let stored_hash = format!("v2:100000:{}:{}", hex::encode(salt), hex::encode(dk));
+        let dk = klyro_vault::pbkdf2_hmac_sha256(b"legacy-v2-password", &salt, 100_000);
+        let stored_hash = format!("v2:100000:{}:{}", hex::encode(salt), hex::encode(*dk));
         let users_json = serde_json::json!({
             "users": {
                 "alice": {

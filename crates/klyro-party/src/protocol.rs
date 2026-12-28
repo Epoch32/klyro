@@ -1,30 +1,17 @@
-use klyro_host_ops::now_unix_ms;
 use klyro_core::util::{hex_decode, hex_encode};
-use klyro_vault::{SealedSecret, Vault, hmac_sha256};
+use klyro_host_ops::now_unix_ms;
+use klyro_vault::{SealedSecret, Vault};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::io::Read;
 
 pub(crate) const UPLOAD_TOKEN_AAD: &str = "party/upload-token-v1";
 pub(crate) const DEFAULT_AUTO_APPROVE_BYTES: u64 = 4 * 1024 * 1024 * 1024; // 4 GiB
 pub(crate) const DEFAULT_MAX_FILE_BYTES: u64 = 50 * 1024 * 1024 * 1024; // 50 GiB
 pub(crate) const UPLOAD_TOKEN_TTL_MS: u64 = 2 * 3600 * 1000;
 
-/// Generates cryptographically random hex strings backed by `/dev/urandom`.
+/// Generates cryptographically random hex strings backed by the OS CSPRNG.
 pub fn random_hex(num_bytes: usize) -> String {
-    let mut buf = vec![0u8; num_bytes.max(8)];
-    if let Ok(mut f) = std::fs::File::open("/dev/urandom")
-        && f.read_exact(&mut buf).is_ok()
-    {
-        return hex_encode(&buf);
-    }
-    let fallback = format!(
-        "{}-{}-{}",
-        now_unix_ms(),
-        std::process::id(),
-        num_bytes
-    );
-    hex_encode(&hmac_sha256(b"klyro-party-fallback", fallback.as_bytes())[..num_bytes.min(32)])
+    klyro_vault::random_hex(num_bytes.max(8))
 }
 
 /// Seals a typed token payload inside the daemon Vault under domain-separated AAD.

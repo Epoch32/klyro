@@ -3,9 +3,11 @@ use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
+use hmac::{Hmac, Mac};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use sha2::Sha256;
+use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 pub const RECOVERY_BUNDLE_MAGIC: &str = "KLYRO-RECOVERY-V1";
@@ -24,75 +26,30 @@ pub struct EncryptedBundle {
     pub ciphertext_b64: String,
 }
 
-/// Precomputed RFC 2104 HMAC-SHA256 key states (`ipad` and `opad` hashed once).
-struct HmacSha256Key {
-    inner: Sha256,
-    outer: Sha256,
-}
-
-impl HmacSha256Key {
-    fn new(key: &[u8]) -> Self {
-        let mut k_block = [0u8; 64];
-        if key.len() > 64 {
-            let h = Sha256::digest(key);
-            k_block[..32].copy_from_slice(&h);
-        } else {
-            k_block[..key.len()].copy_from_slice(key);
-        }
-        let mut ipad = [0x36u8; 64];
-        let mut opad = [0x5cu8; 64];
-        for i in 0..64 {
-            ipad[i] ^= k_block[i];
-            opad[i] ^= k_block[i];
-        }
-        let mut inner = Sha256::new();
-        inner.update(ipad);
-        let mut outer = Sha256::new();
-        outer.update(opad);
-        Self { inner, outer }
-    }
-
-    fn compute(&self, data: &[u8]) -> [u8; 32] {
-        let mut inner = self.inner.clone();
-        inner.update(data);
-        let inner_hash = inner.finalize();
-
-        let mut outer = self.outer.clone();
-        outer.update(inner_hash);
-        outer.finalize().into()
-    }
-}
+type HmacSha256 = Hmac<Sha256>;
 
 pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
-    HmacSha256Key::new(key).compute(data)
+    let mut mac = <HmacSha256 as Mac>::new_from_slice(key).expect("HMAC accepts keys of any size");
+    mac.update(data);
+    mac.finalize().into_bytes().into()
 }
 
 pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
+    bool::from(a.ct_eq(b))
 }
 
-/// Derives a 32-byte key via PBKDF2-HMAC-SHA256 (RFC 2898, single 32-byte block).
-fn pbkdf2_hmac_sha256(passphrase: &[u8], salt: &[u8], iterations: u32) -> Zeroizing<[u8; 32]> {
-    let hmac = HmacSha256Key::new(passphrase);
-    let mut init_msg = Vec::with_capacity(salt.len() + 4);
-    init_msg.extend_from_slice(salt);
-    init_msg.extend_from_slice(&1u32.to_be_bytes());
-    let mut u = hmac.compute(&init_msg);
-    let mut out = u;
-    for _ in 1..iterations.max(1) {
-        u = hmac.compute(&u);
-        for i in 0..32 {
-            out[i] ^= u[i];
-        }
-    }
-    Zeroizing::new(out)
+/// Derives a 32-byte key via PBKDF2-HMAC-SHA256 (RFC 2898).
+pub fn pbkdf2_hmac_sha256(passphrase: &[u8], salt: &[u8], iterations: u32) -> Zeroizing<[u8; 32]> {
+    let mut out = Zeroizing::new([0u8; 32]);
+    pbkdf2::pbkdf2_hmac::<Sha256>(passphrase, salt, iterations.max(1), &mut *out);
+    out
+}
+
+/// Generates `num_bytes` of OS CSPRNG randomness encoded as lowercase hex.
+pub fn random_hex(num_bytes: usize) -> String {
+    let mut buf = vec![0u8; num_bytes];
+    rand::rngs::OsRng.fill_bytes(&mut buf);
+    klyro_core::util::hex_encode(&buf)
 }
 
 fn encrypt_bundle_with_aad(
@@ -238,5 +195,25 @@ mod tests {
         assert_eq!(decoded.key_id(), mk.key_id());
         assert!(decrypt_sealed_master_key("wrong-password", &bundle).is_err());
         assert!(decrypt_with_passphrase("sealed-boot-pass", &bundle).is_err());
+    }
+
+    #[test]
+    fn hmac_pbkdf2_and_ct_eq_match_rfc_vectors() {
+        // RFC 4231 Test Case 2
+        let mac = hmac_sha256(b"Jefe", b"what do ya want for nothing?");
+        assert_eq!(
+            klyro_core::util::hex_encode(&mac),
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        );
+        // PBKDF2-HMAC-SHA256 test vector (RFC 6070 params)
+        let dk = pbkdf2_hmac_sha256(b"password", b"salt", 1);
+        assert_eq!(
+            klyro_core::util::hex_encode(dk.as_slice()),
+            "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
+        );
+        assert!(ct_eq(b"abc", b"abc"));
+        assert!(!ct_eq(b"abc", b"abd"));
+        assert!(!ct_eq(b"abc", b"abcd"));
+        assert_eq!(random_hex(16).len(), 32);
     }
 }

@@ -8,8 +8,6 @@ use klyro_core::manifest::{OffloadRoute, Provider};
 use klyro_engine_s3::{HttpS3Backend, S3Credentials};
 use klyro_raft::StateCommand;
 use serde::Deserialize;
-use std::fs::File;
-use std::io::Read;
 
 #[derive(Deserialize, Default)]
 pub(crate) struct ListObjectsQuery {
@@ -31,16 +29,7 @@ fn default_ct() -> String {
 }
 
 fn random_hex(num_bytes: usize) -> String {
-    let mut buf = vec![0u8; num_bytes];
-    if let Ok(mut f) = File::open("/dev/urandom") {
-        let _ = f.read_exact(&mut buf);
-    } else {
-        let ts = crate::system::now_unix_ms().to_le_bytes();
-        for (i, b) in buf.iter_mut().enumerate() {
-            *b = ts[i % ts.len()] ^ (i as u8).wrapping_mul(37);
-        }
-    }
-    buf.iter().map(|b| format!("{b:02x}")).collect()
+    klyro_vault::random_hex(num_bytes)
 }
 
 /// Generate and seal local SigV4 S3 credentials for a route inside Vault + Raft.

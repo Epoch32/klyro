@@ -251,7 +251,5 @@ pub use klyro_vault::hmac_sha256;
 use klyro_vault::ct_eq;
 
 pub fn random_hex_secret(num_bytes: usize) -> String {
-    let mut buf = vec![0u8; num_bytes];
-    rand::thread_rng().fill_bytes(&mut buf);
-    hex_encode(&buf)
+    klyro_vault::random_hex(num_bytes)
 }

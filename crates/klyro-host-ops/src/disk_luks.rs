@@ -6,7 +6,6 @@ use crate::TaskHub;
 use klyro_vault::{SealedSecret, Vault};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
@@ -105,12 +104,7 @@ fn save_store(data_dir: &Path, map: &BTreeMap<String, StoredLuksRecord>) -> Resu
 }
 
 fn generate_random_key_hex() -> Result<String, String> {
-    let mut buf = [0u8; 32];
-    let mut f = std::fs::File::open("/dev/urandom")
-        .map_err(|e| format!("failed to open /dev/urandom: {e}"))?;
-    f.read_exact(&mut buf)
-        .map_err(|e| format!("failed to read random key: {e}"))?;
-    Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
+    Ok(klyro_vault::random_hex(32))
 }
 
 fn aad_for(mapper_name: &str) -> String {

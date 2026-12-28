@@ -13,29 +13,14 @@ pub const REINCARNATION_SYSTEM_PATHS: &[(&str, bool)] = &[
     ("/etc/klyro/oidc.env", true),
 ];
 
-/// Encodes raw bytes as lowercase hexadecimal without intermediate per-byte allocations.
+/// Encodes raw bytes as lowercase hexadecimal.
 pub fn hex_encode(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        let _ = write!(out, "{b:02x}");
-    }
-    out
+    hex::encode(bytes)
 }
 
 /// Decodes a hexadecimal string (leading/trailing whitespace trimmed).
 pub fn hex_decode(raw: &str) -> Result<Vec<u8>, &'static str> {
-    let s = raw.trim();
-    let chunks = s.as_bytes().chunks_exact(2);
-    if !chunks.remainder().is_empty() {
-        return Err("odd hex length");
-    }
-    let mut out = Vec::with_capacity(s.len() / 2);
-    for chunk in chunks {
-        let pair = std::str::from_utf8(chunk).map_err(|_| "invalid utf8 hex")?;
-        let byte = u8::from_str_radix(pair, 16).map_err(|_| "invalid hex byte")?;
-        out.push(byte);
-    }
-    Ok(out)
+    hex::decode(raw.trim()).map_err(|_| "invalid hex")
 }
 
 /// Percent-encodes a query component (RFC 3986 unreserved characters kept literal).
