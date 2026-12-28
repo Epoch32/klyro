@@ -54,7 +54,14 @@ pub(crate) async fn http_list_backups(
 ) -> Result<Json<serde_json::Value>, ApiErr> {
     let filter = q.workload_id.as_deref().map(str::trim).filter(|s| !s.is_empty());
     let snap = svc.backups.list(filter);
-    Ok(Json(serde_json::to_value(snap).unwrap_or_default()))
+    let mut val = serde_json::to_value(snap).unwrap_or_default();
+    if let Some(obj) = val.as_object_mut() {
+        obj.insert(
+            "restic_installed".into(),
+            serde_json::json!(crate::system::backups::restic::restic_available()),
+        );
+    }
+    Ok(Json(val))
 }
 
 pub(crate) async fn http_create_backup(

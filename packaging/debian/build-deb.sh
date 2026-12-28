@@ -120,7 +120,8 @@ if want_pkg "klyro-daemon"; then
   fi
   build_pkg "klyro-daemon" "${PKG_VER}" \
     "Klyro control-plane, offload daemon, and first-boot TUI wizard" \
-    "ca-certificates, curl, iproute2, nftables, dnsmasq-base, caddy, avahi-daemon, libnss-mdns, bridge-utils, ${QEMU_PKG}, qemu-utils, ovmf, lxc, containerd, lvm2, fuse3, logrotate"
+    "ca-certificates, curl, iproute2, nftables, dnsmasq-base, caddy, avahi-daemon, libnss-mdns, bridge-utils, ${QEMU_PKG}, qemu-utils, ovmf, lxc, containerd, lvm2, fuse3, logrotate" \
+    "restic, nut-client"
   install -Dm755 "${ROOT_DIR}/target/release/klyrod" "${PKG}/usr/bin/klyrod"
   install -Dm755 "${ROOT_DIR}/target/release/klyro-setup" "${PKG}/usr/bin/klyro-setup"
   install -Dm755 "${ROOT_DIR}/packaging/debian/scripts/klyro-issue-banner.sh" "${PKG}/usr/local/libexec/klyro/klyro-issue-banner.sh"

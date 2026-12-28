@@ -121,6 +121,12 @@ async fn run_backup_task(
     note: &str,
     keep_last: Option<usize>,
 ) -> Result<BackupRecord, String> {
+    if super::restic::restic_available() {
+        return super::restic::run_restic_backup(
+            svc, task_id, backup_id, workload_id, workload,
+            workload_kind_label(workload), route_id, bucket, note, keep_last,
+        ).await;
+    }
     let stage_dir = svc.data_dir.join("run").join(backup_id);
     fs::create_dir_all(&stage_dir).map_err(|e| format!("mkdir staging failed: {e}"))?;
     let archive_path = stage_dir.join("payload.tar.gz");
@@ -321,55 +327,35 @@ async fn run_backup_task(
         created_at_ms: now_unix_ms(),
         status: "completed".into(),
         note: note.to_string(),
+        engine: "chunked".into(),
+        snapshot_id: None,
     };
-
-    // Upload self-describing metadata JSON alongside chunks
     if let Ok(meta_bytes) = serde_json::to_vec_pretty(&rec) {
-        let _ = svc
-            .s3_state
-            .put_bucket_object(
-                bucket,
-                &format!("{prefix}meta.json"),
-                "application/json".into(),
-                meta_bytes,
-            )
-            .await;
+        let _ = svc.s3_state.put_bucket_object(bucket, &format!("{prefix}meta.json"), "application/json".into(), meta_bytes).await;
     }
-
     let _ = fs::remove_dir_all(&stage_dir);
     svc.backups.record_backup(rec.clone());
-
-    // Enforce schedule retention pruning if specified
     if let Some(keep) = keep_last {
-        let expired = svc.backups.expired_backups_for(workload_id, route_id, keep);
-        for old in expired {
+        for old in svc.backups.expired_backups_for(workload_id, route_id, keep) {
             let _ = delete_backup_and_objects(svc, &old.id).await;
-            svc.tasks.append_log(
-                task_id,
-                format!("Pruned old backup '{}' (retention keep_last={keep})", old.id),
-                None,
-            );
+            svc.tasks.append_log(task_id, format!("Pruned old backup '{}' (keep_last={keep})", old.id), None);
         }
     }
     let _ = crate::system::sample_route_storage(svc, route_id).await;
-
     Ok(rec)
 }
 
-/// Delete a backup record and all its encrypted S3 chunks.
+/// Delete a backup record and its remote restic snapshot or encrypted S3 chunks.
 pub async fn delete_backup_and_objects(svc: &ControlService, backup_id: &str) -> Result<(), String> {
-    let rec = svc
-        .backups
-        .remove_backup_record(backup_id)
-        .ok_or_else(|| format!("backup '{backup_id}' not found"))?;
+    let rec = svc.backups.remove_backup_record(backup_id).ok_or_else(|| format!("backup '{backup_id}' not found"))?;
+    if rec.engine == "restic" {
+        return super::restic::delete_restic_snapshot(svc, &rec).await;
+    }
     for i in 0..rec.chunk_count {
         let key = format!("{}chunk-{i:05}.bin", rec.object_prefix);
         let _ = svc.s3_state.delete_bucket_object(&rec.bucket, &key).await;
     }
-    let _ = svc
-        .s3_state
-        .delete_bucket_object(&rec.bucket, &format!("{}meta.json", rec.object_prefix))
-        .await;
+    let _ = svc.s3_state.delete_bucket_object(&rec.bucket, &format!("{}meta.json", rec.object_prefix)).await;
     Ok(())
 }
 
@@ -436,6 +422,10 @@ async fn run_restore_task(
         .join("run")
         .join(format!("restore-{}", now_unix_ms()));
     fs::create_dir_all(&stage_dir).map_err(|e| format!("mkdir restore staging: {e}"))?;
+    if rec.engine == "restic" {
+        let extract_dir = super::restic::run_restic_restore(svc, task_id, rec, &stage_dir).await?;
+        return finalize_restored_workload(svc, rec, target_id, &extract_dir, &stage_dir).await;
+    }
     let archive_path = stage_dir.join("payload.tar.gz");
     let mut out_file = tokio::fs::File::create(&archive_path)
         .await
@@ -475,11 +465,7 @@ async fn run_restore_task(
                 speed_bps: Some(speed_bps),
                 eta_secs: None,
             },
-            Some(format!(
-                "Downloaded {} / {}",
-                fmt_bytes(downloaded),
-                fmt_bytes(rec.stored_bytes)
-            )),
+            Some(format!("Downloaded {} / {}", fmt_bytes(downloaded), fmt_bytes(rec.stored_bytes))),
         );
     }
     out_file.flush().await.map_err(|e| format!("flush: {e}"))?;
@@ -498,12 +484,7 @@ async fn run_restore_task(
     let extract_dir = stage_dir.join("extracted");
     fs::create_dir_all(&extract_dir).map_err(|e| format!("mkdir extract: {e}"))?;
     let status = Command::new("tar")
-        .args([
-            "-xzSf",
-            &archive_path.display().to_string(),
-            "-C",
-            &extract_dir.display().to_string(),
-        ])
+        .args(["-xzSf", &archive_path.display().to_string(), "-C", &extract_dir.display().to_string()])
         .status()
         .await
         .map_err(|e| format!("tar extract failed: {e}"))?;
@@ -511,7 +492,16 @@ async fn run_restore_task(
         let _ = fs::remove_dir_all(&stage_dir);
         return Err(format!("tar extract exited with {status}"));
     }
+    finalize_restored_workload(svc, rec, target_id, &extract_dir, &stage_dir).await
+}
 
+pub(super) async fn finalize_restored_workload(
+    svc: &ControlService,
+    rec: &BackupRecord,
+    target_id: &str,
+    extract_dir: &Path,
+    stage_dir: &Path,
+) -> Result<(), String> {
     let manifest_raw = fs::read_to_string(extract_dir.join("manifest.json"))
         .map_err(|e| format!("missing manifest.json in backup: {e}"))?;
     let workload: Workload = serde_json::from_str(&manifest_raw)
@@ -560,7 +550,7 @@ async fn run_restore_task(
         .await
         .map_err(|e| format!("raft commit failed: {e}"))?;
     svc.sync_workload_dns(&svc.raft.state());
-    let _ = fs::remove_dir_all(&stage_dir);
+    let _ = fs::remove_dir_all(stage_dir);
     Ok(())
 }
 

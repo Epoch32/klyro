@@ -1,10 +1,15 @@
 pub mod engine;
+pub mod restic;
 
 use crate::system::now_unix_ms;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
+
+fn default_chunked_engine() -> String {
+    "chunked".to_string()
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BackupRecord {
@@ -21,6 +26,10 @@ pub struct BackupRecord {
     pub created_at_ms: u64,
     pub status: String, // "completed" | "failed"
     pub note: String,
+    #[serde(default = "default_chunked_engine")]
+    pub engine: String, // "restic" | "chunked"
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -218,6 +227,8 @@ mod tests {
                 created_at_ms: i * 1000,
                 status: "completed".into(),
                 note: String::new(),
+                engine: "chunked".into(),
+                snapshot_id: None,
             });
         }
 
