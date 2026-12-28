@@ -264,15 +264,23 @@ fn issue_session_cookie(auth: &AuthState, user: &AuthenticatedUser, secure: bool
     HeaderValue::from_str(&set_cookie).map_err(|_| AuthError::Internal("invalid cookie header".into()))
 }
 
-fn login_rate_key(headers: &HeaderMap, username: &str) -> String {
-    let ip = headers
+fn client_ip_from_headers(headers: &HeaderMap) -> String {
+    headers
         .get("x-forwarded-for")
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.split(',').next())
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or("direct");
-    format!("{ip}:{}", username.trim().to_ascii_lowercase())
+        .unwrap_or("direct")
+        .to_string()
+}
+
+fn login_rate_key(headers: &HeaderMap, username: &str) -> String {
+    format!(
+        "{}:{}",
+        client_ip_from_headers(headers),
+        username.trim().to_ascii_lowercase()
+    )
 }
 
 async fn handle_native_login(
@@ -280,8 +288,11 @@ async fn handle_native_login(
     headers: HeaderMap,
     Json(body): Json<NativeLoginBody>,
 ) -> Response {
+    let client_ip = client_ip_from_headers(&headers);
+    let user_norm = body.username.trim().to_ascii_lowercase();
     let rate_key = login_rate_key(&headers, &body.username);
     if let Some(retry_after) = auth.login_limiter.check(&rate_key) {
+        eprintln!("klyro-auth: login_rate_limited ip={client_ip} user={user_norm}");
         let mut resp = (
             StatusCode::TOO_MANY_REQUESTS,
             Json(AuthErrorBody {
@@ -296,6 +307,7 @@ async fn handle_native_login(
     }
     let Some(user) = auth.users.verify_password(&body.username, &body.password) else {
         auth.login_limiter.record_failure(&rate_key);
+        eprintln!("klyro-auth: login_failed ip={client_ip} user={user_norm}");
         return err_json(AuthError::Unauthenticated).into_response();
     };
     auth.login_limiter.clear(&rate_key);
