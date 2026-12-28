@@ -9,6 +9,8 @@ description = "Native OCI container driver (containerd + Rust youki) and Docker 
 
 [dependencies]
 klyro-core.workspace = true
+serde.workspace = true
+serde_yaml_ng = "0.10"
 thiserror.workspace = true
 
 [dev-dependencies]
