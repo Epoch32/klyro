@@ -213,6 +213,7 @@ pub fn render_systemd_unit(data_dir: &Path, rec: &DbInstanceRecord, ctr_bin: &Pa
         }
         DbEngine::Postgres => {
             run_args.extend([
+                "docker-entrypoint.sh".into(),
                 "postgres".into(),
                 "-p".into(),
                 rec.port.to_string(),
