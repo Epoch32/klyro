@@ -1,14 +1,12 @@
 use super::host::binary_exists;
 use super::now_unix_ms;
+use portable_pty::{Child as PtyChild, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::ffi::CStr;
 use std::fs;
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use tokio::sync::broadcast;
@@ -48,12 +46,19 @@ fn default_rows() -> u16 {
     28
 }
 
+enum ConsoleTransport {
+    Serial(OwnedFd),
+    Pty {
+        master: Mutex<Box<dyn MasterPty + Send>>,
+        writer: Mutex<Box<dyn Write + Send>>,
+    },
+}
+
 struct PtySession {
     info: ConsoleSessionInfo,
-    master_fd: OwnedFd,
-    is_pty: bool,
+    transport: ConsoleTransport,
     persistent: bool,
-    child: Mutex<Option<Child>>,
+    child: Mutex<Option<Box<dyn PtyChild + Send + Sync>>>,
     scrollback: Arc<Mutex<String>>,
     tx: broadcast::Sender<ConsoleEvent>,
 }
@@ -67,6 +72,18 @@ pub struct ConsoleManager {
 impl Default for ConsoleManager {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+fn append_scrollback(scrollback: &Mutex<String>, chunk: &str) {
+    let mut sb = scrollback.lock().expect("scrollback lock");
+    sb.push_str(chunk);
+    if sb.len() > 32_768 {
+        let mut safe_cut = sb.len() - 32_768;
+        while safe_cut < sb.len() && !sb.is_char_boundary(safe_cut) {
+            safe_cut += 1;
+        }
+        sb.drain(..safe_cut);
     }
 }
 
@@ -141,8 +158,7 @@ impl ConsoleManager {
 
             let session = Arc::new(PtySession {
                 info,
-                master_fd,
-                is_pty: false,
+                transport: ConsoleTransport::Serial(master_fd),
                 persistent: true,
                 child: Mutex::new(None),
                 scrollback: scrollback.clone(),
@@ -169,17 +185,7 @@ impl ConsoleManager {
                             let _ = lf.flush();
                         }
                         let chunk = String::from_utf8_lossy(&buf[..n]).into_owned();
-                        {
-                            let mut sb = scrollback.lock().expect("scrollback lock");
-                            sb.push_str(&chunk);
-                            if sb.len() > 32_768 {
-                                let mut safe_cut = sb.len() - 32_768;
-                                while safe_cut < sb.len() && !sb.is_char_boundary(safe_cut) {
-                                    safe_cut += 1;
-                                }
-                                sb.drain(..safe_cut);
-                            }
-                        }
+                        append_scrollback(&scrollback, &chunk);
                         let _ = tx.send(ConsoleEvent::Output { data: chunk });
                     }
                 }
@@ -260,42 +266,38 @@ impl ConsoleManager {
 
         let (shell_bin, shell_args, cmd_label) = resolve_console_command(target, workload_kind);
 
-        let (master_fd, slave_fd) = open_pty(cols, rows)?;
+        let pty_system = native_pty_system();
+        let pair = pty_system
+            .openpty(PtySize {
+                rows: rows.max(8),
+                cols: cols.max(20),
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .map_err(|e| format!("openpty failed: {e}"))?;
 
-        let slave_raw = slave_fd.as_raw_fd();
-        let mut cmd = Command::new(&shell_bin);
-        cmd.args(&shell_args)
-            .env("TERM", "xterm-256color")
-            .env("COLORTERM", "truecolor")
-            .env("KLYRO_CONSOLE_TARGET", target);
-
-        // Safety: only async-signal-safe syscalls inside pre_exec before exec.
-        unsafe {
-            cmd.pre_exec(move || {
-                if libc::setsid() < 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                if libc::ioctl(slave_raw, libc::TIOCSCTTY as _, 0) < 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                if libc::dup2(slave_raw, 0) < 0
-                    || libc::dup2(slave_raw, 1) < 0
-                    || libc::dup2(slave_raw, 2) < 0
-                {
-                    return Err(std::io::Error::last_os_error());
-                }
-                if slave_raw > 2 {
-                    libc::close(slave_raw);
-                }
-                Ok(())
-            });
+        let mut cmd = CommandBuilder::new(&shell_bin);
+        for arg in &shell_args {
+            cmd.arg(arg);
         }
+        cmd.env("TERM", "xterm-256color");
+        cmd.env("COLORTERM", "truecolor");
+        cmd.env("KLYRO_CONSOLE_TARGET", target);
 
-        let child = cmd
-            .spawn()
+        let child = pair
+            .slave
+            .spawn_command(cmd)
             .map_err(|e| format!("failed to spawn console '{cmd_label}': {e}"))?;
-        // Parent drops its handle to slave PTY so EOF works when child exits.
-        drop(slave_fd);
+        drop(pair.slave);
+
+        let mut reader = pair
+            .master
+            .try_clone_reader()
+            .map_err(|e| format!("failed to clone pty reader: {e}"))?;
+        let writer = pair
+            .master
+            .take_writer()
+            .map_err(|e| format!("failed to acquire pty writer: {e}"))?;
 
         let id = format!("pty-{}", self.seq.fetch_add(1, Ordering::Relaxed));
         let info = ConsoleSessionInfo {
@@ -308,22 +310,12 @@ impl ConsoleManager {
         let (tx, _) = broadcast::channel(256);
         let scrollback = Arc::new(Mutex::new(String::with_capacity(8192)));
 
-        // Duplicate master fd for dedicated blocking reader thread.
-        let reader_fd = unsafe {
-            let dup_raw = libc::fcntl(master_fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 0);
-            if dup_raw < 0 {
-                return Err(format!(
-                    "failed to dup pty fd: {}",
-                    std::io::Error::last_os_error()
-                ));
-            }
-            OwnedFd::from_raw_fd(dup_raw)
-        };
-
         let session = Arc::new(PtySession {
             info: info.clone(),
-            master_fd,
-            is_pty: true,
+            transport: ConsoleTransport::Pty {
+                master: Mutex::new(pair.master),
+                writer: Mutex::new(writer),
+            },
             persistent: false,
             child: Mutex::new(Some(child)),
             scrollback: scrollback.clone(),
@@ -338,27 +330,15 @@ impl ConsoleManager {
         let sessions_ref = self.sessions.clone();
         let sid_clone = id.clone();
         std::thread::spawn(move || {
-            let mut file = std::fs::File::from(reader_fd);
             let mut buf = [0u8; 4096];
             loop {
-                match file.read(&mut buf) {
-                    Ok(0) => break,
+                match reader.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
                     Ok(n) => {
                         let chunk = String::from_utf8_lossy(&buf[..n]).into_owned();
-                        {
-                            let mut sb = scrollback.lock().expect("scrollback lock");
-                            sb.push_str(&chunk);
-                            if sb.len() > 32_768 {
-                                let mut safe_cut = sb.len() - 32_768;
-                                while safe_cut < sb.len() && !sb.is_char_boundary(safe_cut) {
-                                    safe_cut += 1;
-                                }
-                                sb.drain(..safe_cut);
-                            }
-                        }
+                        append_scrollback(&scrollback, &chunk);
                         let _ = tx.send(ConsoleEvent::Output { data: chunk });
                     }
-                    Err(_) => break,
                 }
             }
             let exit_code = session
@@ -366,7 +346,7 @@ impl ConsoleManager {
                 .lock()
                 .ok()
                 .and_then(|mut c| c.as_mut().and_then(|ch| ch.wait().ok()))
-                .and_then(|s| s.code())
+                .map(|s| s.exit_code() as i32)
                 .unwrap_or(0);
             let _ = tx.send(ConsoleEvent::Exit { code: exit_code });
             sessions_ref
@@ -390,26 +370,37 @@ impl ConsoleManager {
         let sess = guard
             .get(id)
             .ok_or_else(|| format!("console session '{id}' not found"))?;
-        let raw = sess.master_fd.as_raw_fd();
-        let bytes = data.as_bytes();
-        let mut written = 0;
-        while written < bytes.len() {
-            let n = unsafe {
-                libc::write(
-                    raw,
-                    bytes[written..].as_ptr().cast(),
-                    bytes.len() - written,
-                )
-            };
-            if n < 0 {
-                return Err(format!(
-                    "pty write error: {}",
-                    std::io::Error::last_os_error()
-                ));
+        match &sess.transport {
+            ConsoleTransport::Serial(fd) => {
+                let raw = fd.as_raw_fd();
+                let bytes = data.as_bytes();
+                let mut written = 0;
+                while written < bytes.len() {
+                    let n = unsafe {
+                        libc::write(
+                            raw,
+                            bytes[written..].as_ptr().cast(),
+                            bytes.len() - written,
+                        )
+                    };
+                    if n < 0 {
+                        return Err(format!(
+                            "serial write error: {}",
+                            std::io::Error::last_os_error()
+                        ));
+                    }
+                    written += n as usize;
+                }
+                Ok(())
             }
-            written += n as usize;
+            ConsoleTransport::Pty { writer, .. } => {
+                let mut w = writer.lock().map_err(|_| "pty writer lock poisoned".to_string())?;
+                w.write_all(data.as_bytes())
+                    .map_err(|e| format!("pty write error: {e}"))?;
+                let _ = w.flush();
+                Ok(())
+            }
         }
-        Ok(())
     }
 
     pub fn resize(&self, id: &str, cols: u16, rows: u16) -> Result<(), String> {
@@ -417,10 +408,19 @@ impl ConsoleManager {
         let sess = guard
             .get(id)
             .ok_or_else(|| format!("console session '{id}' not found"))?;
-        if !sess.is_pty {
-            return Ok(());
+        match &sess.transport {
+            ConsoleTransport::Serial(_) => Ok(()),
+            ConsoleTransport::Pty { master, .. } => {
+                let m = master.lock().map_err(|_| "pty master lock poisoned".to_string())?;
+                m.resize(PtySize {
+                    rows: rows.max(8),
+                    cols: cols.max(20),
+                    pixel_width: 0,
+                    pixel_height: 0,
+                })
+                .map_err(|e| format!("pty resize failed: {e}"))
+            }
         }
-        set_pty_winsize(sess.master_fd.as_raw_fd(), cols, rows)
     }
 
     pub fn close(&self, id: &str) -> bool {
@@ -504,64 +504,5 @@ fn resolve_console_command(target: &str, workload_kind: Option<&str>) -> (String
         ("/bin/bash".into(), vec!["-i".into()], "/bin/bash -i".into())
     } else {
         ("/bin/sh".into(), vec!["-i".into()], "/bin/sh -i".into())
-    }
-}
-
-fn open_pty(cols: u16, rows: u16) -> Result<(OwnedFd, OwnedFd), String> {
-    unsafe {
-        let master_raw = libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC);
-        if master_raw < 0 {
-            return Err(format!(
-                "posix_openpt failed: {}",
-                std::io::Error::last_os_error()
-            ));
-        }
-        let master = OwnedFd::from_raw_fd(master_raw);
-        if libc::grantpt(master.as_raw_fd()) != 0 {
-            return Err(format!("grantpt failed: {}", std::io::Error::last_os_error()));
-        }
-        if libc::unlockpt(master.as_raw_fd()) != 0 {
-            return Err(format!(
-                "unlockpt failed: {}",
-                std::io::Error::last_os_error()
-            ));
-        }
-        let mut name_buf = [0 as libc::c_char; 256];
-        if libc::ptsname_r(master.as_raw_fd(), name_buf.as_mut_ptr(), name_buf.len()) != 0 {
-            return Err(format!(
-                "ptsname_r failed: {}",
-                std::io::Error::last_os_error()
-            ));
-        }
-        let slave_name = CStr::from_ptr(name_buf.as_ptr());
-        let slave_raw = libc::open(slave_name.as_ptr(), libc::O_RDWR | libc::O_NOCTTY);
-        if slave_raw < 0 {
-            return Err(format!(
-                "open slave pty failed: {}",
-                std::io::Error::last_os_error()
-            ));
-        }
-        let slave = OwnedFd::from_raw_fd(slave_raw);
-        let _ = set_pty_winsize(master.as_raw_fd(), cols, rows);
-        let _ = std::io::stdout().flush();
-        Ok((master, slave))
-    }
-}
-
-fn set_pty_winsize(fd: i32, cols: u16, rows: u16) -> Result<(), String> {
-    let ws = libc::winsize {
-        ws_row: rows.max(8),
-        ws_col: cols.max(20),
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
-    let rc = unsafe { libc::ioctl(fd, libc::TIOCSWINSZ as _, &ws) };
-    if rc < 0 {
-        Err(format!(
-            "TIOCSWINSZ failed: {}",
-            std::io::Error::last_os_error()
-        ))
-    } else {
-        Ok(())
     }
 }

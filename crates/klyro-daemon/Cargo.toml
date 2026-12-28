@@ -41,6 +41,7 @@ klyro-updater.workspace = true
 klyro-vault.workspace = true
 klyro-vmm.workspace = true
 klyro-wasm-host.workspace = true
+portable-pty = "0.8"
 qrcode = { version = "0.14", default-features = false }
 reqwest.workspace = true
 rustls.workspace = true
