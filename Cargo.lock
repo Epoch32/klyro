@@ -2230,7 +2230,6 @@ dependencies = [
  "klyro-engine-s3",
  "klyro-games",
  "klyro-host-ops",
- "klyro-ingress",
  "klyro-lxc",
  "klyro-nas",
  "klyro-observatory",
@@ -2357,22 +2356,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
-]
-
-[[package]]
-name = "klyro-ingress"
-version = "0.45.0"
-dependencies = [
- "anyhow",
- "bytes",
- "http-body-util",
- "hyper",
- "hyper-util",
- "rustls",
- "rustls-pemfile",
- "tokio",
- "tokio-rustls",
- "tracing",
 ]
 
 [[package]]

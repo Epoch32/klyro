@@ -15,7 +15,6 @@ pub use klyro_host_ops::{
     probe_host_interfaces, probe_storage_pools, progress, tasks,
 };
 pub(crate) mod images;
-pub(crate) mod ingress;
 mod installer;
 mod installer_apps;
 mod installer_caddy;
@@ -64,7 +63,6 @@ pub use wasm_functions::WasmFunctionsManager;
 pub use wireguard::WireGuardManager;
 pub use firewall::{FirewallManager, FirewallRule, PortForwardRule};
 pub use images::{CatalogImage, LocalImageInfo, catalog_templates, scan_local_images, spawn_image_pull};
-pub use ingress::spawn_embedded_ingress;
 pub use installer::spawn_component_install;
 pub use router::RouterManager;
 pub use routes::{CaddyRoutesStatus, PublishedRoute, PublishedRoutesManager};
