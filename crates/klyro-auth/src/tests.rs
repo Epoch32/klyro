@@ -90,6 +90,7 @@ fn renders_native_caddyfile_without_external_sso_proxy() {
     assert!(caddy_local.contains("klyro.local {"));
     assert!(caddy_local.contains("tls internal"));
     assert!(caddy_local.contains("reverse_proxy 127.0.0.1:8080"));
+    assert!(caddy_local.contains(":80 {"));
     assert!(caddy_local.contains("import /etc/caddy/conf.d/*.caddy"));
     assert!(!caddy_local.contains("9091"));
 

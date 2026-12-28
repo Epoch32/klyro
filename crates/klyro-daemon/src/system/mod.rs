@@ -68,4 +68,5 @@ pub use router::RouterManager;
 pub use routes::{CaddyRoutesStatus, PublishedRoute, PublishedRoutesManager};
 pub use routes_tls::{
     CLOUDFLARE_VAULT_PATH, Dns01TlsConfig, Dns01TlsStatus, control_host_service,
+    ensure_default_caddyfile,
 };

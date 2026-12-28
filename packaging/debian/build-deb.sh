@@ -170,9 +170,48 @@ if [ -d /run/systemd/system ]; then
     systemd-creds setup >/dev/null 2>&1 || true
   fi
   systemctl daemon-reload >/dev/null 2>&1 || true
+  if command -v caddy >/dev/null 2>&1; then
+    if [ ! -f /etc/caddy/Caddyfile ] || { grep -q '/usr/share/caddy' /etc/caddy/Caddyfile && ! grep -q '127\.0\.0\.1:8080' /etc/caddy/Caddyfile && ! grep -q 'reverse_proxy' /etc/caddy/Caddyfile; }; then
+      if [ -f /etc/caddy/Caddyfile ] && [ ! -f /etc/caddy/Caddyfile.stock.bak ]; then
+        cp -a /etc/caddy/Caddyfile /etc/caddy/Caddyfile.stock.bak
+      fi
+      mkdir -p /etc/caddy/conf.d
+      HOST_DOMAIN="$(hostname -s 2>/dev/null || echo klyro).local"
+      cat > /etc/caddy/Caddyfile <<CADDYEOF
+# Managed by Klyro
+${HOST_DOMAIN} {
+    tls internal
+
+    encode zstd gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+
+    reverse_proxy 127.0.0.1:8080 {
+        flush_interval -1
+    }
+}
+
+:80 {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8080 {
+        flush_interval -1
+    }
+}
+
+import /etc/caddy/conf.d/*.caddy
+CADDYEOF
+      systemctl enable --now caddy.service >/dev/null 2>&1 || true
+      systemctl reload-or-restart caddy.service >/dev/null 2>&1 || true
+    fi
+  fi
   if [ "$1" = "configure" ]; then
     systemctl enable klyrod.service >/dev/null 2>&1 || true
-    # Restart klyrod cleanly on upgrade (KillMode=process keeps running VMs/LXCs untouched).
+    # Restart klyrod cleanly on upgrade (VMs/mounts stay alive inside klyro-workloads.slice).
     if systemctl is-active --quiet klyrod.service; then
       systemctl try-restart klyrod.service >/dev/null 2>&1 || true
     else

@@ -142,6 +142,9 @@ async fn main() -> Result<()> {
         } else if let Some(err) = st.last_error {
             warn!("SDN dnsmasq not started: {err}");
         }
+        if let Err(e) = klyro_daemon::system::ensure_default_caddyfile().await {
+            warn!("failed to bootstrap default Caddyfile for dashboard: {e}");
+        }
         if !svc_for_dns.routes.list().is_empty()
             && let Err(e) = svc_for_dns.routes.apply_to_caddy().await
         {

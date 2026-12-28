@@ -204,6 +204,81 @@ pub(crate) async fn restart_caddy_checked() -> Result<(), String> {
     Ok(())
 }
 
+/// Returns true if `/etc/caddy/Caddyfile` is missing, blank/comments-only, or still the unmodified
+/// Debian default static welcome config (`/usr/share/caddy`) without any reverse proxy rules.
+pub fn is_stock_or_missing_caddyfile(content: Option<&str>) -> bool {
+    let Some(raw) = content else {
+        return true;
+    };
+    let has_directive = raw
+        .lines()
+        .map(str::trim)
+        .any(|l| !l.is_empty() && !l.starts_with('#'));
+    if !has_directive {
+        return true;
+    }
+    raw.contains("/usr/share/caddy")
+        && !raw.contains("reverse_proxy")
+        && !raw.contains("127.0.0.1:8080")
+        && !raw.contains("Managed by Klyro")
+}
+
+/// Bootstraps `/etc/caddy/Caddyfile` on fresh deploys where Caddy still has the stock Debian
+/// config or no config yet, leaving user-customized or already-managed Caddyfiles untouched.
+pub async fn ensure_default_caddyfile() -> Result<bool, String> {
+    #[cfg(target_os = "linux")]
+    let is_root = unsafe { libc::geteuid() == 0 };
+    #[cfg(not(target_os = "linux"))]
+    let is_root = false;
+    if !is_root || !super::host::binary_exists("caddy") {
+        return Ok(false);
+    }
+    let cf_path = Path::new("/etc/caddy/Caddyfile");
+    let existing = fs::read_to_string(cf_path).ok();
+    if !is_stock_or_missing_caddyfile(existing.as_deref()) {
+        return Ok(false);
+    }
+    fs::create_dir_all("/etc/caddy/conf.d")
+        .map_err(|e| format!("create /etc/caddy/conf.d: {e}"))?;
+    let bak_path = Path::new("/etc/caddy/Caddyfile.stock.bak");
+    if cf_path.exists() && !bak_path.exists() {
+        let _ = fs::copy(cf_path, bak_path);
+    }
+    let hostname = fs::read_to_string("/etc/hostname")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "klyro".to_string());
+    let rendered = klyro_auth::render_caddyfile(&hostname);
+    fs::write(cf_path, &rendered)
+        .map_err(|e| format!("write /etc/caddy/Caddyfile: {e}"))?;
+
+    let val = tokio::process::Command::new("caddy")
+        .args(["validate", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"])
+        .output()
+        .await
+        .map_err(|e| format!("caddy validate failed: {e}"))?;
+    if !val.status.success() {
+        if let Some(old) = existing {
+            let _ = fs::write(cf_path, old);
+        } else {
+            let _ = fs::remove_file(cf_path);
+        }
+        return Err(format!(
+            "default Caddyfile failed validation: {}",
+            String::from_utf8_lossy(&val.stderr).trim()
+        ));
+    }
+    ensure_caddy_restart_dropin().await;
+    let _ = tokio::process::Command::new("systemctl")
+        .args(["enable", "caddy"])
+        .output()
+        .await;
+    restart_caddy_checked().await?;
+    tracing::info!(hostname = %hostname, "bootstrapped default Caddyfile for Klyro dashboard");
+    Ok(true)
+}
+
 /// Starts, stops, or restarts a managed host appliance service via systemd.
 pub async fn control_host_service(
     tasks: &super::TaskHub,
@@ -464,5 +539,20 @@ mod tests {
         assert!(snippet.contains("@klyro_0 host media.example.com"));
         assert!(snippet.contains("@klyro_1 host docs.example.com"));
         assert!(snippet.contains("lab.local {\n    tls internal"));
+    }
+
+    #[test]
+    fn detects_stock_or_missing_caddyfile_and_preserves_custom_configs() {
+        assert!(is_stock_or_missing_caddyfile(None));
+        assert!(is_stock_or_missing_caddyfile(Some("  \n# only comments\n")));
+        let debian_stock = ":80 {\n    root * /usr/share/caddy\n    file_server\n}\n";
+        assert!(is_stock_or_missing_caddyfile(Some(debian_stock)));
+
+        let klyro_managed = "# Managed by Klyro\nklyro.local {\n    reverse_proxy 127.0.0.1:8080\n}\n";
+        assert!(!is_stock_or_missing_caddyfile(Some(klyro_managed)));
+        let custom_proxy = "app.example.com {\n    reverse_proxy 127.0.0.1:3000\n}\n";
+        assert!(!is_stock_or_missing_caddyfile(Some(custom_proxy)));
+        let stock_plus_klyro = ":80 {\n    root * /usr/share/caddy\n}\n# Managed by Klyro\n";
+        assert!(!is_stock_or_missing_caddyfile(Some(stock_plus_klyro)));
     }
 }

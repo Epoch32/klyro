@@ -68,6 +68,13 @@ pub fn render_caddyfile(domain: &str) -> String {
     }}
 }}
 
+:80 {{
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8080 {{
+        flush_interval -1
+    }}
+}}
+
 import /etc/caddy/conf.d/*.caddy
 "#,
         domain = domain,
