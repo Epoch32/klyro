@@ -115,11 +115,15 @@ async fn http_update_ups_config(
 ) -> Result<Json<serde_json::Value>, ApiErr> {
     let saved = save_ups_config(&svc.data_dir, body)
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
+    let upsmon_synced = crate::system::sync_nut_upsmon(&svc.data_dir, &saved)
+        .await
+        .unwrap_or(false);
     let status = probe_ups_status(&saved).await;
     Ok(Json(serde_json::json!({
         "ok": true,
         "ups_config": saved,
-        "ups": status
+        "ups": status,
+        "upsmon_synced": upsmon_synced
     })))
 }
 

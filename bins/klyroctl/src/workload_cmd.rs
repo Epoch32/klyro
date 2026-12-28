@@ -23,9 +23,12 @@ pub enum WorkloadAction {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Stop a running workload.
+    /// Stop a running workload (or all running workloads with `--all`).
     Stop {
-        id: String,
+        id: Option<String>,
+        /// Stop every currently running workload.
+        #[arg(long)]
+        all: bool,
         /// Force-kill (SIGKILL / lxc-stop -k).
         #[arg(long)]
         force: bool,
@@ -114,7 +117,59 @@ pub async fn run(
                 }
             }
         }
-        WorkloadAction::Stop { id, force } => {
+        WorkloadAction::Stop { id, all, force } => {
+            if all {
+                let list = client
+                    .list_workloads(ListWorkloadsRequest {
+                        kind_filter: String::new(),
+                    })
+                    .await?
+                    .into_inner();
+                let mut results = Vec::new();
+                for w in list.workloads.into_iter().filter(|w| w.state == "running") {
+                    match client
+                        .stop_workload(StopWorkloadRequest {
+                            id: w.id.clone(),
+                            force,
+                        })
+                        .await
+                    {
+                        Ok(resp) => {
+                            if let Some(stopped) = resp.into_inner().workload {
+                                if !json {
+                                    println!(
+                                        "{} {}  {}",
+                                        ui::bold(&stopped.id),
+                                        ui::state_badge(&stopped.state),
+                                        ui::dim(&stopped.message)
+                                    );
+                                }
+                                results.push(serde_json::json!({
+                                    "id": stopped.id,
+                                    "state": stopped.state,
+                                    "message": stopped.message
+                                }));
+                            }
+                        }
+                        Err(e) => {
+                            if !json {
+                                eprintln!("failed to stop '{}': {e}", w.id);
+                            }
+                            results.push(serde_json::json!({
+                                "id": w.id,
+                                "error": e.to_string()
+                            }));
+                        }
+                    }
+                }
+                if json {
+                    ui::print_json(&results)?;
+                }
+                return Ok(true);
+            }
+            let Some(id) = id else {
+                anyhow::bail!("provide a workload <ID> or pass --all");
+            };
             let resp = client
                 .stop_workload(StopWorkloadRequest { id, force })
                 .await?

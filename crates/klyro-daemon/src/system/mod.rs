@@ -50,7 +50,7 @@ pub use db_reaper::spawn_db_branch_reaper;
 pub use dns_filter::DnsFilterManager;
 pub use microseg::{MicrosegManager, spawn_microseg_monitor};
 pub use nas::replication::spawn_replication_scheduler;
-pub use ups_guardian::spawn_ups_guardian;
+pub use ups_guardian::{spawn_ups_guardian, sync_nut_upsmon};
 pub use observatory::{MetricsHistoryManager, SyslogReceiverManager};
 pub use klyro_party::PartyManager;
 pub use remote::ddns::spawn_ddns_scheduler;
