@@ -2,6 +2,7 @@
 
 @import "./styles/base.css" layer(base);
 @import "./styles/components.css" layer(components);
+@import "./styles/controls.css" layer(components);
 @import "./styles/overlays.css" layer(overlays);
 @import "./styles/workspace.css" layer(workspace);
 @import "./styles/games.css" layer(features);

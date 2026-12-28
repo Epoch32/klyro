@@ -26,11 +26,10 @@ import { askConfirm } from "../../components/ConfirmDialog";
 import { CopyChip } from "../../components/CopyChip";
 import { canOperate, databasesRev, isAdmin, taskDrawerOpen } from "../../store";
 import { fmtBytes, fmtTime } from "../../utils/format";
+import { createUrlTab } from "../../utils/urlTab";
 import { BranchDatabaseModal } from "./BranchDatabaseModal";
 import { DatabaseBackupsTab } from "./DatabaseBackupsTab";
 import { DatabaseQueryTab } from "./DatabaseQueryTab";
-
-type DbTab = "overview" | "backups" | "query" | "logs" | "settings";
 
 function stateBadgeClass(state: string): string {
   if (state === "running") return "badge badge-sage";
@@ -49,7 +48,13 @@ export function DatabaseDetailPage() {
   const creds = signal<DbCredentialsView | null>(null);
   const logs = signal("");
   const logLines = signal("160");
-  const tab = signal<DbTab>("overview");
+  const { tab, setTab } = createUrlTab("overview", [
+    "overview",
+    "backups",
+    "query",
+    "logs",
+    "settings"
+  ]);
   const loading = signal(true);
   const busy = signal(false);
   const branchOpen = signal(false);
@@ -295,20 +300,50 @@ export function DatabaseDetailPage() {
         </Show>
       </header>
 
-      <div class="tabs" style="margin-bottom: 14px">
-        <button type="button" class={() => (tab() === "overview" ? "tab active" : "tab")} onClick={() => tab.set("overview")}>
+      <div class="v-tabs-list" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          class="v-tab-trigger"
+          data-state={() => (tab() === "overview" ? "active" : "inactive")}
+          onClick={() => setTab("overview")}
+        >
           Overview &amp; Connect
         </button>
-        <button type="button" class={() => (tab() === "backups" ? "tab active" : "tab")} onClick={() => tab.set("backups")}>
+        <button
+          type="button"
+          role="tab"
+          class="v-tab-trigger"
+          data-state={() => (tab() === "backups" ? "active" : "inactive")}
+          onClick={() => setTab("backups")}
+        >
           Backups ({() => backups().length})
         </button>
-        <button type="button" class={() => (tab() === "query" ? "tab active" : "tab")} onClick={() => tab.set("query")}>
+        <button
+          type="button"
+          role="tab"
+          class="v-tab-trigger"
+          data-state={() => (tab() === "query" ? "active" : "inactive")}
+          onClick={() => setTab("query")}
+        >
           Query Console
         </button>
-        <button type="button" class={() => (tab() === "logs" ? "tab active" : "tab")} onClick={() => tab.set("logs")}>
+        <button
+          type="button"
+          role="tab"
+          class="v-tab-trigger"
+          data-state={() => (tab() === "logs" ? "active" : "inactive")}
+          onClick={() => setTab("logs")}
+        >
           Logs
         </button>
-        <button type="button" class={() => (tab() === "settings" ? "tab active" : "tab")} onClick={() => tab.set("settings")}>
+        <button
+          type="button"
+          role="tab"
+          class="v-tab-trigger"
+          data-state={() => (tab() === "settings" ? "active" : "inactive")}
+          onClick={() => setTab("settings")}
+        >
           Settings
         </button>
       </div>
