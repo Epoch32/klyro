@@ -16,6 +16,7 @@ anyhow.workspace = true
 axum.workspace = true
 clap.workspace = true
 dav-server = "0.8"
+etherparse = "0.17"
 futures-util = "0.3"
 ipnet.workspace = true
 libc = "0.2"

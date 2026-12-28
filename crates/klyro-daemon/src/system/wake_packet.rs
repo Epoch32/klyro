@@ -15,7 +15,6 @@ const WAKE_TRIGGER_COOLDOWN: Duration = Duration::from_secs(4);
 const ETH_P_ALL: u16 = 0x0003;
 const ETH_TYPE_IPV4: u16 = 0x0800;
 const ETH_TYPE_ARP: u16 = 0x0806;
-const ETH_TYPE_VLAN: u16 = 0x8100;
 
 #[derive(Debug, Clone)]
 pub(crate) struct SleepingTarget {
@@ -23,73 +22,47 @@ pub(crate) struct SleepingTarget {
     pub slept_at_ms: u64,
 }
 
-/// Parses a raw Ethernet II frame (with optional single 802.1Q tag) and returns
+/// Parses a raw Ethernet II frame (with optional 802.1Q tag) via `etherparse` and returns
 /// `Some((target_ip, workload_id, reason))` if it should wake a sleeping workload.
 /// Ignores non-request ARP replies, gratuitous ARP, and stale TCP ACK/FIN/RST packets.
 pub(crate) fn match_wake_packet(
     frame: &[u8],
     targets: &HashMap<Ipv4Addr, SleepingTarget>,
 ) -> Option<(Ipv4Addr, String, &'static str)> {
-    if frame.len() < 14 || targets.is_empty() {
+    use etherparse::{ArpOperation, Icmpv4Type, NetSlice, SlicedPacket, TransportSlice};
+    if targets.is_empty() {
         return None;
     }
-    let mut eth_type = u16::from_be_bytes([frame[12], frame[13]]);
-    let mut off = 14usize;
-    if eth_type == ETH_TYPE_VLAN {
-        if frame.len() < 18 {
-            return None;
-        }
-        eth_type = u16::from_be_bytes([frame[16], frame[17]]);
-        off = 18;
-    }
-    let payload = frame.get(off..)?;
-
-    match eth_type {
-        ETH_TYPE_ARP => {
-            // Standard Ethernet + IPv4 ARP packet is 28 bytes.
-            if payload.len() < 28 {
+    let sliced = SlicedPacket::from_ethernet(frame).ok()?;
+    match sliced.net? {
+        NetSlice::Arp(arp) => {
+            if arp.operation() != ArpOperation::REQUEST {
                 return None;
             }
-            let opcode = u16::from_be_bytes([payload[6], payload[7]]);
-            if opcode != 1 {
+            let spa = arp.sender_protocol_addr();
+            let tpa = arp.target_protocol_addr();
+            if spa.len() != 4 || tpa.len() != 4 || spa == tpa {
                 return None;
             }
-            let spa = Ipv4Addr::new(payload[14], payload[15], payload[16], payload[17]);
-            let tpa = Ipv4Addr::new(payload[24], payload[25], payload[26], payload[27]);
-            if spa == tpa {
-                return None;
-            }
+            let target_ip = Ipv4Addr::new(tpa[0], tpa[1], tpa[2], tpa[3]);
             targets
-                .get(&tpa)
-                .map(|t| (tpa, t.workload_id.clone(), "arp-request"))
+                .get(&target_ip)
+                .map(|t| (target_ip, t.workload_id.clone(), "arp-request"))
         }
-        ETH_TYPE_IPV4 => {
-            if payload.len() < 20 || (payload[0] >> 4) != 4 {
-                return None;
-            }
-            let ihl = ((payload[0] & 0x0f) as usize) * 4;
-            if ihl < 20 || payload.len() < ihl {
-                return None;
-            }
-            let dst = Ipv4Addr::new(payload[16], payload[17], payload[18], payload[19]);
+        NetSlice::Ipv4(ipv4) => {
+            let dst = ipv4.header().destination_addr();
             let target = targets.get(&dst)?;
-            let proto = payload[9];
-            let tp = &payload[ihl..];
-
-            match proto {
-                1 => {
-                    // ICMP Echo Request (`ping`)
-                    (tp.first().copied() == Some(8))
+            match sliced.transport? {
+                TransportSlice::Icmpv4(icmp) => {
+                    matches!(icmp.icmp_type(), Icmpv4Type::EchoRequest(_))
                         .then(|| (dst, target.workload_id.clone(), "icmp-ping"))
                 }
-                6 => {
+                TransportSlice::Tcp(tcp) => {
                     // Fresh TCP SYN only (SYN=1, ACK=0) to ignore closing FIN/RST chatter.
-                    (tp.len() >= 14 && (tp[13] & 0x12) == 0x02)
+                    (tcp.syn() && !tcp.ack())
                         .then(|| (dst, target.workload_id.clone(), "tcp-syn"))
                 }
-                17 => {
-                    (tp.len() >= 8).then(|| (dst, target.workload_id.clone(), "udp"))
-                }
+                TransportSlice::Udp(_) => Some((dst, target.workload_id.clone(), "udp")),
                 _ => None,
             }
         }
