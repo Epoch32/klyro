@@ -1,24 +1,18 @@
 use crate::AuthError;
 use crate::rbac::{AuthenticatedUser, GroupRoleMapping};
 use crate::session::{random_hex_secret, sha256_bytes, unix_now};
+use axum::http::Uri;
+use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD as BASE64_STD, URL_SAFE_NO_PAD};
-use bytes::Bytes;
-use http_body_util::{BodyExt, Full};
-use hyper::body::Incoming;
-use hyper::header::{AUTHORIZATION, CONTENT_TYPE};
-use hyper::{Method, Request, Response, Uri};
-use hyper_util::rt::TokioIo;
+use reqwest::{Client, Method};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
-use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::TcpStream;
-use tokio::sync::OnceCell;
-use tokio_rustls::TlsConnector;
+use std::sync::{Arc, OnceLock, RwLock};
+use std::time::Duration;
 
 const PENDING_AUTH_TTL_SECS: u64 = 300;
-static TLS_CONNECTOR: OnceCell<TlsConnector> = OnceCell::const_new();
+static HTTP_CLIENT: OnceLock<Client> = OnceLock::new();
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OidcConfig {
@@ -347,51 +341,19 @@ fn verify_id_token_nonce(id_token: &str, expected_nonce: &str) -> Result<(), Aut
     }
 }
 
-async fn cached_tls_connector() -> &'static TlsConnector {
-    TLS_CONNECTOR
-        .get_or_init(|| async {
-            tokio::task::spawn_blocking(|| {
-                let mut root_store = rustls::RootCertStore::empty();
-                for ca_path in [
-                    std::env::var("KLYRO_OIDC_CA_CERT").ok(),
-                    Some("/etc/ssl/certs/ca-certificates.crt".into()),
-                    Some("/etc/ssl/cert.pem".into()),
-                ]
-                .into_iter()
-                .flatten()
-                {
-                    if let Ok(pem) = std::fs::read(&ca_path) {
-                        let mut reader = std::io::BufReader::new(pem.as_slice());
-                        for cert in rustls_pemfile::certs(&mut reader).flatten() {
-                            let _ = root_store.add(cert);
-                        }
-                    }
-                }
-                let tls_cfg = rustls::ClientConfig::builder()
-                    .with_root_certificates(root_store)
-                    .with_no_client_auth();
-                TlsConnector::from(Arc::new(tls_cfg))
-            })
-            .await
-            .expect("tls connector init task")
-        })
-        .await
-}
-
-async fn send_http1<S>(io: S, req: Request<Full<Bytes>>) -> Result<Response<Incoming>, AuthError>
-where
-    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-{
-    let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(io))
-        .await
-        .map_err(|e| AuthError::Oidc(format!("HTTP/1 handshake: {e}")))?;
-    tokio::spawn(async move {
-        let _ = conn.await;
-    });
-    sender
-        .send_request(req)
-        .await
-        .map_err(|e| AuthError::Oidc(format!("HTTP request failed: {e}")))
+fn shared_http_client() -> &'static Client {
+    HTTP_CLIENT.get_or_init(|| {
+        let mut builder = Client::builder()
+            .timeout(Duration::from_secs(15))
+            .user_agent("klyro-control-plane/0.1");
+        if let Ok(ca_path) = std::env::var("KLYRO_OIDC_CA_CERT")
+            && let Ok(pem) = std::fs::read(&ca_path)
+            && let Ok(cert) = reqwest::Certificate::from_pem(&pem)
+        {
+            builder = builder.add_root_certificate(cert);
+        }
+        builder.build().expect("oidc reqwest client init")
+    })
 }
 
 async fn http_request(
@@ -401,73 +363,30 @@ async fn http_request(
     auth_header: Option<&str>,
     forwarded: Option<(&str, &str)>,
 ) -> Result<Vec<u8>, AuthError> {
-    let uri: Uri = raw_url
-        .parse()
-        .map_err(|e| AuthError::Oidc(format!("invalid URL '{raw_url}': {e}")))?;
-    let scheme = uri.scheme_str().unwrap_or("http");
-    let host = uri
-        .host()
-        .ok_or_else(|| AuthError::Oidc(format!("URL missing host: '{raw_url}'")))?;
-    let default_port = if scheme == "https" { 443 } else { 80 };
-    let port = uri.port_u16().unwrap_or(default_port);
-    let path_and_query = uri
-        .path_and_query()
-        .map(|pq| pq.as_str())
-        .unwrap_or("/");
-    let host_header = if let Some((fwd_host, _)) = forwarded {
-        fwd_host.to_string()
-    } else if uri.port_u16().is_some() {
-        format!("{host}:{port}")
-    } else {
-        host.to_string()
-    };
-
-    let mut req_builder = Request::builder()
-        .method(method)
-        .uri(path_and_query)
-        .header("host", host_header)
-        .header("user-agent", "klyro-control-plane/0.1")
+    let mut req_builder = shared_http_client()
+        .request(method, raw_url)
         .header("accept", "application/json");
-    if let Some((_, fwd_proto)) = forwarded {
-        req_builder = req_builder.header("x-forwarded-proto", fwd_proto);
+    if let Some((fwd_host, fwd_proto)) = forwarded {
+        req_builder = req_builder
+            .header("host", fwd_host)
+            .header("x-forwarded-proto", fwd_proto);
     }
     if let Some(auth) = auth_header {
         req_builder = req_builder.header(AUTHORIZATION, auth);
     }
-    let body = if let Some((ct, text)) = content_and_body {
-        req_builder = req_builder.header(CONTENT_TYPE, ct);
-        Full::new(Bytes::from(text))
-    } else {
-        Full::new(Bytes::new())
-    };
-    let req = req_builder
-        .body(body)
-        .map_err(|e| AuthError::Oidc(format!("build HTTP request: {e}")))?;
-
-    let tcp = TcpStream::connect((host, port))
+    if let Some((ct, text)) = content_and_body {
+        req_builder = req_builder.header(CONTENT_TYPE, ct).body(text);
+    }
+    let resp = req_builder
+        .send()
         .await
-        .map_err(|e| AuthError::Oidc(format!("connect to {host}:{port}: {e}")))?;
-
-    let resp = if scheme == "https" {
-        let connector = cached_tls_connector().await;
-        let server_name = rustls::pki_types::ServerName::try_from(host.to_string())
-            .map_err(|e| AuthError::Oidc(format!("invalid TLS server name '{host}': {e}")))?;
-        let tls = connector
-            .connect(server_name, tcp)
-            .await
-            .map_err(|e| AuthError::Oidc(format!("TLS handshake with {host}:{port}: {e}")))?;
-        send_http1(tls, req).await?
-    } else {
-        send_http1(tcp, req).await?
-    };
+        .map_err(|e| AuthError::Oidc(format!("HTTP request failed: {e}")))?;
 
     let status = resp.status();
     let collected = resp
-        .into_body()
-        .collect()
+        .bytes()
         .await
-        .map_err(|e| AuthError::Oidc(format!("read HTTP body: {e}")))?
-        .to_bytes();
+        .map_err(|e| AuthError::Oidc(format!("read HTTP body: {e}")))?;
 
     if !status.is_success() {
         return Err(AuthError::Oidc(format!(

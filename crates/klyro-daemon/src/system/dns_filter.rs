@@ -4,7 +4,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
-use tokio::process::Command;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BlocklistSource {
@@ -182,40 +181,35 @@ impl DnsFilterManager {
     /// Downloads all enabled blocklist subscriptions to cache and recompiles `blocklist.conf`.
     pub async fn sync_lists(&self) -> Result<DnsFilterConfig, String> {
         fs::create_dir_all(&self.cache_dir).map_err(|e| e.to_string())?;
+        let client = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(8))
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+            .map_err(|e| format!("http client error: {e}"))?;
         let mut cfg = self.config();
         for list in &mut cfg.lists {
             if !list.enabled {
                 continue;
             }
-            let out = Command::new("curl")
-                .args([
-                    "-fsSL",
-                    "--connect-timeout",
-                    "8",
-                    "--max-time",
-                    "30",
-                    &list.url,
-                ])
-                .output()
-                .await;
-            match out {
-                Ok(o) if o.status.success() => {
-                    let body = String::from_utf8_lossy(&o.stdout);
-                    let domains = parse_blocklist_domains(&body);
-                    list.domain_count = domains.len();
-                    list.last_synced_ms = Some(now_unix_ms());
-                    list.last_error = None;
-                    let cache_file = self.cache_dir.join(format!("{}.txt", list.id));
-                    let _ = fs::write(&cache_file, domains.join("\n"));
-                }
-                Ok(o) => {
-                    list.last_error = Some(format!(
-                        "download failed: {}",
-                        String::from_utf8_lossy(&o.stderr).trim()
-                    ));
+            match client.get(&list.url).send().await {
+                Ok(resp) if resp.status().is_success() => match resp.text().await {
+                    Ok(body) => {
+                        let domains = parse_blocklist_domains(&body);
+                        list.domain_count = domains.len();
+                        list.last_synced_ms = Some(now_unix_ms());
+                        list.last_error = None;
+                        let cache_file = self.cache_dir.join(format!("{}.txt", list.id));
+                        let _ = fs::write(&cache_file, domains.join("\n"));
+                    }
+                    Err(e) => {
+                        list.last_error = Some(format!("download read failed: {e}"));
+                    }
+                },
+                Ok(resp) => {
+                    list.last_error = Some(format!("download failed: HTTP {}", resp.status()));
                 }
                 Err(e) => {
-                    list.last_error = Some(format!("curl error: {e}"));
+                    list.last_error = Some(format!("http error: {e}"));
                 }
             }
         }

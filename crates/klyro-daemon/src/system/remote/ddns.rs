@@ -4,9 +4,19 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-use tokio::process::Command;
 
 static DDNS_STORE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+static DDNS_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+
+fn ddns_client() -> &'static reqwest::Client {
+    DDNS_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(10))
+            .build()
+            .expect("ddns reqwest client init")
+    })
+}
 
 fn ddns_store_lock() -> std::sync::MutexGuard<'static, ()> {
     DDNS_STORE_LOCK
@@ -221,17 +231,20 @@ pub fn delete_ddns_record(data_dir: &Path, id: &str) -> Result<String, String> {
 }
 
 pub async fn detect_public_ipv4() -> Option<String> {
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(3))
+        .timeout(Duration::from_secs(4))
+        .local_address(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
+        .build()
+        .ok()?;
     for url in ["https://api.ipify.org", "https://ipv4.icanhazip.com"] {
-        let Ok(Ok(out)) = tokio::time::timeout(
-            Duration::from_secs(4),
-            Command::new("curl").args(["-fsSL4", "--max-time", "3", url]).output(),
-        )
-        .await
-        else {
+        let Ok(resp) = client.get(url).send().await else {
             continue;
         };
-        if out.status.success() {
-            let ip = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if resp.status().is_success()
+            && let Ok(text) = resp.text().await
+        {
+            let ip = text.trim().to_string();
             if ip.parse::<std::net::Ipv4Addr>().is_ok() {
                 return Some(ip);
             }
@@ -251,18 +264,18 @@ pub fn build_webhook_url(template: &str, ip: &str, hostname: &str) -> String {
     template.replace("{ip}", ip).replace("{hostname}", hostname)
 }
 
-async fn curl_text(args: &[&str]) -> Result<String, String> {
-    let out = Command::new("curl")
-        .args(args)
-        .output()
-        .await
-        .map_err(|e| format!("curl failed: {e}"))?;
-    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(if stderr.is_empty() { stdout } else { stderr });
+async fn send_text(builder: reqwest::RequestBuilder) -> Result<String, String> {
+    let resp = builder.send().await.map_err(|e| format!("http failed: {e}"))?;
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default().trim().to_string();
+    if !status.is_success() {
+        return Err(if text.is_empty() {
+            format!("HTTP {status}")
+        } else {
+            text
+        });
     }
-    Ok(stdout)
+    Ok(text)
 }
 
 async fn execute_provider_update(
@@ -271,10 +284,11 @@ async fn execute_provider_update(
     secret: &str,
     ip: &str,
 ) -> Result<String, String> {
+    let client = ddns_client();
     match rec.provider.as_str() {
         "duckdns" => {
             let url = build_duckdns_url(&rec.hostname, token, ip);
-            let resp = curl_text(&["-fsSL", "--max-time", "8", &url]).await?;
+            let resp = send_text(client.get(&url).timeout(Duration::from_secs(8))).await?;
             if resp.starts_with("OK") {
                 Ok(format!("Updated {} -> {ip}", rec.hostname))
             } else {
@@ -285,12 +299,12 @@ async fn execute_provider_update(
             if rec.zone_id.is_empty() {
                 return Err("Cloudflare Zone ID is required".into());
             }
-            let auth = format!("Authorization: Bearer {token}");
+            let auth = format!("Bearer {token}");
             let list_url = format!(
                 "https://api.cloudflare.com/client/v4/zones/{}/dns_records?type=A&name={}",
                 rec.zone_id, rec.hostname
             );
-            let raw = curl_text(&["-fsSL", "--max-time", "10", "-H", &auth, &list_url]).await?;
+            let raw = send_text(client.get(&list_url).header("Authorization", &auth)).await?;
             let json: serde_json::Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
             let rec_id = json
                 .pointer("/result/0/id")
@@ -302,39 +316,23 @@ async fn execute_provider_update(
                 "content": ip,
                 "ttl": 120,
                 "proxied": rec.proxied
-            })
-            .to_string();
-            let (method, url) = if let Some(rid) = rec_id {
-                (
-                    "PUT",
-                    format!(
-                        "https://api.cloudflare.com/client/v4/zones/{}/dns_records/{rid}",
-                        rec.zone_id
-                    ),
-                )
+            });
+            let builder = if let Some(rid) = rec_id {
+                client.put(format!(
+                    "https://api.cloudflare.com/client/v4/zones/{}/dns_records/{rid}",
+                    rec.zone_id
+                ))
             } else {
-                (
-                    "POST",
-                    format!(
-                        "https://api.cloudflare.com/client/v4/zones/{}/dns_records",
-                        rec.zone_id
-                    ),
-                )
+                client.post(format!(
+                    "https://api.cloudflare.com/client/v4/zones/{}/dns_records",
+                    rec.zone_id
+                ))
             };
-            let resp = curl_text(&[
-                "-fsSL",
-                "--max-time",
-                "10",
-                "-X",
-                method,
-                "-H",
-                &auth,
-                "-H",
-                "Content-Type: application/json",
-                "--data",
-                &body,
-                &url,
-            ])
+            let resp = send_text(
+                builder
+                    .header("Authorization", &auth)
+                    .json(&body),
+            )
             .await?;
             let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap_or_default();
             if parsed.get("success").and_then(|v| v.as_bool()) == Some(true) {
@@ -360,21 +358,8 @@ async fn execute_provider_update(
                 "secretapikey": secret,
                 "content": ip,
                 "ttl": "300"
-            })
-            .to_string();
-            let resp = curl_text(&[
-                "-fsSL",
-                "--max-time",
-                "10",
-                "-X",
-                "POST",
-                "-H",
-                "Content-Type: application/json",
-                "--data",
-                &body,
-                &url,
-            ])
-            .await?;
+            });
+            let resp = send_text(client.post(&url).json(&body)).await?;
             if resp.contains("SUCCESS") {
                 Ok(format!("Porkbun updated {} -> {ip}", rec.hostname))
             } else {
@@ -395,7 +380,7 @@ async fn execute_provider_update(
             let url = format!(
                 "https://dynamicdns.park-your-domain.com/update?host={host}&domain={root}&password={token}&ip={ip}"
             );
-            let resp = curl_text(&["-fsSL", "--max-time", "10", &url]).await?;
+            let resp = send_text(client.get(&url)).await?;
             if resp.contains("<ErrCount>0</ErrCount>") {
                 Ok(format!("Namecheap updated {} -> {ip}", rec.hostname))
             } else {
@@ -404,7 +389,7 @@ async fn execute_provider_update(
         }
         "webhook" => {
             let url = build_webhook_url(&rec.webhook_url, ip, &rec.hostname);
-            let _ = curl_text(&["-fsSL", "--max-time", "10", &url]).await?;
+            let _ = send_text(client.get(&url)).await?;
             Ok(format!("Webhook updated -> {ip}"))
         }
         other => Err(format!("unknown provider '{other}'")),

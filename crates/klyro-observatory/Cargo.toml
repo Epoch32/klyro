@@ -11,6 +11,7 @@ description = "Hardware sensors, power pricing, UPS telemetry, syslog receiver, 
 klyro-core.workspace = true
 klyro-host-ops.workspace = true
 klyro-vault.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

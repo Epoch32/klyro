@@ -1,31 +1,17 @@
-//! Outbound notification payload formatting and `curl -K -` delivery for Discord,
+//! Outbound notification payload formatting and HTTP delivery for Discord,
 //! ntfy, Gotify, Telegram, Slack, and generic webhooks.
 
 use super::{AlertSeverity, ChannelKind, ChannelSecret};
-use std::process::Stdio;
-use tokio::io::AsyncWriteExt;
-use tokio::process::Command;
+use std::sync::OnceLock;
+use std::time::Duration;
+
+static ALERT_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 
 #[derive(Debug, Clone)]
 pub(crate) struct OutboundRequest {
     pub url: String,
     pub headers: Vec<(String, String)>,
     pub body: String,
-}
-
-fn escape_curl_config_str(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len() + 8);
-    for ch in raw.chars() {
-        match ch {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c => out.push(c),
-        }
-    }
-    out
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -223,53 +209,31 @@ fn sanitize_header_value(v: &str) -> String {
         .collect()
 }
 
-/// Sends an outbound notification using `curl -K -` so secret URLs, auth headers, and
-/// payload bodies are passed over stdin and never appear in `ps` / `/proc/<pid>/cmdline`.
+/// Sends an outbound notification over HTTP/HTTPS via a shared `reqwest::Client`.
 pub(crate) async fn send_outbound(req: &OutboundRequest) -> Result<(), String> {
-    let mut cfg = String::new();
-    cfg.push_str(&format!("url = \"{}\"\n", escape_curl_config_str(&req.url)));
-    cfg.push_str("request = \"POST\"\n");
+    let client = ALERT_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(12))
+            .build()
+            .expect("alerts reqwest client init")
+    });
+    let mut builder = client.post(&req.url).body(req.body.clone());
     for (k, v) in &req.headers {
-        cfg.push_str(&format!(
-            "header = \"{}: {}\"\n",
-            escape_curl_config_str(k),
-            escape_curl_config_str(v)
-        ));
+        builder = builder.header(k.as_str(), v.as_str());
     }
-    cfg.push_str(&format!("data = \"{}\"\n", escape_curl_config_str(&req.body)));
-
-    let mut child = Command::new("curl")
-        .args([
-            "-fsS",
-            "--connect-timeout",
-            "5",
-            "--max-time",
-            "12",
-            "-K",
-            "-",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("failed to run curl: {e}"))?;
-
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(cfg.as_bytes())
-            .await
-            .map_err(|e| format!("curl stdin write failed: {e}"))?;
-    }
-    let out = child
-        .wait_with_output()
+    let resp = builder
+        .send()
         .await
-        .map_err(|e| format!("curl wait failed: {e}"))?;
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(if stderr.is_empty() {
-            format!("HTTP delivery failed (exit {:?})", out.status.code())
+        .map_err(|e| format!("HTTP delivery failed: {e}"))?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        let msg = body.trim();
+        return Err(if msg.is_empty() {
+            format!("HTTP delivery failed ({status})")
         } else {
-            stderr
+            format!("HTTP delivery failed ({status}): {msg}")
         });
     }
     Ok(())

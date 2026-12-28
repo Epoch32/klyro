@@ -3,7 +3,18 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::sync::{OnceLock, RwLock};
 use std::time::{Duration, Instant};
-use tokio::process::Command;
+
+static REGISTRY_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+
+fn registry_client() -> &'static reqwest::Client {
+    REGISTRY_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(8))
+            .timeout(Duration::from_secs(15))
+            .build()
+            .expect("registry reqwest client init")
+    })
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct RegistryItem {
@@ -191,25 +202,19 @@ pub async fn fetch_lxc_catalog(query: &str) -> Result<Vec<RegistryItem>, String>
     };
 
     if all_items.is_none() {
-        let out = Command::new("curl")
-            .args([
-                "-fsSL",
-                "--connect-timeout",
-                "8",
-                "--max-time",
-                "15",
-                "https://images.linuxcontainers.org/meta/1.0/index-user",
-            ])
-            .output()
+        let resp = registry_client()
+            .get("https://images.linuxcontainers.org/meta/1.0/index-user")
+            .send()
             .await
-            .map_err(|e| format!("failed to run curl: {e}"))?;
-        if !out.status.success() {
+            .map_err(|e| format!("failed to fetch LXC catalog: {e}"))?;
+        if !resp.status().is_success() {
             return Err(format!(
-                "images.linuxcontainers.org returned exit {}",
-                out.status
+                "images.linuxcontainers.org returned HTTP {}",
+                resp.status()
             ));
         }
-        let parsed = parse_lxc_index(&String::from_utf8_lossy(&out.stdout), host_lxc_arch());
+        let body = resp.text().await.map_err(|e| format!("read LXC catalog: {e}"))?;
+        let parsed = parse_lxc_index(&body, host_lxc_arch());
         *cache.write().expect("lxc cache write") = Some((Instant::now(), parsed.clone()));
         all_items = Some(parsed);
     }
@@ -330,17 +335,19 @@ pub async fn search_oci_registry(query: &str) -> Result<Vec<RegistryItem>, Strin
         "https://hub.docker.com/v2/search/repositories/?query={}&page_size=24",
         klyro_core::util::url_encode(search_term)
     );
-    let out = Command::new("curl")
-        .args(["-fsSL", "--connect-timeout", "8", "--max-time", "12", &url])
-        .output()
+    let resp = registry_client()
+        .get(&url)
+        .timeout(Duration::from_secs(12))
+        .send()
         .await
-        .map_err(|e| format!("failed to run curl: {e}"))?;
-    if out.status.success() {
-        if let Ok(parsed) = parse_docker_hub_search(&String::from_utf8_lossy(&out.stdout)) {
+        .map_err(|e| format!("Docker Hub search failed: {e}"))?;
+    if resp.status().is_success() {
+        let body = resp.text().await.unwrap_or_default();
+        if let Ok(parsed) = parse_docker_hub_search(&body) {
             results.extend(parsed);
         }
     } else if results.is_empty() {
-        return Err(format!("Docker Hub search returned exit {}", out.status));
+        return Err(format!("Docker Hub search returned HTTP {}", resp.status()));
     }
     Ok(results)
 }
@@ -368,16 +375,16 @@ pub async fn fetch_oci_tags(repo: &str) -> Result<Vec<String>, String> {
     let url = format!(
         "https://hub.docker.com/v2/repositories/{path}/tags/?page_size=24&ordering=last_updated"
     );
-    let out = Command::new("curl")
-        .args(["-fsSL", "--connect-timeout", "8", "--max-time", "12", &url])
-        .output()
+    let resp = registry_client()
+        .get(&url)
+        .timeout(Duration::from_secs(12))
+        .send()
         .await
-        .map_err(|e| format!("failed to run curl: {e}"))?;
-    if !out.status.success() {
+        .map_err(|e| format!("Docker Hub tags failed: {e}"))?;
+    if !resp.status().is_success() {
         return Ok(vec!["latest".into()]);
     }
-    let val: serde_json::Value =
-        serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+    let val: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     let mut tags: Vec<String> = val
         .get("results")
         .and_then(|r| r.as_array())
