@@ -14,7 +14,7 @@ import {
   Upload
 } from "lucide-react";
 import { apiFetch as req } from "../../api";
-import { vaultApi, type VaultKeystoreStatus } from "../../api/vault";
+import { refreshVaultStatus, vaultStatus, vaultUnlockOpen } from "../../api/vault";
 import { askConfirm } from "../../components/ConfirmDialog";
 import { isAdmin, refreshCore } from "../../store";
 import { downloadBlob, fmtAgo } from "../../utils/format";
@@ -57,7 +57,6 @@ function fileCategory(file: string): string {
 export function ReincarnationTab() {
   const status = signal<RecoverySummary | null>(null);
   const s3Routes = signal<string[]>([]);
-  const vault = signal<VaultKeystoreStatus | null>(null);
   const showFiles = signal(false);
 
   const exportPass = signal("");
@@ -90,13 +89,12 @@ export function ReincarnationTab() {
 
   async function loadStatus() {
     try {
-      const [rec, v] = await Promise.all([
+      const [rec] = await Promise.all([
         req<{ summary: RecoverySummary; s3_routes: string[] }>("/v1/system/recovery/status"),
-        vaultApi.status().catch(() => null)
+        refreshVaultStatus().catch(() => null)
       ]);
       status.set(rec.summary);
       s3Routes.set(rec.s3_routes ?? []);
-      if (v) vault.set(v);
     } catch {
       // ignore if non-admin
     }
@@ -220,11 +218,11 @@ export function ReincarnationTab() {
                 <div class="panel-title">Full System Backup &amp; Restore</div>
               </div>
               <div class="row" style="gap: 6px">
-                <Show when={() => vault() !== null}>
+                <Show when={() => vaultStatus() !== null}>
                   {() => (
-                    <span class={() => (vault()!.sealed ? "badge badge-rose mono" : "badge badge-sage mono")}>
-                      {() => (vault()!.sealed ? <Lock size={11} /> : <Unlock size={11} />)}
-                      <span>{() => (vault()!.sealed ? "Vault Sealed" : "Vault Unsealed")}</span>
+                    <span class={() => (vaultStatus()!.sealed ? "badge badge-rose mono" : "badge badge-sage mono")}>
+                      {() => (vaultStatus()!.sealed ? <Lock size={11} /> : <Unlock size={11} />)}
+                      <span>{() => (vaultStatus()!.sealed ? "Vault Sealed" : "Vault Unsealed")}</span>
                     </span>
                   )}
                 </Show>
@@ -232,16 +230,26 @@ export function ReincarnationTab() {
               </div>
             </div>
 
-            <Show when={() => Boolean(vault()?.sealed)}>
+            <Show when={() => Boolean(vaultStatus()?.sealed)}>
               {() => (
                 <div
                   class="row"
-                  style="gap: 8px; padding: 10px 14px; border-radius: 10px; background: rgba(244, 114, 134, 0.12); border: 1px solid rgba(244, 114, 134, 0.35); color: var(--rose, #f87171); font-size: 13px"
+                  style="justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 10px 14px; border-radius: 10px; background: rgba(244, 114, 134, 0.12); border: 1px solid rgba(244, 114, 134, 0.35); color: var(--rose, #f87171); font-size: 13px"
                 >
-                  <AlertTriangle size={15} />
-                  <span>
-                    Vault is currently sealed. Exported bundles will omit plaintext Vault secrets until unsealed.
-                  </span>
+                  <div class="row" style="gap: 8px">
+                    <AlertTriangle size={15} />
+                    <span>
+                      Vault is currently sealed. Exported bundles will omit plaintext Vault secrets until unsealed.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    onClick={() => vaultUnlockOpen.set(true)}
+                  >
+                    <Unlock size={12} />
+                    <span>Unlock Vault</span>
+                  </button>
                 </div>
               )}
             </Show>

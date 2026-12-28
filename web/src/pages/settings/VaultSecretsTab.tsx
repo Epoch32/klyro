@@ -6,7 +6,7 @@ import { askConfirm } from "../../components/ConfirmDialog";
 import { CopyChip } from "../../components/CopyChip";
 import { Modal } from "../../components/Modal";
 import { isAdmin, secretPaths } from "../../store";
-import { vaultStatus } from "../../api/vault";
+import { vaultStatus, vaultUnlockOpen } from "../../api/vault";
 import { VaultProtectionCard } from "./VaultProtectionCard";
 
 export function VaultSecretsTab() {
@@ -130,12 +130,10 @@ export function VaultSecretsTab() {
                 <button
                   type="button"
                   class="btn btn-primary btn-sm"
-                  disabled={() => Boolean(vaultStatus()?.sealed)}
-                  title={() => (vaultStatus()?.sealed ? "Unlock Vault to add secrets" : "")}
-                  onClick={openNewSecret}
+                  onClick={() => (vaultStatus()?.sealed ? vaultUnlockOpen.set(true) : openNewSecret())}
                 >
                   <Plus size={12} />
-                  <span>Add Secret</span>
+                  <span>{() => (vaultStatus()?.sealed ? "Unlock to Add Secret" : "Add Secret")}</span>
                 </button>
               </div>
             </div>
@@ -175,12 +173,10 @@ export function VaultSecretsTab() {
                           <button
                             type="button"
                             class="btn btn-ghost btn-sm"
-                            disabled={() => Boolean(vaultStatus()?.sealed)}
-                            title={() => (vaultStatus()?.sealed ? "Unlock Vault to update secrets" : "")}
-                            onClick={() => openRotateSecret(p)}
+                            onClick={() => (vaultStatus()?.sealed ? vaultUnlockOpen.set(true) : openRotateSecret(p))}
                           >
                             <RotateCw size={12} />
-                            <span>Update</span>
+                            <span>{() => (vaultStatus()?.sealed ? "Unlock" : "Update")}</span>
                           </button>
                           <button
                             type="button"

@@ -38,6 +38,11 @@ import { createExtraApi } from "./apiExtra";
 
 export * from "./apiTypes";
 
+let vaultLockedHandler: (() => void) | null = null;
+export function setVaultLockedHandler(fn: () => void): void {
+  vaultLockedHandler = fn;
+}
+
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     credentials: "include",
@@ -57,7 +62,14 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     }
   }
   if (!res.ok) {
-    throw new Error(data?.error || `HTTP ${res.status}`);
+    const msg = String(data?.error || `HTTP ${res.status}`);
+    if (
+      !path.startsWith("/v1/vault/unseal") &&
+      (res.status === 423 || msg.toLowerCase().includes("vault is sealed"))
+    ) {
+      vaultLockedHandler?.();
+    }
+    throw new Error(msg);
   }
   return data as T;
 }

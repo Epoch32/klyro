@@ -2,43 +2,63 @@ import { Show, signal } from "@epoch32/visage";
 import { Link } from "@epoch32/visage/router";
 import { toast } from "@epoch32/visage/ui";
 import { Lock, Unlock } from "lucide-react";
+import { setVaultLockedHandler } from "../api";
 import { refreshVaultStatus, vaultApi, vaultStatus, vaultUnlockOpen } from "../api/vault";
 import { isAdmin, refreshCore, status } from "../store";
 import { Modal } from "./Modal";
 
+setVaultLockedHandler(() => {
+  if (isAdmin()) vaultUnlockOpen.set(true);
+});
+
 export function VaultSealedPill() {
   const isSealed = () => Boolean(status()?.vault_sealed || vaultStatus()?.sealed);
+  const isUnlocked = () => Boolean(vaultStatus() && !vaultStatus()!.sealed && !status()?.vault_sealed);
 
   return (
-    <Show when={isSealed}>
-      {() => (
-        <Show
-          when={isAdmin}
-          fallback={
-            <Link
-              href="/settings?tab=vault"
-              class="badge badge-danger"
-              style="text-decoration: none; gap: 5px"
-            >
-              <Lock size={11} />
-              <span>Vault Sealed</span>
-            </Link>
-          }
-        >
-          {() => (
-            <button
-              type="button"
-              class="badge badge-danger"
-              style="cursor: pointer; border: none; gap: 5px"
-              onClick={() => vaultUnlockOpen.set(true)}
-            >
-              <Lock size={11} />
-              <span>Vault Sealed — Unlock</span>
-            </button>
-          )}
-        </Show>
-      )}
-    </Show>
+    <>
+      <Show when={isSealed}>
+        {() => (
+          <Show
+            when={isAdmin}
+            fallback={
+              <Link
+                href="/settings?tab=vault"
+                class="badge badge-danger"
+                style="text-decoration: none; gap: 5px"
+              >
+                <Lock size={11} />
+                <span>Vault Sealed</span>
+              </Link>
+            }
+          >
+            {() => (
+              <button
+                type="button"
+                class="badge badge-danger"
+                style="cursor: pointer; border: none; gap: 5px"
+                onClick={() => vaultUnlockOpen.set(true)}
+              >
+                <Lock size={11} />
+                <span>Vault Sealed — Unlock</span>
+              </button>
+            )}
+          </Show>
+        )}
+      </Show>
+      <Show when={isUnlocked}>
+        {() => (
+          <span
+            class="badge badge-sage"
+            style="gap: 5px"
+            title="Klyro Vault master key is unsealed in memory"
+          >
+            <Unlock size={11} />
+            <span>Vault Unlocked</span>
+          </span>
+        )}
+      </Show>
+    </>
   );
 }
 
