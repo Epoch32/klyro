@@ -8,9 +8,11 @@ rust-version.workspace = true
 description = "Native user auth, signed HttpOnly sessions, scoped API tokens, Guest Passes, optional OIDC, and RBAC for Klyro."
 
 [dependencies]
+argon2 = "0.5"
 axum.workspace = true
 base64 = "0.22"
 bytes = "1"
+hex = "0.4"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }

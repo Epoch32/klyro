@@ -1,6 +1,8 @@
 use crate::rbac::{AuthenticatedUser, Role};
 use crate::AuthError;
-use rand::RngCore;
+use argon2::password_hash::rand_core::OsRng;
+use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::Argon2;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -114,8 +116,8 @@ impl NativeUserStore {
         if !verify_password_hash(&rec.password_hash, password) {
             return None;
         }
-        // Transparently upgrade legacy v1 SHA-256 hashes to v2 PBKDF2-HMAC-SHA256 on login.
-        if !rec.password_hash.starts_with("v2:") {
+        // Transparently upgrade legacy hashes (v1 SHA-256 / v2 PBKDF2) to Argon2id on login.
+        if !rec.password_hash.starts_with("$argon2id$") {
             let mut map = self.users.write().expect("users lock");
             if let Some(entry) = map.get_mut(&key) {
                 entry.password_hash = hash_password(password);
@@ -249,77 +251,30 @@ fn normalize_username(raw: &str) -> Option<String> {
     Some(u)
 }
 
-const PBKDF2_ITERS: u32 = 100_000;
-
 fn hash_password(password: &str) -> String {
-    let mut salt = [0u8; 16];
-    rand::thread_rng().fill_bytes(&mut salt);
-    let salt_hex = hex_encode(&salt);
-    let dk = pbkdf2_hmac_sha256(password.as_bytes(), &salt, PBKDF2_ITERS);
-    format!("v2:{PBKDF2_ITERS}:{salt_hex}:{}", hex_encode(&dk))
-}
-
-fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
-    let mut k_block = [0u8; 64];
-    if key.len() > 64 {
-        let hashed = Sha256::digest(key);
-        k_block[..32].copy_from_slice(&hashed);
-    } else {
-        k_block[..key.len()].copy_from_slice(key);
-    }
-    let mut ipad = [0x36u8; 64];
-    let mut opad = [0x5cu8; 64];
-    for i in 0..64 {
-        ipad[i] ^= k_block[i];
-        opad[i] ^= k_block[i];
-    }
-    let mut inner = Sha256::new();
-    inner.update(ipad);
-    inner.update(msg);
-    let inner_hash = inner.finalize();
-
-    let mut outer = Sha256::new();
-    outer.update(opad);
-    outer.update(inner_hash);
-    outer.finalize().into()
-}
-
-fn pbkdf2_hmac_sha256(password: &[u8], salt: &[u8], iterations: u32) -> [u8; 32] {
-    let mut salt_block = Vec::with_capacity(salt.len() + 4);
-    salt_block.extend_from_slice(salt);
-    salt_block.extend_from_slice(&1u32.to_be_bytes());
-    let mut u = hmac_sha256(password, &salt_block);
-    let mut out = u;
-    for _ in 1..iterations {
-        u = hmac_sha256(password, &u);
-        for (dst, &src) in out.iter_mut().zip(u.iter()) {
-            *dst ^= src;
-        }
-    }
-    out
+    let salt = SaltString::generate(&mut OsRng);
+    Argon2::default()
+        .hash_password(password.as_bytes(), &salt)
+        .expect("argon2id password hashing")
+        .to_string()
 }
 
 fn verify_password_hash(stored: &str, password: &str) -> bool {
-    let parts: Vec<&str> = stored.split(':').collect();
-    if parts.len() == 4 && parts[0] == "v2" {
-        let Ok(iters) = parts[1].parse::<u32>() else {
+    if stored.starts_with("$argon2") {
+        let Ok(parsed) = PasswordHash::new(stored) else {
             return false;
         };
-        if !(1_000..=2_000_000).contains(&iters) || parts[3].len() != 64 {
-            return false;
-        }
-        let Some(salt_bytes) = hex_decode(parts[2]) else {
-            return false;
-        };
-        let dk = pbkdf2_hmac_sha256(password.as_bytes(), &salt_bytes, iters);
-        return ct_eq(hex_encode(&dk).as_bytes(), parts[3].as_bytes());
+        return Argon2::default()
+            .verify_password(password.as_bytes(), &parsed)
+            .is_ok();
     }
+    let parts: Vec<&str> = stored.split(':').collect();
     if parts.len() != 3 || parts[0] != "v1" || parts[2].len() != 64 {
         return false;
     }
     let salt_hex = parts[1];
     let expected_hex = parts[2];
-    let Some(salt_bytes) = hex_decode(salt_hex) else {
+    let Ok(salt_bytes) = hex::decode(salt_hex) else {
         return false;
     };
     // Accept common v1 salted SHA-256 encodings for compatibility with pre-existing users.json.
@@ -329,26 +284,26 @@ fn verify_password_hash(stored: &str, password: &str) -> bool {
             h.update(&salt_bytes);
             h.update(b":");
             h.update(password.as_bytes());
-            hex_encode(&h.finalize())
+            hex::encode(h.finalize())
         },
         {
             let mut h = Sha256::new();
             h.update(&salt_bytes);
             h.update(password.as_bytes());
-            hex_encode(&h.finalize())
+            hex::encode(h.finalize())
         },
         {
             let mut h = Sha256::new();
             h.update(salt_hex.as_bytes());
             h.update(b":");
             h.update(password.as_bytes());
-            hex_encode(&h.finalize())
+            hex::encode(h.finalize())
         },
         {
             let mut h = Sha256::new();
             h.update(salt_hex.as_bytes());
             h.update(password.as_bytes());
-            hex_encode(&h.finalize())
+            hex::encode(h.finalize())
         },
     ];
     candidates
@@ -365,30 +320,6 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
         diff |= x ^ y;
     }
     diff == 0
-}
-
-fn hex_encode(bytes: &[u8]) -> String {
-    const LUT: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for &b in bytes {
-        out.push(LUT[(b >> 4) as usize] as char);
-        out.push(LUT[(b & 0x0f) as usize] as char);
-    }
-    out
-}
-
-fn hex_decode(s: &str) -> Option<Vec<u8>> {
-    if s.len() % 2 != 0 {
-        return None;
-    }
-    let mut out = Vec::with_capacity(s.len() / 2);
-    let bytes = s.as_bytes();
-    for pair in bytes.chunks_exact(2) {
-        let hi = (pair[0] as char).to_digit(16)?;
-        let lo = (pair[1] as char).to_digit(16)?;
-        out.push(((hi << 4) | lo) as u8);
-    }
-    Some(out)
 }
 
 fn now_unix_ms() -> u64 {
@@ -463,7 +394,7 @@ mod tests {
             .verify_password("hazel", "new-correct-horse-battery")
             .is_some());
         let raw_users = fs::read_to_string(dir.join("auth").join("users.json")).unwrap();
-        assert!(raw_users.contains("\"v2:100000:"));
+        assert!(raw_users.contains("\"$argon2id$"));
 
         #[cfg(unix)]
         {
