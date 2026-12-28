@@ -12,7 +12,7 @@ const CGROUP_ROOT: &str = "/sys/fs/cgroup";
 pub fn systemd_transient_available() -> bool {
     #[cfg(target_os = "linux")]
     {
-        unsafe { libc::geteuid() == 0 }
+        (unsafe { libc::geteuid() == 0 })
             && Path::new("/run/systemd/system").is_dir()
             && crate::system::host::resolve_binary("systemd-run").is_some()
     }

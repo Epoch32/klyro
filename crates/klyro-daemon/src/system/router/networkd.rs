@@ -206,7 +206,7 @@ pub fn write_wg_networkd_files(
 fn can_manage_networkd() -> bool {
     #[cfg(target_os = "linux")]
     {
-        unsafe { libc::geteuid() == 0 } && Path::new(NETWORKD_DIR).is_dir()
+        (unsafe { libc::geteuid() == 0 }) && Path::new(NETWORKD_DIR).is_dir()
     }
     #[cfg(not(target_os = "linux"))]
     {
