@@ -28,7 +28,6 @@ StateDirectory=klyro
 RuntimeDirectory=klyro
 PrivateTmp=yes
 ProtectClock=yes
-ProtectKernelModules=yes
 LockPersonality=yes
 # When systemd-creds Vault protection is enabled, Klyro installs
 # /etc/systemd/system/klyrod.service.d/10-vault-creds.conf with

@@ -170,8 +170,17 @@ if [ -d /run/systemd/system ]; then
     systemd-creds setup >/dev/null 2>&1 || true
   fi
   systemctl daemon-reload >/dev/null 2>&1 || true
+  if [ "$1" = "configure" ]; then
+    systemctl enable klyrod.service >/dev/null 2>&1 || true
+    # Restart klyrod FIRST so any pre-upgrade klyrod holding ports 80/443 releases them before Caddy starts.
+    if systemctl is-active --quiet klyrod.service; then
+      systemctl try-restart klyrod.service >/dev/null 2>&1 || true
+    else
+      systemctl start klyrod.service >/dev/null 2>&1 || true
+    fi
+  fi
   if command -v caddy >/dev/null 2>&1; then
-    if [ ! -f /etc/caddy/Caddyfile ] || { grep -q '/usr/share/caddy' /etc/caddy/Caddyfile && ! grep -q '127\.0\.0\.1:8080' /etc/caddy/Caddyfile && ! grep -q 'reverse_proxy' /etc/caddy/Caddyfile; }; then
+    if [ ! -f /etc/caddy/Caddyfile ] || { grep -Eq '^[[:space:]]*root[[:space:]].*/usr/share/caddy' /etc/caddy/Caddyfile && ! grep -Eq '^[[:space:]]*reverse_proxy' /etc/caddy/Caddyfile && ! grep -q 'Managed by Klyro' /etc/caddy/Caddyfile; }; then
       if [ -f /etc/caddy/Caddyfile ] && [ ! -f /etc/caddy/Caddyfile.stock.bak ]; then
         cp -a /etc/caddy/Caddyfile /etc/caddy/Caddyfile.stock.bak
       fi
@@ -205,18 +214,10 @@ ${HOST_DOMAIN} {
 
 import /etc/caddy/conf.d/*.caddy
 CADDYEOF
-      systemctl enable --now caddy.service >/dev/null 2>&1 || true
-      systemctl reload-or-restart caddy.service >/dev/null 2>&1 || true
     fi
-  fi
-  if [ "$1" = "configure" ]; then
-    systemctl enable klyrod.service >/dev/null 2>&1 || true
-    # Restart klyrod cleanly on upgrade (VMs/mounts stay alive inside klyro-workloads.slice).
-    if systemctl is-active --quiet klyrod.service; then
-      systemctl try-restart klyrod.service >/dev/null 2>&1 || true
-    else
-      systemctl start klyrod.service >/dev/null 2>&1 || true
-    fi
+    systemctl reset-failed caddy.service >/dev/null 2>&1 || true
+    systemctl enable --now caddy.service >/dev/null 2>&1 || true
+    systemctl reload-or-restart caddy.service >/dev/null 2>&1 || true
   fi
 fi
 EOF

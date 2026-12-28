@@ -210,17 +210,22 @@ pub fn is_stock_or_missing_caddyfile(content: Option<&str>) -> bool {
     let Some(raw) = content else {
         return true;
     };
-    let has_directive = raw
+    if raw.contains("Managed by Klyro") {
+        return false;
+    }
+    let active_lines: Vec<&str> = raw
         .lines()
         .map(str::trim)
-        .any(|l| !l.is_empty() && !l.starts_with('#'));
-    if !has_directive {
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect();
+    if active_lines.is_empty() {
         return true;
     }
-    raw.contains("/usr/share/caddy")
-        && !raw.contains("reverse_proxy")
-        && !raw.contains("127.0.0.1:8080")
-        && !raw.contains("Managed by Klyro")
+    let has_stock_root = active_lines.iter().any(|l| l.contains("/usr/share/caddy"));
+    let has_proxy = active_lines
+        .iter()
+        .any(|l| l.starts_with("reverse_proxy") || l.contains("127.0.0.1:8080"));
+    has_stock_root && !has_proxy
 }
 
 /// Bootstraps `/etc/caddy/Caddyfile` on fresh deploys where Caddy still has the stock Debian
@@ -236,6 +241,10 @@ pub async fn ensure_default_caddyfile() -> Result<bool, String> {
     let cf_path = Path::new("/etc/caddy/Caddyfile");
     let existing = fs::read_to_string(cf_path).ok();
     if !is_stock_or_missing_caddyfile(existing.as_deref()) {
+        if super::host::systemd_active("caddy").as_deref() != Some("active") {
+            restart_caddy_checked().await?;
+            tracing::info!("started inactive caddy.service with existing Caddyfile");
+        }
         return Ok(false);
     }
     fs::create_dir_all("/etc/caddy/conf.d")
@@ -545,7 +554,7 @@ mod tests {
     fn detects_stock_or_missing_caddyfile_and_preserves_custom_configs() {
         assert!(is_stock_or_missing_caddyfile(None));
         assert!(is_stock_or_missing_caddyfile(Some("  \n# only comments\n")));
-        let debian_stock = ":80 {\n    root * /usr/share/caddy\n    file_server\n}\n";
+        let debian_stock = ":80 {\n    root * /usr/share/caddy\n    file_server\n    # reverse_proxy localhost:8080\n}\n";
         assert!(is_stock_or_missing_caddyfile(Some(debian_stock)));
 
         let klyro_managed = "# Managed by Klyro\nklyro.local {\n    reverse_proxy 127.0.0.1:8080\n}\n";
