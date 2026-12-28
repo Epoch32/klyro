@@ -407,6 +407,7 @@ impl WireGuardManager {
                 .status()
                 .await;
             let _ = remove_wg_nft_tables().await;
+            crate::system::router::networkd::sync_wireguard_networkd(&cfg, &self.key_path).await;
             return Ok(());
         }
 
@@ -468,6 +469,7 @@ impl WireGuardManager {
             .await;
         let _ = fs::write("/proc/sys/net/ipv4/ip_forward", "1\n");
         let _ = apply_wg_nft_tables(&cfg).await;
+        crate::system::router::networkd::sync_wireguard_networkd(&cfg, &self.key_path).await;
 
         info!(
             interface = %cfg.interface,

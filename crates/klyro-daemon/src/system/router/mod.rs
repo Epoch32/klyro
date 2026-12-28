@@ -3,6 +3,7 @@
 
 pub mod apply;
 pub mod diagnostics;
+pub mod networkd;
 pub mod nft;
 pub mod parse;
 pub mod qos;
