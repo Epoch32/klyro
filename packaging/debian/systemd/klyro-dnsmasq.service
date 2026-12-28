@@ -1,0 +1,18 @@
+[Unit]
+Description=Klyro SDN DNS & DHCP Resolver (dnsmasq)
+Documentation=https://github.com/Epoch32/klyro
+After=network-online.target klyrod.service
+Wants=network-online.target
+ConditionPathExists=/var/lib/klyro/run/dns/dnsmasq.conf
+
+[Service]
+Type=simple
+ExecStartPre=/usr/sbin/dnsmasq --test --conf-file=/var/lib/klyro/run/dns/dnsmasq.conf
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/var/lib/klyro/run/dns/dnsmasq.conf
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=2s
+PIDFile=/var/lib/klyro/run/dns/dnsmasq.pid
+
+[Install]
+WantedBy=multi-user.target

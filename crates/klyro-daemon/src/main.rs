@@ -204,6 +204,15 @@ async fn wait_for_shutdown_signal() {
 }
 
 fn stop_dnsmasq_pid(pid_path: &std::path::Path) {
+    // When dnsmasq is supervised by its own systemd unit, let systemd manage its lifecycle.
+    let managed_by_unit = std::process::Command::new("systemctl")
+        .args(["is-active", "--quiet", "klyro-dnsmasq.service"])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if managed_by_unit {
+        return;
+    }
     let Ok(raw) = std::fs::read_to_string(pid_path) else {
         return;
     };
