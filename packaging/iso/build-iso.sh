@@ -56,6 +56,9 @@ lxc
 containerd
 lvm2
 fuse3
+dnsmasq-base
+logrotate
+restic
 openssh-server
 EOF
 

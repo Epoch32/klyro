@@ -99,6 +99,10 @@ export const SERVICE_META: Record<string, ServiceMeta> = {
     summary: "iSCSI SAN block storage targets",
     isDaemon: true
   },
+  restic: {
+    group: "storage",
+    summary: "Deduplicated encrypted workload backups to S3"
+  },
   rsync: {
     group: "storage",
     summary: "Incremental folder and SSH backup replication"
@@ -122,5 +126,9 @@ export const SERVICE_META: Record<string, ServiceMeta> = {
   "lm-sensors": {
     group: "monitoring",
     summary: "CPU, motherboard, and fan hardware sensors"
+  },
+  logrotate: {
+    group: "monitoring",
+    summary: "Automatic rotation and compression for Klyro logs"
   }
 };

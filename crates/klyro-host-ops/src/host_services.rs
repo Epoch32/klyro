@@ -136,11 +136,31 @@ pub fn probe_host_services(kvm_available: bool) -> Vec<HostServiceInfo> {
         optional: false,
     });
 
+    push_bin_service(
+        &mut list,
+        "restic",
+        "Restic Backup Engine",
+        &["restic"],
+        "restic ready",
+        "not installed (recommended for deduplicated S3 backups)",
+        false,
+    );
+
+    push_bin_service(
+        &mut list,
+        "logrotate",
+        "Log Rotation (logrotate)",
+        &["logrotate"],
+        "logrotate ready",
+        "not installed",
+        false,
+    );
+
     // Optional binary-only add-ons across Compute/Media, Networking, Storage, and Monitoring
     const OPTIONAL_BINS: &[(&str, &str, &[&str], &str)] = &[
         ("ffmpeg", "FFmpeg Media Transcoder", &["ffmpeg"], "ffmpeg ready"),
         ("nftables", "nftables Firewall", &["nft"], "nft ready"),
-        ("wireguard", "WireGuard VPN Tools", &["wg"], "wg + qrencode ready"),
+        ("wireguard", "WireGuard VPN Tools", &["wg"], "wg ready"),
         ("tcpdump", "tcpdump Packet Capture", &["tcpdump"], "tcpdump ready"),
         ("conntrack", "conntrack Flow CLI", &["conntrack"], "conntrack CLI ready"),
         ("zfs", "OpenZFS Utilities", &["zpool"], "zpool/zfs ready"),

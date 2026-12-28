@@ -21,6 +21,8 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
             | "containerd"
             | "ffmpeg"
             | "dnsmasq"
+            | "restic"
+            | "logrotate"
             | "nftables"
             | "tcpdump"
             | "conntrack"
@@ -56,6 +58,8 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
                 "qemu".into(),
                 "lxc".into(),
                 "dnsmasq".into(),
+                "restic".into(),
+                "logrotate".into(),
                 "containerd".into(),
                 "caddy".into(),
                 "avahi-daemon".into(),
@@ -106,6 +110,8 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
                 "lxc" => apt_pkgs.push("lxc".into()),
                 "ffmpeg" => apt_pkgs.push("ffmpeg".into()),
                 "dnsmasq" => apt_pkgs.push("dnsmasq-base".into()),
+                "restic" => apt_pkgs.push("restic".into()),
+                "logrotate" => apt_pkgs.push("logrotate".into()),
                 "tcpdump" => apt_pkgs.push("tcpdump".into()),
                 "conntrack" => apt_pkgs.push("conntrack".into()),
                 "nftables" => {
@@ -121,7 +127,7 @@ pub fn spawn_component_install(tasks: TaskHub, component: String) -> Result<Stri
                     "exfatprogs".into(),
                 ]),
                 "rclone" => apt_pkgs.extend(["rclone".into(), "fuse3".into()]),
-                "wireguard" => apt_pkgs.extend(["wireguard-tools".into(), "qrencode".into()]),
+                "wireguard" => apt_pkgs.push("wireguard-tools".into()),
                 "containerd" => {
                     apt_pkgs.push("containerd".into());
                     enable_units.push("containerd");

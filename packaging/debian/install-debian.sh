@@ -41,6 +41,8 @@ apt-get install -y --no-install-recommends \
   containerd \
   lvm2 \
   fuse3 \
+  dnsmasq-base \
+  restic \
   logrotate
 
 echo "==> Installing Cloud Hypervisor + rust-hypervisor-firmware..."
