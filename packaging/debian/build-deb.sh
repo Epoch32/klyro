@@ -130,6 +130,7 @@ if want_pkg "klyro-daemon"; then
   install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/klyro-firstboot.service" "${PKG}/lib/systemd/system/klyro-firstboot.service"
   install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/klyro-issue-banner.service" "${PKG}/lib/systemd/system/klyro-issue-banner.service"
   install -Dm644 "${ROOT_DIR}/packaging/debian/sysctl/99-klyro.conf" "${PKG}/etc/sysctl.d/99-klyro.conf"
+  install -Dm644 "${ROOT_DIR}/packaging/debian/tmpfiles.d/klyro.conf" "${PKG}/usr/lib/tmpfiles.d/klyro.conf"
   install -Dm644 "${ROOT_DIR}/packaging/debian/logrotate/klyro" "${PKG}/etc/logrotate.d/klyro"
   install -Dm644 "${ROOT_DIR}/packaging/debian/apt/klyro.sources" "${PKG}/etc/apt/sources.list.d/klyro.sources"
   if [[ -f "${ROOT_DIR}/dist/apt-repo/klyro-archive-keyring.gpg" ]]; then
@@ -163,6 +164,7 @@ if [ -f /etc/apt/sources.list.d/klyro.sources ]; then
   fi
 fi
 if [ -d /run/systemd/system ]; then
+  systemd-tmpfiles --create /usr/lib/tmpfiles.d/klyro.conf >/dev/null 2>&1 || true
   if command -v systemd-creds >/dev/null 2>&1; then
     systemd-creds setup >/dev/null 2>&1 || true
   fi

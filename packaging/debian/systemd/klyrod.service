@@ -5,7 +5,9 @@ After=network-online.target zfs.target
 Wants=network-online.target
 
 [Service]
-Type=simple
+Type=notify
+NotifyAccess=main
+WatchdogSec=30s
 User=root
 EnvironmentFile=-/etc/klyro/klyrod.env
 EnvironmentFile=-/etc/klyro/oidc.env
@@ -25,6 +27,10 @@ LimitNPROC=infinity
 TasksMax=infinity
 StateDirectory=klyro
 RuntimeDirectory=klyro
+PrivateTmp=yes
+ProtectClock=yes
+ProtectKernelModules=yes
+LockPersonality=yes
 # When systemd-creds Vault protection is enabled, Klyro installs
 # /etc/systemd/system/klyrod.service.d/10-vault-creds.conf with
 # LoadCredentialEncrypted=klyro-master-key:/etc/credstore.encrypted/klyro-master.cred

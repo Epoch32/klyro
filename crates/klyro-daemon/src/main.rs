@@ -168,11 +168,14 @@ async fn main() -> Result<()> {
     );
 
     let svc_for_shutdown = svc.clone();
+    klyro_daemon::system::spawn_watchdog_task();
+    klyro_daemon::system::notify_ready();
     grpc_server_builder(pki.as_ref())?
         .add_service(control_server(svc))
         .add_service(raft_rpc_svc)
         .serve_with_shutdown(cfg.grpc_listen, async move {
             wait_for_shutdown_signal().await;
+            klyro_daemon::system::notify_stopping();
             info!("shutting down klyrod");
             stop_dnsmasq_pid(&svc_for_shutdown.dnsmasq.pid_path());
         })
