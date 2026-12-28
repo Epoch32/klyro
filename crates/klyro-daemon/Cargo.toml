@@ -15,6 +15,7 @@ path = "src/main.rs"
 anyhow.workspace = true
 axum.workspace = true
 clap.workspace = true
+dav-server = "0.8"
 futures-util = "0.3"
 ipnet.workspace = true
 libc = "0.2"
