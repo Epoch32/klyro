@@ -35,7 +35,7 @@ impl DnsmasqManager {
         out.push_str(&format!("domain={domain}\n"));
         out.push_str("expand-hosts\n");
         out.push_str(&format!("address=/.offload.{domain}/{}\n", self.gateway));
-        out.push_str(&format!("addn-hosts={}\n", self.hosts_path().display()));
+        out.push_str(&format!("hostsdir={}\n", self.hosts_dir_path().display()));
 
         if s.upstream_servers.is_empty() {
             out.push_str("server=1.1.1.1\n");
@@ -88,7 +88,7 @@ impl DnsmasqManager {
             ));
         }
         if any_dhcp {
-            out.push_str(&format!("dhcp-hostsfile={}\n", self.dhcp_hosts_path().display()));
+            out.push_str(&format!("dhcp-hostsdir={}\n", self.dhcp_hosts_dir_path().display()));
             out.push_str(&format!(
                 "dhcp-leasefile={}\n",
                 self.run_dir.join("dhcp.leases").display()

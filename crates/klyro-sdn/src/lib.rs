@@ -2,7 +2,7 @@ pub mod dns;
 pub mod dnsmasq;
 pub mod ipam;
 
-pub use dns::{SplitDnsServer, SplitDnsZone, build_a_query, handle_dns_packet};
+pub use dns::SplitDnsZone;
 pub use dnsmasq::{
     ActiveDhcpLease, DnsSettings, DnsmasqManager, DnsmasqStatus, ExtraDhcpSubnet, StaticDhcpLease,
     WorkloadDnsHost, ensure_sdn_bridge, find_dnsmasq_binary, normalize_fqdn,
@@ -30,7 +30,6 @@ pub enum SdnError {
 mod tests {
     use super::*;
     use std::net::Ipv4Addr;
-    use tokio::net::UdpSocket;
 
     #[test]
     fn ipam_allocates_unique_ips_and_reuses_released() {
@@ -75,43 +74,23 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[tokio::test]
-    async fn split_dns_resolves_offload_wildcard_and_workloads_over_udp() {
+    #[test]
+    fn split_dns_zone_and_dnsmasq_hostsdir_render() {
         let zone = SplitDnsZone::new(Ipv4Addr::new(10, 88, 0, 1));
         zone.register("jellyfin.oci.klyro", Ipv4Addr::new(10, 88, 0, 10));
+        assert_eq!(zone.resolve("s3.offload.klyro"), Some(Ipv4Addr::new(10, 88, 0, 1)));
+        assert_eq!(zone.resolve("jellyfin.oci.klyro"), Some(Ipv4Addr::new(10, 88, 0, 10)));
+        assert_eq!(zone.resolve("missing.klyro"), None);
 
-        let server = SplitDnsServer::bind("127.0.0.1:0".parse().unwrap(), zone)
-            .await
-            .unwrap();
-        let dns_addr = server.local_addr().unwrap();
-        tokio::spawn(async move { server.run().await });
-
-        let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        let mut resp = [0u8; 512];
-
-        // 1. Wildcard *.offload.klyro -> bridge gateway 10.88.0.1
-        client
-            .send_to(&build_a_query(0x1234, "s3.offload.klyro"), dns_addr)
-            .await
-            .unwrap();
-        let (n, _) = client.recv_from(&mut resp).await.unwrap();
-        assert_eq!(&resp[0..2], &[0x12, 0x34]);
-        assert_eq!(&resp[n - 4..n], &[10, 88, 0, 1]);
-
-        // 2. Registered workload -> 10.88.0.10
-        client
-            .send_to(&build_a_query(0x5678, "jellyfin.oci.klyro"), dns_addr)
-            .await
-            .unwrap();
-        let (n, _) = client.recv_from(&mut resp).await.unwrap();
-        assert_eq!(&resp[n - 4..n], &[10, 88, 0, 10]);
-
-        // 3. Unknown host -> NXDOMAIN (RCODE 3)
-        client
-            .send_to(&build_a_query(0x9999, "missing.klyro"), dns_addr)
-            .await
-            .unwrap();
-        let _ = client.recv_from(&mut resp).await.unwrap();
-        assert_eq!(resp[3] & 0x0f, 3);
+        let dir = std::env::temp_dir().join(format!("klyro-dnsmasq-render-{}", std::process::id()));
+        let mgr = DnsmasqManager::new(&dir, "nxbr0", Ipv4Addr::new(10, 88, 0, 1), 24);
+        let conf = mgr.render_conf();
+        assert!(conf.contains("hostsdir="));
+        assert!(conf.contains("hosts.d"));
+        assert!(conf.contains("dhcp-hostsdir="));
+        assert!(conf.contains("dhcp-hosts.d"));
+        assert!(conf.contains("address=/.offload.klyro/10.88.0.1"));
+        assert!(!conf.contains("addn-hosts="));
+        assert!(!conf.contains("dhcp-hostsfile="));
     }
 }

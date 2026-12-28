@@ -4,7 +4,6 @@ use klyro_daemon::{
     DaemonConfig, build_http_router, build_live_media_router, build_live_s3_router,
     control_server, grpc_server_builder, init_control_service,
 };
-use klyro_sdn::SplitDnsServer;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use tracing::{info, warn};
@@ -30,7 +29,8 @@ struct Args {
     #[arg(long, default_value = "127.0.0.1:8081")]
     media_listen: SocketAddr,
 
-    #[arg(long, default_value = "127.0.0.1:5354")]
+    /// Deprecated no-op retained for backward compatibility with older systemd units.
+    #[arg(long, default_value = "127.0.0.1:5354", hide = true)]
     dns_listen: SocketAddr,
 
     /// Join an existing cluster by registering with a seed leader's gRPC URL instead of bootstrapping a new cluster.
@@ -130,19 +130,8 @@ async fn main() -> Result<()> {
         }
     });
 
-    // 4. Embedded Split-DNS Responder (*.offload.klyro + workloads) + per-bridge dnsmasq on nxbr0:53
-    let dns_zone = svc.dns_zone.clone();
-    let dns_addr = args.dns_listen;
-    tokio::spawn(async move {
-        match SplitDnsServer::bind(dns_addr, dns_zone).await {
-            Ok(server) => {
-                info!("Split-DNS listening on udp://{dns_addr}");
-                server.run().await;
-            }
-            Err(e) => warn!("failed to bind split-DNS on {dns_addr}: {e}"),
-        }
-    });
-
+    // 4. SDN dnsmasq resolver on nxbr0:53 (watches hosts.d & dhcp-hosts.d via inotify)
+    let _ = args.dns_listen;
     let svc_for_dns = svc.clone();
     tokio::spawn(async move {
         let st = svc_for_dns.sync_dnsmasq().await;

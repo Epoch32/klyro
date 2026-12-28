@@ -14,6 +14,8 @@ impl DnsmasqManager {
             self.set_error(Some(format!("create dns run dir failed: {e}")));
             return self.status_with_pid(None);
         }
+        let _ = tokio::fs::create_dir_all(self.hosts_dir_path()).await;
+        let _ = tokio::fs::create_dir_all(self.dhcp_hosts_dir_path()).await;
 
         let resolv_body = self.render_resolv_conf();
         let hosts_body = self.render_hosts(workloads);
@@ -43,26 +45,65 @@ impl DnsmasqManager {
 
         let current_pid = self.running_pid_async().await;
 
-        // Fast path: dnsmasq is alive with a valid pidfile AND the running process actually
-        // started with this exact dnsmasq.conf (SIGHUP only reloads hosts/dhcp-hosts, not conf).
+        // Fast path: dnsmasq watches `hostsdir` and `dhcp-hostsdir` via Linux inotify,
+        // so atomic writes above reload live records instantly without SIGHUP or restart.
         if let Some(pid) = current_pid
             && !conf_changed
-            && tokio::fs::try_exists(self.pid_path()).await.unwrap_or(false)
         {
-            let res = Command::new("kill")
-                .args(["-HUP", &pid.to_string()])
-                .status()
+            self.set_error(None);
+            return self.status_with_pid(Some(pid));
+        }
+
+        // Ensure the SDN bridge (`nxbr0`) and any DHCP-enabled VLAN bridges exist before starting dnsmasq.
+        if let Err(e) = ensure_sdn_bridge(&self.bridge, self.gateway, self.prefix_len).await {
+            self.set_error(Some(e));
+            return self.status_with_pid(None);
+        }
+        for sub in self.extra_subnets() {
+            let _ = ensure_sdn_bridge(&sub.bridge, sub.gateway, sub.prefix_len).await;
+        }
+
+        // Prefer supervising dnsmasq through its dedicated systemd unit when installed as root.
+        #[cfg(target_os = "linux")]
+        let use_unit = {
+            use std::os::unix::fs::MetadataExt;
+            let is_root = fs::metadata("/proc/self").map(|m| m.uid() == 0).unwrap_or(false);
+            is_root
+                && Path::new("/run/systemd/system").is_dir()
+                && Command::new("systemctl")
+                    .args(["cat", "klyro-dnsmasq.service"])
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .await
+                    .map(|s| s.success())
+                    .unwrap_or(false)
+        };
+        #[cfg(not(target_os = "linux"))]
+        let use_unit = false;
+
+        if use_unit {
+            let out = Command::new("systemctl")
+                .args(["restart", "klyro-dnsmasq.service"])
+                .output()
                 .await;
-            if let Ok(st) = res
-                && st.success()
-            {
-                self.set_error(None);
-                return self.status_with_pid(Some(pid));
+            match out {
+                Ok(o) if o.status.success() => {
+                    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+                    let _ = write_atomic_async(&applied_path, &applied_stamp).await;
+                    let pid = self.running_pid_async().await;
+                    self.set_error(None);
+                    return self.status_with_pid(pid);
+                }
+                Ok(o) => {
+                    let msg = String::from_utf8_lossy(&o.stderr).trim().to_string();
+                    warn!("klyro-dnsmasq.service restart failed: {msg}");
+                }
+                Err(e) => warn!("systemctl restart klyro-dnsmasq.service error: {e}"),
             }
         }
 
-        // Stop any running Klyro dnsmasq instance(s) (including orphans missing a pidfile)
-        // when config changed or before spawning a fresh daemon.
+        // Fallback: stop any running Klyro dnsmasq instance(s) and spawn directly.
         let conf_path = self.conf_path();
         let mut to_stop = tokio::task::spawn_blocking(move || find_klyro_dnsmasq_pids(&conf_path))
             .await
@@ -86,15 +127,6 @@ impl DnsmasqManager {
             }
         }
         let _ = tokio::fs::remove_file(self.pid_path()).await;
-
-        // Ensure the SDN bridge (`nxbr0`) and any DHCP-enabled VLAN bridges exist before starting dnsmasq.
-        if let Err(e) = ensure_sdn_bridge(&self.bridge, self.gateway, self.prefix_len).await {
-            self.set_error(Some(e));
-            return self.status_with_pid(None);
-        }
-        for sub in self.extra_subnets() {
-            let _ = ensure_sdn_bridge(&sub.bridge, sub.gateway, sub.prefix_len).await;
-        }
 
         let conf_arg = format!("--conf-file={}", self.conf_path().display());
         let final_pid = match Command::new(&bin).arg(&conf_arg).output().await {

@@ -16,8 +16,7 @@ ExecStart=/usr/bin/klyrod \
   --grpc-listen 0.0.0.0:50051 \
   --http-listen 127.0.0.1:8080 \
   --s3-listen 0.0.0.0:9000 \
-  --media-listen 0.0.0.0:8081 \
-  --dns-listen 127.0.0.1:5354
+  --media-listen 0.0.0.0:8081
 Restart=on-failure
 RestartSec=3s
 # VM hypervisors, virtiofsd sidecars, and rclone FUSE mounts run in isolated transient units

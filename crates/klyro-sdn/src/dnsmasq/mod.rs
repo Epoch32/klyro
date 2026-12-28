@@ -164,12 +164,20 @@ impl DnsmasqManager {
         self.run_dir.join("resolv.conf")
     }
 
+    pub fn hosts_dir_path(&self) -> PathBuf {
+        self.run_dir.join("hosts.d")
+    }
+
+    pub fn dhcp_hosts_dir_path(&self) -> PathBuf {
+        self.run_dir.join("dhcp-hosts.d")
+    }
+
     pub fn hosts_path(&self) -> PathBuf {
-        self.run_dir.join("hosts")
+        self.hosts_dir_path().join("klyro.hosts")
     }
 
     pub fn dhcp_hosts_path(&self) -> PathBuf {
-        self.run_dir.join("dhcp-hosts")
+        self.dhcp_hosts_dir_path().join("klyro.dhcp-hosts")
     }
 
     pub fn conf_path(&self) -> PathBuf {
