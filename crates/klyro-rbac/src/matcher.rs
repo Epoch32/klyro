@@ -1,35 +1,9 @@
 use crate::types::{ResourceKind, ScheduleWindow, Scope, TimeGate, TimeGateMode};
 use std::net::IpAddr;
 
-/// Simple glob matcher supporting `*` wildcards.
+/// Glob matcher supporting `*` wildcards via the `glob-match` crate.
 pub fn glob_matches(pattern: &str, value: &str) -> bool {
-    if pattern == "*" {
-        return true;
-    }
-    if !pattern.contains('*') {
-        return pattern == value;
-    }
-    let parts: Vec<&str> = pattern.split('*').collect();
-    let mut rem = value;
-    for (idx, part) in parts.iter().enumerate() {
-        if part.is_empty() {
-            continue;
-        }
-        if idx == 0 {
-            if let Some(after) = rem.strip_prefix(part) {
-                rem = after;
-            } else {
-                return false;
-            }
-        } else if idx == parts.len() - 1 {
-            return rem.ends_with(part);
-        } else if let Some(pos) = rem.find(part) {
-            rem = &rem[pos + part.len()..];
-        } else {
-            return false;
-        }
-    }
-    true
+    glob_match::glob_match(pattern, value)
 }
 
 pub fn permission_matches(pattern: &str, permission: &str) -> bool {
@@ -53,32 +27,9 @@ pub fn cidr_matches(cidrs: &[String], ip_str: Option<&str>) -> bool {
 }
 
 fn match_single_cidr(cidr: &str, ip: IpAddr) -> bool {
-    if let Some((addr_s, prefix_s)) = cidr.split_once('/') {
-        let (Ok(net), Ok(prefix)) = (addr_s.parse::<IpAddr>(), prefix_s.parse::<u8>()) else {
-            return false;
-        };
-        match (net, ip) {
-            (IpAddr::V4(n), IpAddr::V4(a)) if prefix <= 32 => {
-                let mask = if prefix == 0 {
-                    0u32
-                } else {
-                    u32::MAX << (32 - prefix)
-                };
-                (u32::from(n) & mask) == (u32::from(a) & mask)
-            }
-            (IpAddr::V6(n), IpAddr::V6(a)) if prefix <= 128 => {
-                let mask = if prefix == 0 {
-                    0u128
-                } else {
-                    u128::MAX << (128 - prefix)
-                };
-                (u128::from(n) & mask) == (u128::from(a) & mask)
-            }
-            _ => false,
-        }
-    } else {
-        cidr.parse::<IpAddr>().is_ok_and(|net| net == ip)
-    }
+    cidr.parse::<ipnet::IpNet>()
+        .map(|net| net.contains(&ip))
+        .unwrap_or_else(|_| cidr.parse::<IpAddr>().is_ok_and(|net| net == ip))
 }
 
 pub fn evaluate_time_gate(gate: &TimeGate, now_ms: u64) -> Result<(), String> {

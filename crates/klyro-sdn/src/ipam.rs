@@ -1,4 +1,5 @@
 use crate::SdnError;
+use ipnet::Ipv4Net;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::net::Ipv4Addr;
@@ -8,8 +9,7 @@ use std::sync::{Arc, RwLock};
 /// Simple IPv4 CIDR allocator reserving `.0` (network), `.1` (bridge gateway/DNS), and broadcast.
 #[derive(Debug, Clone)]
 pub struct SubnetPool {
-    network: u32,
-    prefix_len: u8,
+    net: Ipv4Net,
     gateway: Ipv4Addr,
     allocated: BTreeMap<String, Ipv4Addr>,
     used_ips: BTreeSet<Ipv4Addr>,
@@ -17,28 +17,21 @@ pub struct SubnetPool {
 
 impl SubnetPool {
     pub fn parse_cidr(cidr: &str) -> Result<Self, SdnError> {
-        let (ip_str, prefix_str) = cidr
-            .split_once('/')
-            .ok_or_else(|| SdnError::InvalidCidr(cidr.into()))?;
-        let ip: Ipv4Addr = ip_str
+        let parsed: Ipv4Net = cidr
             .parse()
             .map_err(|_| SdnError::InvalidCidr(cidr.into()))?;
-        let prefix_len: u8 = prefix_str
-            .parse()
-            .map_err(|_| SdnError::InvalidCidr(cidr.into()))?;
+        let prefix_len = parsed.prefix_len();
         if !(8..=29).contains(&prefix_len) {
             return Err(SdnError::InvalidCidr(format!(
                 "prefix /{prefix_len} out of supported range /8../29"
             )));
         }
-        let mask = !0u32 << (32 - prefix_len);
-        let network = u32::from(ip) & mask;
-        let gateway = Ipv4Addr::from(network + 1);
+        let net = parsed.trunc();
+        let gateway = Ipv4Addr::from(u32::from(net.network()) + 1);
         let mut used_ips = BTreeSet::new();
         used_ips.insert(gateway);
         Ok(Self {
-            network,
-            prefix_len,
+            net,
             gateway,
             allocated: BTreeMap::new(),
             used_ips,
@@ -50,15 +43,15 @@ impl SubnetPool {
     }
 
     pub fn prefix_len(&self) -> u8 {
-        self.prefix_len
+        self.net.prefix_len()
     }
 
     pub fn cidr(&self) -> String {
-        format!("{}/{}", Ipv4Addr::from(self.network), self.prefix_len)
+        self.net.to_string()
     }
 
     pub fn capacity(&self) -> u32 {
-        (1u32 << (32 - self.prefix_len)).saturating_sub(3)
+        (1u32 << (32 - self.net.prefix_len())).saturating_sub(3)
     }
 
     pub fn allocations(&self) -> BTreeMap<String, Ipv4Addr> {
@@ -67,9 +60,10 @@ impl SubnetPool {
 
     /// Returns `true` if `ip` is an allocatable host address inside this pool's subnet.
     pub fn contains_host(&self, ip: Ipv4Addr) -> bool {
-        let host_count = 1u32 << (32 - self.prefix_len);
-        let val = u32::from(ip);
-        val >= self.network + 2 && val <= self.network + host_count - 2
+        self.net.contains(&ip)
+            && ip != self.net.network()
+            && ip != self.net.broadcast()
+            && ip != self.gateway
     }
 
     /// Reserves a previously persisted IP for `owner_id` if valid and unclaimed by another owner.
@@ -91,10 +85,8 @@ impl SubnetPool {
         if let Some(&existing) = self.allocated.get(owner_id) {
             return Ok(existing);
         }
-        let host_count = 1u32 << (32 - self.prefix_len);
         // Reserve .0 (network), .1 (gateway), and last (broadcast).
-        for offset in 2..(host_count - 1) {
-            let candidate = Ipv4Addr::from(self.network + offset);
+        for candidate in self.net.hosts().skip(1) {
             if self.used_ips.insert(candidate) {
                 self.allocated.insert(owner_id.to_string(), candidate);
                 return Ok(candidate);

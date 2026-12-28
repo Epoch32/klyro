@@ -2,42 +2,19 @@ use super::{LivePeerStats, WireGuardConfig, WireGuardPeer};
 use crate::system::host::resolve_binary;
 use crate::system::now_unix_ms;
 use std::collections::BTreeMap;
-use std::net::Ipv4Addr;
 use std::process::Stdio;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
-fn parse_ipv4_cidr(cidr: &str) -> Option<(u32, u8)> {
-    let (ip_s, pref_s) = cidr.trim().split_once('/')?;
-    let ip: Ipv4Addr = ip_s.parse().ok()?;
-    let prefix: u8 = pref_s.parse().ok()?;
-    if prefix > 32 {
-        return None;
-    }
-    let mask = if prefix == 0 {
-        0u32
-    } else {
-        !0u32 << (32 - prefix)
-    };
-    Some((u32::from(ip) & mask, prefix))
-}
-
 /// Returns true when every IPv4 address in `child` is contained within `parent`.
 pub fn cidr_covered_by(child: &str, parent: &str) -> bool {
-    let (Some((c_net, c_pref)), Some((p_net, p_pref))) =
-        (parse_ipv4_cidr(child), parse_ipv4_cidr(parent))
-    else {
+    let (Ok(child_net), Ok(parent_net)) = (
+        child.trim().parse::<ipnet::Ipv4Net>(),
+        parent.trim().parse::<ipnet::Ipv4Net>(),
+    ) else {
         return child.trim() == parent.trim();
     };
-    if p_pref > c_pref {
-        return false;
-    }
-    let p_mask = if p_pref == 0 {
-        0u32
-    } else {
-        !0u32 << (32 - p_pref)
-    };
-    (c_net & p_mask) == p_net
+    parent_net.trunc().contains(&child_net.trunc())
 }
 
 /// Computes the recommended Split-Tunnel `AllowedIPs` list: always covers the `10.88.0.0/16`

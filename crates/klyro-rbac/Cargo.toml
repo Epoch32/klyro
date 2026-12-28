@@ -8,6 +8,8 @@ rust-version.workspace = true
 description = "Fine-grained RBAC, Projects/Quotas, attenuated Delegated Access, JIT requests, and Time Gates for Klyro."
 
 [dependencies]
+glob-match.workspace = true
+ipnet.workspace = true
 klyro-core.workspace = true
 klyro-host-ops.workspace = true
 serde.workspace = true

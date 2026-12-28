@@ -1,6 +1,5 @@
 use super::{RouterConfig, VpnExitGateway, detect_default_wan_iface};
 use std::collections::BTreeSet;
-use std::net::Ipv4Addr;
 
 /// Returns all interface names belonging to a zone (explicit zone interfaces + enabled VLAN bridges
 /// assigned to that zone + enabled VPN exit gateways for the `"vpn"` zone).
@@ -32,18 +31,10 @@ pub fn resolve_zone_interfaces(cfg: &RouterConfig, zone_id: &str) -> Vec<String>
 
 /// Converts a host IPv4 CIDR (e.g. `10.42.20.1/24`) to its masked network CIDR (`10.42.20.0/24`).
 pub fn cidr_to_network(cidr: &str) -> String {
-    let Some((ip_str, pfx_str)) = cidr.trim().split_once('/') else {
-        return cidr.trim().to_string();
-    };
-    let (Ok(ip), Ok(pfx)) = (ip_str.parse::<Ipv4Addr>(), pfx_str.parse::<u8>()) else {
-        return cidr.trim().to_string();
-    };
-    if pfx > 32 {
-        return cidr.trim().to_string();
-    }
-    let mask = if pfx == 0 { 0u32 } else { !0u32 << (32 - pfx) };
-    let net = Ipv4Addr::from(u32::from(ip) & mask);
-    format!("{net}/{pfx}")
+    cidr.trim()
+        .parse::<ipnet::Ipv4Net>()
+        .map(|n| n.trunc().to_string())
+        .unwrap_or_else(|_| cidr.trim().to_string())
 }
 
 fn format_iface_set(ifaces: &[String]) -> String {
