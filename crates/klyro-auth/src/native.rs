@@ -259,6 +259,46 @@ fn hash_password(password: &str) -> String {
         .to_string()
 }
 
+fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
+    let mut k_block = [0u8; 64];
+    if key.len() > 64 {
+        let hashed = Sha256::digest(key);
+        k_block[..32].copy_from_slice(&hashed);
+    } else {
+        k_block[..key.len()].copy_from_slice(key);
+    }
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for i in 0..64 {
+        ipad[i] ^= k_block[i];
+        opad[i] ^= k_block[i];
+    }
+    let mut inner = Sha256::new();
+    inner.update(ipad);
+    inner.update(msg);
+    let inner_hash = inner.finalize();
+
+    let mut outer = Sha256::new();
+    outer.update(opad);
+    outer.update(inner_hash);
+    outer.finalize().into()
+}
+
+fn pbkdf2_hmac_sha256(password: &[u8], salt: &[u8], iterations: u32) -> [u8; 32] {
+    let mut salt_block = Vec::with_capacity(salt.len() + 4);
+    salt_block.extend_from_slice(salt);
+    salt_block.extend_from_slice(&1u32.to_be_bytes());
+    let mut u = hmac_sha256(password, &salt_block);
+    let mut out = u;
+    for _ in 1..iterations {
+        u = hmac_sha256(password, &u);
+        for (dst, &src) in out.iter_mut().zip(u.iter()) {
+            *dst ^= src;
+        }
+    }
+    out
+}
+
 fn verify_password_hash(stored: &str, password: &str) -> bool {
     if stored.starts_with("$argon2") {
         let Ok(parsed) = PasswordHash::new(stored) else {
@@ -269,6 +309,19 @@ fn verify_password_hash(stored: &str, password: &str) -> bool {
             .is_ok();
     }
     let parts: Vec<&str> = stored.split(':').collect();
+    if parts.len() == 4 && parts[0] == "v2" {
+        let Ok(iters) = parts[1].parse::<u32>() else {
+            return false;
+        };
+        if !(1_000..=2_000_000).contains(&iters) || parts[3].len() != 64 {
+            return false;
+        }
+        let Ok(salt_bytes) = hex::decode(parts[2]) else {
+            return false;
+        };
+        let dk = pbkdf2_hmac_sha256(password.as_bytes(), &salt_bytes, iters);
+        return ct_eq(hex::encode(dk).as_bytes(), parts[3].as_bytes());
+    }
     if parts.len() != 3 || parts[0] != "v1" || parts[2].len() != 64 {
         return false;
     }
@@ -381,7 +434,7 @@ mod tests {
         assert!(reopened.users.verify_password("hazel", "wrong").is_none());
         assert!(reopened.users.delete_user("hazel").is_err());
 
-        // Password change rotates to v2 PBKDF2-HMAC-SHA256 and revokes older sessions.
+        // Password change rotates to Argon2id and revokes older sessions.
         let old_tok = reopened.signer.issue(&user, 3600).unwrap();
         let (_, old_iat) = reopened.signer.verify_with_iat(&old_tok).unwrap();
         reopened
@@ -402,6 +455,54 @@ mod tests {
             let meta = fs::metadata(dir.join("auth").join("users.json")).unwrap();
             assert_eq!(meta.permissions().mode() & 0o777, 0o600);
         }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_v2_pbkdf2_hash_verifies_and_upgrades_to_argon2id() {
+        let dir = std::env::temp_dir().join(format!(
+            "klyro_native_v2_{}_{}",
+            std::process::id(),
+            crate::session::random_hex_secret(4)
+        ));
+        let auth_dir = dir.join("auth");
+        fs::create_dir_all(&auth_dir).unwrap();
+
+        let salt = [0x42u8; 16];
+        let dk = pbkdf2_hmac_sha256(b"legacy-v2-password", &salt, 100_000);
+        let stored_hash = format!("v2:100000:{}:{}", hex::encode(salt), hex::encode(dk));
+        let users_json = serde_json::json!({
+            "users": {
+                "alice": {
+                    "username": "alice",
+                    "display_name": "Alice",
+                    "role": "admin",
+                    "password_hash": stored_hash,
+                    "created_at_ms": 1,
+                    "sessions_valid_after": 0
+                }
+            }
+        });
+        fs::write(
+            auth_dir.join("users.json"),
+            serde_json::to_string_pretty(&users_json).unwrap(),
+        )
+        .unwrap();
+
+        let store = NativeUserStore::open(&dir);
+        assert!(store.verify_password("alice", "wrong-password").is_none());
+        let user = store
+            .verify_password("alice", "legacy-v2-password")
+            .expect("v2 PBKDF2 password must verify");
+        assert_eq!(user.username, "alice");
+        assert_eq!(user.role, Role::Admin);
+
+        let upgraded = fs::read_to_string(auth_dir.join("users.json")).unwrap();
+        assert!(upgraded.contains("\"$argon2id$"));
+
+        let reopened = NativeUserStore::open(&dir);
+        assert!(reopened.verify_password("alice", "legacy-v2-password").is_some());
 
         let _ = fs::remove_dir_all(&dir);
     }

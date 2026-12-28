@@ -25,7 +25,13 @@ export function AuthSignInView() {
 
   const submitLogin = async (e: Event) => {
     e.preventDefault();
-    const form = e.currentTarget instanceof HTMLFormElement ? new FormData(e.currentTarget) : null;
+    const formEl =
+      e.currentTarget instanceof HTMLFormElement
+        ? e.currentTarget
+        : e.target instanceof HTMLFormElement
+          ? e.target
+          : null;
+    const form = formEl ? new FormData(formEl) : null;
     const u = String(form?.get("username") ?? username() ?? "").trim();
     const p = String(form?.get("password") ?? password() ?? "");
     error.set(null);
@@ -38,7 +44,12 @@ export function AuthSignInView() {
         body: JSON.stringify({ username: u, password: p })
       });
       if (!res.ok) {
-        error.set("Invalid username or password.");
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        if (res.status === 429) {
+          error.set(body?.error ?? "Too many failed login attempts. Please wait and try again.");
+        } else {
+          error.set("Invalid username or password.");
+        }
         return;
       }
       await bootstrapApp();
