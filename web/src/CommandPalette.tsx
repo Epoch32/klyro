@@ -237,6 +237,15 @@ export function CommandPalette() {
                         </CommandItem>
                         <CommandItem
                           class="v-cmd-item"
+                          value="Access & RBAC"
+                          shortcut="g a"
+                          keywords={["projects", "roles", "permissions", "delegation", "time gate", "jit", "audit"]}
+                          onSelect={() => go("/access")}
+                        >
+                          Access &amp; RBAC
+                        </CommandItem>
+                        <CommandItem
+                          class="v-cmd-item"
                           value="Machines"
                           shortcut="g m"
                           keywords={["nodes", "cluster", "raft", "servers"]}

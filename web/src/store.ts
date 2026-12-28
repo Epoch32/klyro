@@ -91,6 +91,7 @@ import {
   hostRev,
   networkingRev,
   offloadsRev,
+  rbacRev,
   storageRev,
   workloadsRev
 } from "./store/revisions";
@@ -100,6 +101,7 @@ export {
   hostRev,
   networkingRev,
   offloadsRev,
+  rbacRev,
   storageRev,
   workloadsRev
 } from "./store/revisions";
@@ -230,6 +232,8 @@ export function connectEventStream(): void {
           gamesRev.update((v) => v + 1);
         } else if (msg.scope === "databases") {
           databasesRev.update((v) => v + 1);
+        } else if (msg.scope === "rbac") {
+          rbacRev.update((v) => v + 1);
         } else if (msg.scope === "offloads") {
           void refreshCore();
           offloadsRev.update((v) => v + 1);

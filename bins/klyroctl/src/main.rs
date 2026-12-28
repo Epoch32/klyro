@@ -1,6 +1,7 @@
 mod auth_cmd;
 mod db_cmd;
 mod hostname_cmd;
+mod rbac_cmd;
 mod reincarnate_cmd;
 mod ui;
 mod update_cmd;
@@ -113,6 +114,12 @@ enum Commands {
     Db {
         #[command(subcommand)]
         action: db_cmd::DbAction,
+    },
+    /// Inspect RBAC roles, projects, bindings, delegations, and evaluate permission checks.
+    #[command(visible_alias = "access")]
+    Rbac {
+        #[command(subcommand)]
+        action: rbac_cmd::RbacAction,
     },
     /// View or atomically change the node hostname, Caddy domain, and SSO URLs.
     Hostname {
@@ -510,6 +517,7 @@ async fn run(cli: Cli) -> Result<bool> {
         }
         Commands::Auth { action } => auth_cmd::run(action, json).await,
         Commands::Db { action } => db_cmd::run(action, json).await,
+        Commands::Rbac { action } => rbac_cmd::run(action, json).await,
         Commands::Hostname { action } => hostname_cmd::run(action, json).await,
         Commands::Restore {
             bundle,

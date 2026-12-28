@@ -1873,6 +1873,7 @@ dependencies = [
  "klyro-party",
  "klyro-proto",
  "klyro-raft",
+ "klyro-rbac",
  "klyro-sdn",
  "klyro-telemetry",
  "klyro-updater",
@@ -2106,6 +2107,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "klyro-rbac"
+version = "0.46.2"
+dependencies = [
+ "klyro-core",
+ "klyro-host-ops",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "klyro-sdn"
 version = "0.43.3"
 dependencies = [
@@ -2229,6 +2241,7 @@ dependencies = [
  "klyro-core",
  "klyro-db",
  "klyro-proto",
+ "klyro-rbac",
  "klyro-vault",
  "owo-colors",
  "rustls",

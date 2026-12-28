@@ -33,6 +33,7 @@ klyro-lxc.workspace = true
 klyro-offload-router.workspace = true
 klyro-proto.workspace = true
 klyro-raft.workspace = true
+klyro-rbac.workspace = true
 klyro-sdn.workspace = true
 klyro-telemetry.workspace = true
 klyro-updater.workspace = true

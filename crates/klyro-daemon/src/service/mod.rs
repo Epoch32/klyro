@@ -50,6 +50,7 @@ pub struct ControlService {
     pub updater: UpdateManager,
     pub workloads: WorkloadSupervisor,
     pub auth: AuthState,
+    pub rbac: klyro_rbac::RbacManager,
     pub passes: Arc<GuestPassManager>,
     pub tasks: TaskHub,
     pub console: ConsoleManager,

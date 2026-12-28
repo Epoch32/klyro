@@ -18,6 +18,7 @@ import {
   Search,
   Server,
   Settings,
+  ShieldCheck,
   Terminal,
   Tv,
   X,
@@ -32,6 +33,9 @@ import { resolvePublicRouteView } from "./components/PublicGate";
 import { ShortcutHelpDialog } from "./components/ShortcutHelp";
 import { TaskDrawer } from "./components/TaskDrawer";
 import { VaultSealedPill, VaultUnlockModal } from "./components/VaultSealedBanner";
+const AccessControlPage = lazy(() =>
+  import("./pages/AccessControl").then((m) => ({ default: m.AccessControlPage }))
+);
 const ConsolePage = lazy(() =>
   import("./pages/Console").then((m) => ({ default: m.ConsolePage }))
 );
@@ -288,6 +292,12 @@ function Shell() {
               <span>Monitoring</span>
             </span>
           </Link>
+          <Link href="/access" class="nav-link" onClick={closeNav}>
+            <span class="nav-link-inner">
+              <ShieldCheck size={15} strokeWidth={1.85} />
+              <span>Access &amp; RBAC</span>
+            </span>
+          </Link>
           <Link href="/settings" class="nav-link" onClick={closeNav}>
             <span class="nav-link-inner">
               <Settings size={15} strokeWidth={1.85} />
@@ -492,6 +502,7 @@ function Shell() {
                     <Route path="/offload" component={OffloadPage} />
                     <Route path="/functions" component={FunctionsPage} />
                     <Route path="/observatory" component={ObservatoryPage} />
+                    <Route path="/access" component={AccessControlPage} />
                     <Route path="/console" component={ConsolePage} />
                     <Route path="/settings" component={SettingsPage} />
                   </>

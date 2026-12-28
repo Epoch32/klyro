@@ -8,6 +8,7 @@ export const NAV_CHORDS: Record<string, string> = {
   s: "/storage",
   l: "/offload",
   c: "/console",
+  a: "/access",
   ",": "/settings"
 };
 

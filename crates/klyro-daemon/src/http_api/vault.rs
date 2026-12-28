@@ -48,21 +48,23 @@ pub(crate) fn vault_error_to_api(err: VaultError) -> ApiErr {
 
 async fn http_vault_status(
     State(svc): State<ControlService>,
-    _auth: super::RequireViewer,
-) -> Json<KeystoreStatus> {
+    headers: axum::http::HeaderMap,
+) -> Result<Json<KeystoreStatus>, ApiErr> {
+    super::authorize_permission(&svc, &headers, "vault:status", klyro_rbac::ResourceKind::Host, None, false)?;
     let ks = svc.keystore.clone();
     let v = svc.vault.clone();
     let st = tokio::task::spawn_blocking(move || ks.status(&v))
         .await
         .unwrap_or_else(|_| svc.keystore.status(&svc.vault));
-    Json(st)
+    Ok(Json(st))
 }
 
 async fn http_vault_unseal(
     State(svc): State<ControlService>,
-    _auth: super::RequireAdmin,
+    headers: axum::http::HeaderMap,
     Json(body): Json<PassphraseBody>,
 ) -> Result<Json<KeystoreStatus>, ApiErr> {
+    super::authorize_permission(&svc, &headers, "vault:unseal", klyro_rbac::ResourceKind::Host, None, false)?;
     let ks = svc.keystore.clone();
     let v = svc.vault.clone();
     let pw = body.passphrase;
@@ -83,8 +85,9 @@ async fn http_vault_unseal(
 
 async fn http_vault_seal(
     State(svc): State<ControlService>,
-    _auth: super::RequireAdmin,
+    headers: axum::http::HeaderMap,
 ) -> Result<Json<KeystoreStatus>, ApiErr> {
+    super::authorize_permission(&svc, &headers, "vault:seal", klyro_rbac::ResourceKind::Host, None, false)?;
     let st = svc
         .keystore
         .seal_live(&svc.vault)
@@ -104,9 +107,10 @@ async fn http_vault_seal(
 
 async fn http_enable_sealed_boot(
     State(svc): State<ControlService>,
-    _auth: super::RequireAdmin,
+    headers: axum::http::HeaderMap,
     Json(body): Json<PassphraseBody>,
 ) -> Result<Json<KeystoreStatus>, ApiErr> {
+    super::authorize_permission(&svc, &headers, "vault:protection", klyro_rbac::ResourceKind::Host, None, false)?;
     let ks = svc.keystore.clone();
     let v = svc.vault.clone();
     let pw = body.passphrase;
@@ -127,9 +131,10 @@ async fn http_enable_sealed_boot(
 
 async fn http_disable_sealed_boot(
     State(svc): State<ControlService>,
-    _auth: super::RequireAdmin,
+    headers: axum::http::HeaderMap,
     Json(body): Json<DisableSealedBootBody>,
 ) -> Result<Json<KeystoreStatus>, ApiErr> {
+    super::authorize_permission(&svc, &headers, "vault:protection", klyro_rbac::ResourceKind::Host, None, false)?;
     let ks = svc.keystore.clone();
     let v = svc.vault.clone();
     let pw = body.passphrase;
@@ -156,9 +161,10 @@ async fn http_disable_sealed_boot(
 
 async fn http_change_sealed_boot_passphrase(
     State(svc): State<ControlService>,
-    _auth: super::RequireAdmin,
+    headers: axum::http::HeaderMap,
     Json(body): Json<ChangePassphraseBody>,
 ) -> Result<Json<KeystoreStatus>, ApiErr> {
+    super::authorize_permission(&svc, &headers, "vault:protection", klyro_rbac::ResourceKind::Host, None, false)?;
     let ks = svc.keystore.clone();
     let v = svc.vault.clone();
     let cur = body.current_passphrase;
@@ -179,9 +185,10 @@ async fn http_change_sealed_boot_passphrase(
 
 async fn http_migrate_systemd_creds(
     State(svc): State<ControlService>,
-    _auth: super::RequireAdmin,
+    headers: axum::http::HeaderMap,
     Json(body): Json<MigrateSystemdCredsBody>,
 ) -> Result<Json<KeystoreStatus>, ApiErr> {
+    super::authorize_permission(&svc, &headers, "vault:protection", klyro_rbac::ResourceKind::Host, None, false)?;
     let ks = svc.keystore.clone();
     let v = svc.vault.clone();
     let mode = body.key_mode;

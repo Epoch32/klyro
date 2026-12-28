@@ -50,8 +50,16 @@ fn find_db(svc: &ControlService, id: &str) -> Result<DbInstanceRecord, ApiErr> {
 pub(crate) async fn http_get_credentials(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    _auth: super::RequireAdmin,
+    headers: axum::http::HeaderMap,
 ) -> Result<Json<DbCredentialsView>, ApiErr> {
+    super::authorize_permission(
+        &svc,
+        &headers,
+        "databases:credentials.read",
+        klyro_rbac::ResourceKind::Database,
+        Some(&id),
+        true,
+    )?;
     let rec = find_db(&svc, &id)?;
     let password = load_db_password(&svc, &rec)?;
     let host = resolve_client_host(&rec.host_bind);
@@ -74,8 +82,16 @@ pub(crate) async fn http_get_credentials(
 pub(crate) async fn http_rotate_password(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    _auth: super::RequireAdmin,
+    headers: axum::http::HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
+    super::authorize_permission(
+        &svc,
+        &headers,
+        "databases:credentials.rotate",
+        klyro_rbac::ResourceKind::Database,
+        Some(&id),
+        true,
+    )?;
     let rec = find_db(&svc, &id)?;
     let old_pw = load_db_password(&svc, &rec)?;
     let new_pw = generate_db_password();
@@ -112,9 +128,17 @@ pub(crate) async fn http_rotate_password(
 pub(crate) async fn http_query_database(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    _auth: super::RequireOperator,
+    headers: axum::http::HeaderMap,
     Json(body): Json<QueryBody>,
 ) -> Result<Json<klyro_db::DbQueryResult>, ApiErr> {
+    super::authorize_permission(
+        &svc,
+        &headers,
+        "databases:query",
+        klyro_rbac::ResourceKind::Database,
+        Some(&id),
+        false,
+    )?;
     let query = body.query.trim();
     if query.is_empty() {
         return Err(api_err(StatusCode::BAD_REQUEST, "query cannot be empty"));
@@ -130,8 +154,16 @@ pub(crate) async fn http_query_database(
 pub(crate) async fn http_list_backups(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    _auth: super::RequireViewer,
+    headers: axum::http::HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
+    super::authorize_permission(
+        &svc,
+        &headers,
+        "databases:read",
+        klyro_rbac::ResourceKind::Database,
+        Some(&id),
+        false,
+    )?;
     let _ = find_db(&svc, &id)?;
     let backups = load_backups(&svc.data_dir, &id);
     Ok(Json(serde_json::json!({ "backups": backups })))
@@ -140,9 +172,17 @@ pub(crate) async fn http_list_backups(
 pub(crate) async fn http_create_backup(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    _auth: super::RequireOperator,
+    headers: axum::http::HeaderMap,
     body: Option<Json<BackupBody>>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
+    super::authorize_permission(
+        &svc,
+        &headers,
+        "databases:backup",
+        klyro_rbac::ResourceKind::Database,
+        Some(&id),
+        false,
+    )?;
     let rec = find_db(&svc, &id)?;
     let pw = load_db_password(&svc, &rec)?;
     let notes = body.map(|b| b.0.notes).unwrap_or_default();
@@ -156,8 +196,16 @@ pub(crate) async fn http_create_backup(
 pub(crate) async fn http_restore_backup(
     State(svc): State<ControlService>,
     Path((id, backup_id)): Path<(String, String)>,
-    _auth: super::RequireAdmin,
+    headers: axum::http::HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
+    super::authorize_permission(
+        &svc,
+        &headers,
+        "databases:restore",
+        klyro_rbac::ResourceKind::Database,
+        Some(&id),
+        true,
+    )?;
     let rec = find_db(&svc, &id)?;
     let pw = load_db_password(&svc, &rec)?;
     let backup = load_backups(&svc.data_dir, &id)
@@ -174,8 +222,16 @@ pub(crate) async fn http_restore_backup(
 pub(crate) async fn http_verify_backup(
     State(svc): State<ControlService>,
     Path((id, backup_id)): Path<(String, String)>,
-    _auth: super::RequireOperator,
+    headers: axum::http::HeaderMap,
 ) -> Result<Json<klyro_db::DbBackupRecord>, ApiErr> {
+    super::authorize_permission(
+        &svc,
+        &headers,
+        "databases:backup",
+        klyro_rbac::ResourceKind::Database,
+        Some(&id),
+        false,
+    )?;
     let _ = find_db(&svc, &id)?;
     let updated = verify_backup(&svc.data_dir, &id, &backup_id)
         .await
@@ -187,8 +243,16 @@ pub(crate) async fn http_verify_backup(
 pub(crate) async fn http_delete_backup(
     State(svc): State<ControlService>,
     Path((id, backup_id)): Path<(String, String)>,
-    _auth: super::RequireOperator,
+    headers: axum::http::HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
+    super::authorize_permission(
+        &svc,
+        &headers,
+        "databases:backup",
+        klyro_rbac::ResourceKind::Database,
+        Some(&id),
+        false,
+    )?;
     let _ = find_db(&svc, &id)?;
     delete_backup(&svc.data_dir, &id, &backup_id)
         .map_err(|e| api_err(StatusCode::NOT_FOUND, e))?;
@@ -199,9 +263,17 @@ pub(crate) async fn http_delete_backup(
 pub(crate) async fn http_branch_database(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    _auth: super::RequireOperator,
+    headers: axum::http::HeaderMap,
     Json(body): Json<BranchBody>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), ApiErr> {
+    super::authorize_permission(
+        &svc,
+        &headers,
+        "databases:branch",
+        klyro_rbac::ResourceKind::Database,
+        Some(&id),
+        false,
+    )?;
     let parent = find_db(&svc, &id)?;
     let new_id = validate_db_id(&body.id).map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
     let mut reg = load_registry(&svc.data_dir);

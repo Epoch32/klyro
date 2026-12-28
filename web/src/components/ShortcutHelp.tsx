@@ -13,6 +13,7 @@ const SHORTCUTS: [string, string][] = [
   ["g then s", "Go to Storage & Images"],
   ["g then l", "Go to Cloud Offload"],
   ["g then c", "Go to Console"],
+  ["g then a", "Go to Access & RBAC"],
   ["g then ,", "Go to Settings"],
   ["Esc", "Close dialog / drawer / fullscreen"]
 ];

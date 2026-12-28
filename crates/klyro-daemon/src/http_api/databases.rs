@@ -138,37 +138,62 @@ pub(crate) async fn build_db_view(
 }
 
 async fn http_databases_catalog(
-    _auth: super::RequireViewer,
-) -> Json<serde_json::Value> {
+    State(svc): State<ControlService>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    super::authorize_permission(
+        &svc,
+        &headers,
+        "databases:read",
+        klyro_rbac::ResourceKind::Database,
+        None,
+        false,
+    )?;
     let zfs_parents = list_zfs_parent_datasets().await;
-    Json(serde_json::json!({
+    Ok(Json(serde_json::json!({
         "containerd_installed": binary_exists("ctr"),
         "zfs_installed": binary_exists("zfs"),
         "zfs_parents": zfs_parents,
         "presets": builtin_presets(),
-    }))
+    })))
 }
 
 async fn http_list_databases(
     State(svc): State<ControlService>,
-    _auth: super::RequireViewer,
-) -> Json<serde_json::Value> {
+    headers: axum::http::HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    super::authorize_permission(
+        &svc,
+        &headers,
+        "databases:read",
+        klyro_rbac::ResourceKind::Database,
+        None,
+        false,
+    )?;
     let reg = load_registry(&svc.data_dir);
     let mut databases = Vec::with_capacity(reg.len());
     for rec in reg {
         databases.push(build_db_view(&svc.data_dir, rec).await);
     }
-    Json(serde_json::json!({
+    Ok(Json(serde_json::json!({
         "containerd_installed": binary_exists("ctr"),
         "databases": databases,
-    }))
+    })))
 }
 
 async fn http_get_database(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    _auth: super::RequireViewer,
+    headers: axum::http::HeaderMap,
 ) -> Result<Json<DbInstanceView>, ApiErr> {
+    super::authorize_permission(
+        &svc,
+        &headers,
+        "databases:read",
+        klyro_rbac::ResourceKind::Database,
+        Some(&id),
+        false,
+    )?;
     let rec = load_registry(&svc.data_dir)
         .into_iter()
         .find(|r| r.id == id)
@@ -178,10 +203,18 @@ async fn http_get_database(
 
 async fn http_create_database(
     State(svc): State<ControlService>,
-    _auth: super::RequireOperator,
+    headers: axum::http::HeaderMap,
     Json(body): Json<CreateDatabaseBody>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), ApiErr> {
     let id = validate_db_id(&body.id).map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?;
+    super::authorize_permission(
+        &svc,
+        &headers,
+        "databases:create",
+        klyro_rbac::ResourceKind::Database,
+        Some(&id),
+        false,
+    )?;
     let mut reg = load_registry(&svc.data_dir);
     if reg.iter().any(|r| r.id == id) {
         return Err(api_err(
@@ -329,9 +362,17 @@ async fn http_create_database(
 async fn http_update_database(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    _auth: super::RequireOperator,
+    headers: axum::http::HeaderMap,
     Json(body): Json<UpdateDatabaseBody>,
 ) -> Result<Json<DbInstanceView>, ApiErr> {
+    super::authorize_permission(
+        &svc,
+        &headers,
+        "databases:update",
+        klyro_rbac::ResourceKind::Database,
+        Some(&id),
+        false,
+    )?;
     let mut reg = load_registry(&svc.data_dir);
     let idx = reg
         .iter()
@@ -384,8 +425,16 @@ async fn http_delete_database(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
     Query(q): Query<DeleteDatabaseQuery>,
-    _auth: super::RequireOperator,
+    headers: axum::http::HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
+    super::authorize_permission(
+        &svc,
+        &headers,
+        "databases:delete",
+        klyro_rbac::ResourceKind::Database,
+        Some(&id),
+        true,
+    )?;
     let mut reg = load_registry(&svc.data_dir);
     let idx = reg
         .iter()
@@ -408,9 +457,17 @@ async fn http_delete_database(
 async fn http_database_action(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
-    _auth: super::RequireOperator,
+    headers: axum::http::HeaderMap,
     Json(body): Json<DbActionBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
+    super::authorize_permission(
+        &svc,
+        &headers,
+        "databases:power",
+        klyro_rbac::ResourceKind::Database,
+        Some(&id),
+        false,
+    )?;
     let rec = load_registry(&svc.data_dir)
         .into_iter()
         .find(|r| r.id == id)
@@ -426,8 +483,16 @@ async fn http_database_logs(
     State(svc): State<ControlService>,
     Path(id): Path<String>,
     Query(q): Query<DbLogsQuery>,
-    _auth: super::RequireViewer,
+    headers: axum::http::HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
+    super::authorize_permission(
+        &svc,
+        &headers,
+        "databases:read",
+        klyro_rbac::ResourceKind::Database,
+        Some(&id),
+        false,
+    )?;
     if !load_registry(&svc.data_dir).iter().any(|r| r.id == id) {
         return Err(api_err(StatusCode::NOT_FOUND, format!("database '{id}' not found")));
     }

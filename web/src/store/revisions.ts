@@ -9,3 +9,4 @@ export const workloadsRev = signal<number>(0);
 export const offloadsRev = signal<number>(0);
 export const gamesRev = signal<number>(0);
 export const databasesRev = signal<number>(0);
+export const rbacRev = signal<number>(0);
