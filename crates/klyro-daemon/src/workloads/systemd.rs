@@ -65,6 +65,7 @@ pub fn vm_scope_args(
     let mem_max = memory_bytes.saturating_add((memory_bytes / 4).max(512 * 1024 * 1024));
     let mut out = vec![
         "--scope".to_string(),
+        "--quiet".to_string(),
         format!("--slice={WORKLOADS_SLICE}"),
         format!("--unit={}", vm_scope_unit(id)),
         format!("--description=Klyro VM {id}"),
@@ -73,7 +74,6 @@ pub fn vm_scope_args(
         format!("--property=MemoryMax={mem_max}"),
         "--property=IOWeight=100".to_string(),
         "--property=TasksMax=4096".to_string(),
-        "--property=OOMScoreAdjust=200".to_string(),
         "--".to_string(),
         binary.to_string(),
     ];
@@ -106,9 +106,9 @@ pub fn build_virtiofs_command(id: &str, idx: usize, binary: &Path, args: &[&str]
         let mut cmd = Command::new("systemd-run");
         cmd.args([
             "--scope".to_string(),
+            "--quiet".to_string(),
             format!("--slice={WORKLOADS_SLICE}"),
             format!("--unit={}", virtiofs_scope_unit(id, idx)),
-            "--property=OOMScoreAdjust=200".to_string(),
             "--".to_string(),
             binary.display().to_string(),
         ]);
@@ -249,6 +249,8 @@ mod tests {
         let extra = vec!["-m".into(), "1024M".into()];
         let args = vm_scope_args("vm1", 4, mem, "qemu-system-x86_64", &extra);
         assert!(args.contains(&"--scope".to_string()));
+        assert!(args.contains(&"--quiet".to_string()));
+        assert!(!args.iter().any(|a| a.contains("OOMScoreAdjust")));
         assert!(args.contains(&"--slice=klyro-workloads.slice".to_string()));
         assert!(args.contains(&"--unit=klyro-vm-vm1.scope".to_string()));
         assert!(args.contains(&"--property=CPUQuota=400%".to_string()));
