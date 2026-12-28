@@ -201,6 +201,7 @@ impl WorkloadSupervisor {
     /// Tears down VM hypervisor processes, virtiofsd sidecars, TAPs, and PID file.
     pub(crate) async fn stop_vm_runtime(&self, id: &str, vm: &VmWorkload, pid: Option<u32>, force: bool) {
         self.console.detach_vm_serial(id);
+        super::systemd::stop_systemd_unit(&super::systemd::vm_scope_unit(id), force).await;
         if let Some(pid) = pid {
             let sig = if force { "-KILL" } else { "-TERM" };
             let _ = Command::new("kill")

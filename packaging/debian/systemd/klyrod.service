@@ -18,8 +18,8 @@ ExecStart=/usr/bin/klyrod \
   --dns-listen 127.0.0.1:5354
 Restart=on-failure
 RestartSec=3s
-# Keep detached VM (Cloud Hypervisor/QEMU), LXC, and container workloads alive across klyrod upgrades.
-KillMode=process
+# VM hypervisors, virtiofsd sidecars, and rclone FUSE mounts run in isolated transient units
+# under klyro-workloads.slice so klyrod restarts/upgrades never interrupt them.
 LimitNOFILE=1048576
 LimitNPROC=infinity
 TasksMax=infinity

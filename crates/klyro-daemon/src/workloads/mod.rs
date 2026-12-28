@@ -4,6 +4,7 @@ pub mod live_state;
 pub mod metrics;
 pub mod sleep;
 mod sleep_restore;
+pub(crate) mod systemd;
 mod vm_net;
 
 pub use metrics::{WorkloadMetricSample, WorkloadMetricsSnapshot};

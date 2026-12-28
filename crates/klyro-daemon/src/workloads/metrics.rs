@@ -31,6 +31,7 @@ pub struct WorkloadMetricsSnapshot {
 struct MetricTracker {
     last_pid: u32,
     last_ticks: u64,
+    last_cgroup_usec: Option<u64>,
     last_instant: Instant,
     history: VecDeque<WorkloadMetricSample>,
 }
@@ -74,29 +75,34 @@ impl WorkloadMetricsStore {
             };
         };
 
-        let pids = collect_process_tree(pid);
-        let mut total_ticks: u64 = 0;
-        let mut total_rss: u64 = 0;
-        let mut total_read: u64 = 0;
-        let mut total_write: u64 = 0;
-
-        for p in &pids {
-            if let Ok(raw) = fs::read_to_string(format!("/proc/{p}/stat"))
-                && let Some(ticks) = parse_proc_stat_ticks(&raw)
-            {
-                total_ticks = total_ticks.saturating_add(ticks);
+        let cg_sample = super::systemd::read_vm_cgroup_v2(id);
+        let (total_ticks, total_rss, total_read, total_write) = if let Some(cg) = cg_sample {
+            (0u64, cg.memory_current, cg.io_read_bytes, cg.io_write_bytes)
+        } else {
+            let pids = collect_process_tree(pid);
+            let mut ticks: u64 = 0;
+            let mut rss: u64 = 0;
+            let mut read_b: u64 = 0;
+            let mut write_b: u64 = 0;
+            for p in &pids {
+                if let Ok(raw) = fs::read_to_string(format!("/proc/{p}/stat"))
+                    && let Some(t) = parse_proc_stat_ticks(&raw)
+                {
+                    ticks = ticks.saturating_add(t);
+                }
+                if let Ok(raw) = fs::read_to_string(format!("/proc/{p}/status"))
+                    && let Some(r) = parse_proc_status_rss(&raw)
+                {
+                    rss = rss.saturating_add(r);
+                }
+                if let Ok(raw) = fs::read_to_string(format!("/proc/{p}/io")) {
+                    let (r, w) = parse_proc_io(&raw);
+                    read_b = read_b.saturating_add(r);
+                    write_b = write_b.saturating_add(w);
+                }
             }
-            if let Ok(raw) = fs::read_to_string(format!("/proc/{p}/status"))
-                && let Some(rss) = parse_proc_status_rss(&raw)
-            {
-                total_rss = total_rss.saturating_add(rss);
-            }
-            if let Ok(raw) = fs::read_to_string(format!("/proc/{p}/io")) {
-                let (r, w) = parse_proc_io(&raw);
-                total_read = total_read.saturating_add(r);
-                total_write = total_write.saturating_add(w);
-            }
-        }
+            (ticks, rss, read_b, write_b)
+        };
 
         let (net_rx_bytes, net_tx_bytes) = sum_net_iface_bytes(net_ifaces);
         let now = Instant::now();
@@ -106,13 +112,21 @@ impl WorkloadMetricsStore {
         let tracker = guard.entry(id.to_string()).or_insert_with(|| MetricTracker {
             last_pid: pid,
             last_ticks: total_ticks,
+            last_cgroup_usec: cg_sample.map(|c| c.cpu_usage_usec),
             last_instant: now,
             history: VecDeque::with_capacity(MAX_HISTORY_SAMPLES),
         });
 
         let cpu_pct = if tracker.last_pid == pid {
             let dt = now.duration_since(tracker.last_instant).as_secs_f64();
-            if dt >= 0.05 && total_ticks >= tracker.last_ticks {
+            if let (Some(cg), Some(prev_usec)) = (cg_sample, tracker.last_cgroup_usec) {
+                if dt >= 0.05 && cg.cpu_usage_usec >= prev_usec {
+                    let d_usec = (cg.cpu_usage_usec - prev_usec) as f64;
+                    ((d_usec / 1_000_000.0) / dt * 100.0).clamp(0.0, 12800.0) as f32
+                } else {
+                    tracker.history.back().map(|s| s.cpu_pct).unwrap_or(0.0)
+                }
+            } else if dt >= 0.05 && total_ticks >= tracker.last_ticks {
                 let d_ticks = (total_ticks - tracker.last_ticks) as f64;
                 ((d_ticks / clk_tck) / dt * 100.0).clamp(0.0, 12800.0) as f32
             } else {
@@ -125,6 +139,7 @@ impl WorkloadMetricsStore {
 
         tracker.last_pid = pid;
         tracker.last_ticks = total_ticks;
+        tracker.last_cgroup_usec = cg_sample.map(|c| c.cpu_usage_usec);
         tracker.last_instant = now;
 
         let sample = WorkloadMetricSample {

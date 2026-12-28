@@ -167,6 +167,7 @@ impl WorkloadSupervisor {
                 .map_err(|e| e.to_string())?;
 
             // 2. Ensure no orphaned hypervisor or virtiofsd from a prior run holds this VM's sockets
+            super::systemd::stop_systemd_unit(&super::systemd::vm_scope_unit(id), true).await;
             let sock_pattern = format!("/{id}.(ch|qmp).sock");
             let _ = Command::new("pkill")
                 .args(["-KILL", "-f", &sock_pattern])
@@ -200,9 +201,20 @@ impl WorkloadSupervisor {
             .map_err(|e| e.to_string())?;
         let stderr_file = log_file.try_clone().map_err(|e| e.to_string())?;
 
-        let mut cmd = Command::new(&plan.binary);
-        cmd.args(&plan.args)
-            .stdin(Stdio::null())
+        let mut cmd = if matches!(workload, Workload::Vm(_)) {
+            super::systemd::build_vm_command(
+                id,
+                plan.vcpus,
+                plan.memory_bytes,
+                &plan.binary,
+                &plan.args,
+            )
+        } else {
+            let mut c = Command::new(&plan.binary);
+            c.args(&plan.args);
+            c
+        };
+        cmd.stdin(Stdio::null())
             .stdout(Stdio::from(log_file))
             .stderr(Stdio::from(stderr_file));
 

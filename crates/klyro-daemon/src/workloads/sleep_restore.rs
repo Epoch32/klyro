@@ -34,6 +34,7 @@ impl WorkloadSupervisor {
 
         let ch_sock = self.vmm.run_dir.join(format!("{id}.ch.sock"));
         if ch_sock.exists() {
+            super::systemd::stop_systemd_unit(&super::systemd::vm_scope_unit(id), true).await;
             let sock_pattern = format!("/{id}.(ch|qmp).sock");
             let _ = Command::new("pkill")
                 .args(["-KILL", "-f", &sock_pattern])
@@ -63,8 +64,14 @@ impl WorkloadSupervisor {
             .map_err(|e| e.to_string())?;
         let stderr_file = log_file.try_clone().map_err(|e| e.to_string())?;
 
-        let mut child = Command::new("cloud-hypervisor")
-            .args(["--api-socket", &ch_sock.display().to_string()])
+        let ch_args = vec!["--api-socket".to_string(), ch_sock.display().to_string()];
+        let mut child = super::systemd::build_vm_command(
+            id,
+            plan.vcpus,
+            plan.memory_bytes,
+            "cloud-hypervisor",
+            &ch_args,
+        )
             .stdin(Stdio::null())
             .stdout(Stdio::from(log_file))
             .stderr(Stdio::from(stderr_file))

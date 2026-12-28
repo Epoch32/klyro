@@ -165,6 +165,33 @@ pub fn default_mount_path(route_id: &str) -> String {
     format!("/run/klyro/fuse/{route_id}")
 }
 
+fn mount_env_path(data_dir: &Path, route_id: &str) -> PathBuf {
+    data_dir.join("run").join(format!("cloud-mount-{route_id}.env"))
+}
+
+fn write_mount_env_file(path: &Path, creds: &S3Credentials) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("mkdir mount env dir: {e}"))?;
+    }
+    let body = format!(
+        "RCLONE_CONFIG_KLYRO_TYPE=s3\n\
+         RCLONE_CONFIG_KLYRO_PROVIDER=Other\n\
+         RCLONE_CONFIG_KLYRO_ENDPOINT=http://127.0.0.1:9000\n\
+         RCLONE_CONFIG_KLYRO_FORCE_PATH_STYLE=true\n\
+         RCLONE_CONFIG_KLYRO_REGION=us-east-1\n\
+         RCLONE_CONFIG_KLYRO_ACCESS_KEY_ID={}\n\
+         RCLONE_CONFIG_KLYRO_SECRET_ACCESS_KEY={}\n",
+        creds.access_key_id, creds.secret_access_key
+    );
+    fs::write(path, body).map_err(|e| format!("write mount env file: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
 /// Mounts an S3 offload route as a local POSIX filesystem via `rclone mount` routed through
 /// Klyro's local S3 gateway (`http://127.0.0.1:9000`) with Vault-sealed local credentials.
 pub async fn mount_cloud_route(
@@ -229,6 +256,72 @@ pub async fn mount_cloud_route(
     ];
     if spec.read_only {
         args.push("--read-only".into());
+    }
+
+    if crate::workloads::systemd::systemd_transient_available() {
+        let unit = crate::workloads::systemd::mount_service_unit(route_id);
+        crate::workloads::systemd::stop_systemd_unit(&unit, false).await;
+        let env_path = mount_env_path(&svc.data_dir, route_id);
+        write_mount_env_file(&env_path, &creds)?;
+        let fusermount_bin = super::host::resolve_binary("fusermount3")
+            .or_else(|| super::host::resolve_binary("fusermount"))
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "/usr/bin/fusermount3".to_string());
+        let mut sd_args = vec![
+            format!("--unit={unit}"),
+            format!("--slice={}", crate::workloads::systemd::WORKLOADS_SLICE),
+            format!("--description=Klyro Cloud Mount {route_id}"),
+            "--property=Restart=on-failure".to_string(),
+            "--property=RestartSec=5s".to_string(),
+            format!("--property=EnvironmentFile={}", env_path.display()),
+            format!("--property=ExecStopPost=-{fusermount_bin} -uz {}", spec.mount_path),
+            "--property=StandardOutput=journal".to_string(),
+            "--property=StandardError=journal".to_string(),
+            "--".to_string(),
+            rclone.display().to_string(),
+        ];
+        sd_args.extend(args.iter().cloned());
+        let out = Command::new("systemd-run")
+            .args(&sd_args)
+            .output()
+            .await
+            .map_err(|e| format!("failed to launch systemd mount unit '{unit}': {e}"))?;
+        if !out.status.success() {
+            let err = format!(
+                "systemd-run failed for '{unit}': {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+            svc.cloud_mounts.set_runtime(route_id, None, Some(err.clone()));
+            return Err(err);
+        }
+
+        let mut mounted = false;
+        for _ in 0..20 {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let m = fs::read_to_string("/proc/mounts").unwrap_or_default();
+            if is_path_mounted(&m, &spec.mount_path) {
+                mounted = true;
+                break;
+            }
+        }
+        if !mounted {
+            crate::workloads::systemd::stop_systemd_unit(&unit, true).await;
+            let err = format!(
+                "timed out waiting for FUSE mount at '{}' (check journalctl -u {unit})",
+                spec.mount_path
+            );
+            svc.cloud_mounts.set_runtime(route_id, None, Some(err.clone()));
+            return Err(err);
+        }
+        let pid = crate::workloads::systemd::query_systemd_main_pid(&unit).await;
+        svc.cloud_mounts.set_runtime(route_id, pid, None);
+        info!(route_id, unit = %unit, mount_path = %spec.mount_path, ?pid, "mounted tiered cloud filesystem via systemd");
+        return Ok(CloudMountStatus {
+            spec,
+            mounted: true,
+            pid,
+            last_error: None,
+        });
     }
 
     let log_dir = svc.data_dir.join("logs");
@@ -314,6 +407,9 @@ pub async fn unmount_cloud_route(svc: &ControlService, route_id: &str) -> Result
         .cloud_mounts
         .get(route_id)
         .ok_or_else(|| format!("cloud mount '{route_id}' not found"))?;
+    let unit = crate::workloads::systemd::mount_service_unit(route_id);
+    crate::workloads::systemd::stop_systemd_unit(&unit, false).await;
+    let _ = fs::remove_file(mount_env_path(&svc.data_dir, route_id));
     if let Some(fm) = super::host::resolve_binary("fusermount3")
         .or_else(|| super::host::resolve_binary("fusermount"))
     {

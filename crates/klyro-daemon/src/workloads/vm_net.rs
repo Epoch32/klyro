@@ -141,6 +141,10 @@ impl WorkloadSupervisor {
     }
 
     pub(crate) async fn cleanup_vm_virtiofsd(&self, id: &str) {
+        for idx in 0..8 {
+            super::systemd::stop_systemd_unit(&super::systemd::virtiofs_scope_unit(id, idx), true)
+                .await;
+        }
         let pattern = format!("/{id}-fs-");
         let _ = Command::new("pkill")
             .args(["-KILL", "-f", &pattern])
@@ -172,17 +176,18 @@ impl WorkloadSupervisor {
             let host_path = klyro_vmm::resolve_host_mount_path(&mount.source);
             let sock = self.vmm.run_dir.join(format!("{id}-fs-{idx}.sock"));
             let _ = fs::remove_file(&sock);
-            let mut child = Command::new(&bin)
-                .args([
-                    "--socket-path",
-                    &sock.display().to_string(),
-                    "--shared-dir",
-                    &host_path,
-                    "--sandbox",
-                    "none",
-                    "--cache",
-                    "auto",
-                ])
+            let sock_str = sock.display().to_string();
+            let args = [
+                "--socket-path",
+                sock_str.as_str(),
+                "--shared-dir",
+                host_path.as_str(),
+                "--sandbox",
+                "none",
+                "--cache",
+                "auto",
+            ];
+            let mut child = super::systemd::build_virtiofs_command(id, idx, &bin, &args)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::piped())

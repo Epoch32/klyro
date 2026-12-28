@@ -124,6 +124,7 @@ if want_pkg "klyro-daemon"; then
   install -Dm755 "${ROOT_DIR}/target/release/klyrod" "${PKG}/usr/bin/klyrod"
   install -Dm755 "${ROOT_DIR}/target/release/klyro-setup" "${PKG}/usr/bin/klyro-setup"
   install -Dm755 "${ROOT_DIR}/packaging/debian/scripts/klyro-issue-banner.sh" "${PKG}/usr/local/libexec/klyro/klyro-issue-banner.sh"
+  install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/klyro-workloads.slice" "${PKG}/lib/systemd/system/klyro-workloads.slice"
   install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/klyrod.service" "${PKG}/lib/systemd/system/klyrod.service"
   install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/klyro-dnsmasq.service" "${PKG}/lib/systemd/system/klyro-dnsmasq.service"
   install -Dm644 "${ROOT_DIR}/packaging/debian/systemd/klyro-firstboot.service" "${PKG}/lib/systemd/system/klyro-firstboot.service"
