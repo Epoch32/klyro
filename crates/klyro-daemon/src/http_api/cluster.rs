@@ -98,10 +98,18 @@ pub(crate) async fn http_list_secrets(
 
 pub(crate) async fn http_put_secret(
     State(svc): State<ControlService>,
-    _auth: super::RequireAdmin,
+    headers: axum::http::HeaderMap,
     Json(body): Json<PutSecretBody>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
     let path = body.path.trim().trim_start_matches("vault://");
+    super::authorize_permission(
+        &svc,
+        &headers,
+        "vault:write",
+        klyro_rbac::ResourceKind::Secret,
+        Some(path),
+        true,
+    )?;
     if !is_valid_secret_path(path) {
         return Err(api_err(StatusCode::BAD_REQUEST, format!("invalid secret path '{path}'")));
     }

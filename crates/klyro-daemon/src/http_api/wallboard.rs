@@ -42,7 +42,16 @@ fn authorize_wallboard_access(
     if !key.trim().is_empty() && verify_wallboard_key(&svc.data_dir, &svc.passes, key) {
         return Ok(());
     }
-    if svc.auth.authorize(headers, klyro_auth::Role::Viewer).is_ok() {
+    if super::authorize_permission(
+        svc,
+        headers,
+        "observatory:read",
+        klyro_rbac::ResourceKind::Any,
+        None,
+        false,
+    )
+    .is_ok()
+    {
         return Ok(());
     }
     Err(api_err(

@@ -7,7 +7,6 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use axum::Router;
-use klyro_auth::Role;
 use klyro_core::util::MissingPathPolicy;
 use std::path::{Path as StdPath, PathBuf};
 
@@ -77,14 +76,28 @@ async fn handle_webdav(
     body: Bytes,
 ) -> Response {
     let is_write = !matches!(method.as_str(), "OPTIONS" | "GET" | "HEAD" | "PROPFIND");
-    let needed_role = if is_write { Role::Admin } else { Role::Viewer };
-    if svc.auth.authorize(&headers, needed_role).is_err() {
-        return (
-            StatusCode::UNAUTHORIZED,
-            [("WWW-Authenticate", "Bearer realm=\"Klyro WebDAV\"")],
-            "Unauthorized",
-        )
-            .into_response();
+    let perm = if is_write {
+        "storage:manage"
+    } else {
+        "storage:read"
+    };
+    if let Err((status, body)) = super::authorize_permission(
+        &svc,
+        &headers,
+        perm,
+        klyro_rbac::ResourceKind::Storage,
+        Some(&share_id),
+        false,
+    ) {
+        if status == StatusCode::UNAUTHORIZED {
+            return (
+                StatusCode::UNAUTHORIZED,
+                [("WWW-Authenticate", "Bearer realm=\"Klyro WebDAV\"")],
+                "Unauthorized",
+            )
+                .into_response();
+        }
+        return (status, body).into_response();
     }
 
     let Some(share) = load_shares(&svc.data_dir)

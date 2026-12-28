@@ -32,6 +32,7 @@ mod car;
 mod passes;
 mod passes_portal;
 mod rbac;
+mod rbac_guard;
 mod rbac_ops;
 mod reincarnate;
 mod remote_access;
@@ -103,6 +104,8 @@ pub(crate) fn api_err(status: StatusCode, msg: impl Into<String>) -> ApiErr {
     (status, Json(AuthErrorBody { error: msg.into() }))
 }
 
+pub(crate) use rbac_guard::{RbacAuthorized, authorize_permission, subject_from_user};
+
 macro_rules! role_extractor {
     ($name:ident, $role:expr) => {
         pub(crate) struct $name;
@@ -114,6 +117,9 @@ macro_rules! role_extractor {
                 parts: &mut axum::http::request::Parts,
                 state: &ControlService,
             ) -> Result<Self, Self::Rejection> {
+                if parts.extensions.get::<RbacAuthorized>().is_some() {
+                    return Ok(Self);
+                }
                 state.auth.authorize(&parts.headers, $role).map(|_| Self)
             }
         }
@@ -133,94 +139,14 @@ impl axum::extract::FromRequestParts<ControlService> for AuthUser {
         parts: &mut axum::http::request::Parts,
         state: &ControlService,
     ) -> Result<Self, Self::Rejection> {
+        if let Some(auth) = parts.extensions.get::<RbacAuthorized>() {
+            return Ok(Self(auth.0.clone()));
+        }
         state
             .auth
             .authorize(&parts.headers, klyro_auth::Role::Viewer)
             .map(Self)
     }
-}
-
-pub(crate) fn extract_client_ip(headers: &axum::http::HeaderMap) -> Option<String> {
-    if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
-        && let Some(first) = xff.split(',').next().map(str::trim).filter(|s| !s.is_empty())
-    {
-        return Some(first.to_string());
-    }
-    headers
-        .get("x-real-ip")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string)
-}
-
-pub(crate) fn subject_from_user(
-    user: &klyro_auth::AuthenticatedUser,
-    headers: &axum::http::HeaderMap,
-) -> klyro_rbac::Subject {
-    let legacy_role = match user.role {
-        klyro_auth::Role::Viewer => klyro_rbac::LegacyRole::Viewer,
-        klyro_auth::Role::Operator => klyro_rbac::LegacyRole::Operator,
-        klyro_auth::Role::Admin => klyro_rbac::LegacyRole::Admin,
-    };
-    let token_id = if user.auth_method == "api_token" {
-        Some(user.sub.clone())
-    } else {
-        None
-    };
-    klyro_rbac::Subject {
-        username: user.username.clone(),
-        groups: user.groups.clone(),
-        legacy_role,
-        token_id,
-        source_ip: extract_client_ip(headers),
-    }
-}
-
-/// Evaluates fine-grained RBAC (`<domain>:<action>`, scope, delegations, time gates, CIDRs).
-pub(crate) fn authorize_permission(
-    svc: &ControlService,
-    headers: &axum::http::HeaderMap,
-    permission: &str,
-    resource_kind: klyro_rbac::ResourceKind,
-    resource_id: Option<&str>,
-    consume_use: bool,
-) -> Result<klyro_auth::AuthenticatedUser, ApiErr> {
-    let user = svc
-        .auth
-        .authenticate_headers(headers)
-        .map_err(|e| api_err(e.status_code(), e.to_string()))?;
-    let subject = subject_from_user(&user, headers);
-    let source_ip = subject.source_ip.clone();
-    let dec = svc.rbac.evaluate(&klyro_rbac::AccessCheckRequest {
-        subject,
-        permission: permission.to_string(),
-        resource_kind,
-        resource_id: resource_id.map(ToString::to_string),
-        project_id: None,
-        now_ms: None,
-        consume_use,
-    });
-    if !dec.allowed {
-        svc.rbac.record_audit(
-            &user.username,
-            permission,
-            &format!(
-                "{}:{}",
-                resource_kind.as_str(),
-                resource_id.unwrap_or("*")
-            ),
-            if dec.time_gate_blocked {
-                "time_gated"
-            } else {
-                "deny"
-            },
-            &dec.reason,
-            source_ip.as_deref(),
-        );
-        return Err(api_err(StatusCode::FORBIDDEN, dec.reason));
-    }
-    Ok(user)
 }
 
 pub(crate) async fn stream_file_body(
@@ -594,6 +520,10 @@ pub fn build_http_router(svc: ControlService) -> Router {
         .merge(vault::vault_router())
         .merge(databases::databases_router())
         .merge(rbac::rbac_router())
+        .route_layer(axum::middleware::from_fn_with_state(
+            svc.clone(),
+            rbac_guard::rbac_middleware,
+        ))
         .with_state(svc);
 
     api_routes.merge(auth_routes).fallback(serve_web_ui)

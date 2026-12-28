@@ -102,7 +102,14 @@ pub(super) fn authorize_lobby_access(
             .verify_session(lobby_id, &token)
             .map_err(|e| api_err(StatusCode::FORBIDDEN, e));
     }
-    if let Ok(admin) = svc.auth.authorize(headers, klyro_auth::Role::Admin) {
+    if let Ok(admin) = super::authorize_permission(
+        svc,
+        headers,
+        "passes:manage",
+        klyro_rbac::ResourceKind::Any,
+        None,
+        false,
+    ) {
         let (_, claims) = svc
             .party
             .issue_admin_session(lobby_id, &admin.username)
@@ -157,9 +164,6 @@ async fn http_get_admin_lobby(
     Path(id): Path<String>,
     auth: super::AuthUser,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    if auth.0.role != klyro_auth::Role::Admin {
-        return Err(api_err(StatusCode::FORBIDDEN, "Admin role required"));
-    }
     let snapshot = svc
         .party
         .get_admin_snapshot(&id)

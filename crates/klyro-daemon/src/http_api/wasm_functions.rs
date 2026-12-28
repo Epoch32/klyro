@@ -7,7 +7,6 @@ use axum::extract::{Path, State};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::response::Response;
-use klyro_auth::Role;
 use klyro_wasm_host::{EdgeRequest, starter_templates};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -190,9 +189,14 @@ pub(crate) async fn http_edge_gateway(
         .get(&id)
         .ok_or_else(|| api_err(StatusCode::NOT_FOUND, format!("edge function '{id}' not found")))?;
     if !spec.public_edge {
-        svc.auth
-            .authorize(&headers, Role::Viewer)
-            .map_err(|_| api_err(StatusCode::UNAUTHORIZED, "authentication required"))?;
+        super::authorize_permission(
+            &svc,
+            &headers,
+            "functions:read",
+            klyro_rbac::ResourceKind::Function,
+            Some(&id),
+            false,
+        )?;
     }
     let vault_env = resolve_vault_bindings(&svc, &spec);
     let edge_req = EdgeRequest {

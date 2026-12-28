@@ -9,7 +9,6 @@ use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::Json;
 use futures_util::SinkExt;
 use futures_util::stream::{self, StreamExt};
-use klyro_auth::Role;
 use klyro_core::manifest::Workload;
 use serde::Deserialize;
 use std::convert::Infallible;
@@ -46,7 +45,14 @@ pub(crate) async fn http_create_console_session(
 ) -> Result<Json<serde_json::Value>, ApiErr> {
     let target = body.target.trim().to_string();
     let workload_kind = if let Some(wid) = target.strip_prefix("workload:") {
-        svc.auth.authorize(&headers, Role::Operator)?;
+        super::authorize_permission(
+            &svc,
+            &headers,
+            "workloads:console",
+            klyro_rbac::ResourceKind::Workload,
+            Some(wid),
+            true,
+        )?;
         let state = svc.raft.state();
         let wk = state
             .workloads
@@ -58,7 +64,14 @@ pub(crate) async fn http_create_console_session(
             Workload::Oci(_) => "oci",
         })
     } else {
-        svc.auth.authorize(&headers, Role::Admin)?;
+        super::authorize_permission(
+            &svc,
+            &headers,
+            "host:manage",
+            klyro_rbac::ResourceKind::Host,
+            None,
+            true,
+        )?;
         None
     };
 
