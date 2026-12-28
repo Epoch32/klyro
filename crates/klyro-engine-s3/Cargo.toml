@@ -14,6 +14,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 klyro-core.workspace = true
 klyro-offload-router.workspace = true
 klyro-vault.workspace = true
+quick-xml = { version = "0.37", features = ["serialize"] }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

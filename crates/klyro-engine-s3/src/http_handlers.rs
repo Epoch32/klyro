@@ -21,11 +21,7 @@ struct ListQuery {
 }
 
 fn xml_escape(raw: &str) -> String {
-    raw.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&apos;")
+    quick_xml::escape::escape(raw).into_owned()
 }
 
 fn s3_error_xml(status: StatusCode, code: &str, message: &str) -> Response {

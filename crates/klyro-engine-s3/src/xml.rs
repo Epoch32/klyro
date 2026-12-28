@@ -1,49 +1,65 @@
 use crate::upstream::ObjectSummary;
+use serde::Deserialize;
+
+#[derive(Debug, Deserialize, Default)]
+struct ListAllMyBucketsResult {
+    #[serde(rename = "Buckets", default)]
+    buckets: BucketsNode,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct BucketsNode {
+    #[serde(rename = "Bucket", default)]
+    items: Vec<BucketEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct BucketEntry {
+    #[serde(rename = "Name", default)]
+    name: String,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct ListBucketResult {
+    #[serde(rename = "Contents", default)]
+    contents: Vec<ContentEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ContentEntry {
+    #[serde(rename = "Key", default)]
+    key: String,
+    #[serde(rename = "Size", default)]
+    size: String,
+    #[serde(rename = "ETag", default)]
+    etag: String,
+}
 
 pub(crate) fn parse_bucket_names_xml(xml: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = xml;
-    while let Some(start) = rest.find("<Bucket>") {
-        let after = &rest[start + 8..];
-        let Some(end) = after.find("</Bucket>") else {
-            break;
-        };
-        if let Some(name) = extract_tag(&after[..end], "Name")
-            && !name.is_empty()
-        {
-            out.push(name);
-        }
-        rest = &after[end + 9..];
-    }
-    out
+    let Ok(parsed) = quick_xml::de::from_str::<ListAllMyBucketsResult>(xml) else {
+        return Vec::new();
+    };
+    parsed
+        .buckets
+        .items
+        .into_iter()
+        .map(|b| b.name)
+        .filter(|n| !n.is_empty())
+        .collect()
 }
 
 pub(crate) fn parse_list_bucket_xml(xml: &str) -> Vec<ObjectSummary> {
-    let mut items = Vec::new();
-    let mut rest = xml;
-    while let Some(start) = rest.find("<Contents>") {
-        let after = &rest[start + 10..];
-        let Some(end) = after.find("</Contents>") else {
-            break;
-        };
-        let block = &after[..end];
-        let key = extract_tag(block, "Key").unwrap_or_default();
-        let size = extract_tag(block, "Size")
-            .and_then(|s| s.parse::<u64>().ok())
-            .unwrap_or(0);
-        let etag = extract_tag(block, "ETag").unwrap_or_default();
-        if !key.is_empty() {
-            items.push(ObjectSummary { key, size, etag });
-        }
-        rest = &after[end + 11..];
-    }
-    items
-}
-
-fn extract_tag(xml: &str, tag: &str) -> Option<String> {
-    let open = format!("<{tag}>");
-    let close = format!("</{tag}>");
-    let s = xml.find(&open)? + open.len();
-    let e = xml[s..].find(&close)?;
-    Some(xml[s..s + e].to_string())
+    let Ok(parsed) = quick_xml::de::from_str::<ListBucketResult>(xml) else {
+        return Vec::new();
+    };
+    parsed
+        .contents
+        .into_iter()
+        .filter(|c| !c.key.is_empty())
+        .map(|c| ObjectSummary {
+            key: c.key,
+            size: c.size.trim().parse::<u64>().unwrap_or(0),
+            etag: c.etag,
+        })
+        .collect()
 }
