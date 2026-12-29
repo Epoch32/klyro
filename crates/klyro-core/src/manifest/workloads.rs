@@ -40,6 +40,15 @@ pub enum DiskBus {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+pub enum BootOrder {
+    #[default]
+    DiskFirst,
+    CdromFirst,
+    NetworkFirst,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
 pub enum RestartPolicy {
     Always,
     #[default]
@@ -192,6 +201,12 @@ pub struct VmWorkload {
     pub start_on_boot: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_node: Option<u64>,
+    #[serde(default)]
+    pub boot_order: BootOrder,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cdrom_iso: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mac_address: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

@@ -110,6 +110,30 @@ export const workloadExtrasApi = {
       }
     ),
 
+  setVmIso: (id: string, payload: { iso: string | null; boot_order?: string }) =>
+    jsonRequest<{
+      ok: boolean;
+      live_applied: boolean;
+      cdrom_iso: string | null;
+      boot_order: string;
+      message: string;
+    }>(`/v1/workloads/${encodeURIComponent(id)}/iso`, {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+
+  resizeVmDisk: (id: string, payload: { disk_name: string; target_gib: number }) =>
+    jsonRequest<{
+      ok: boolean;
+      live_applied: boolean;
+      disk_name: string;
+      target_gib: number;
+      message: string;
+    }>(`/v1/workloads/${encodeURIComponent(id)}/disks/resize`, {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+
   workloadMetrics: (id: string) =>
     jsonRequest<WorkloadMetricsSnapshot>(`/v1/workloads/${encodeURIComponent(id)}/metrics`),
 

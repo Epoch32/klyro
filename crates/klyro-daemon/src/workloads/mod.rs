@@ -1,3 +1,4 @@
+mod disk_hotplug;
 mod hotplug;
 mod lifecycle;
 pub mod live_state;

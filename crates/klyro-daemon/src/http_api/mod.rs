@@ -54,6 +54,7 @@ mod workload_files;
 pub(crate) mod workload_ops;
 mod workload_state;
 mod workload_storage;
+mod workload_vm_ops;
 mod workloads;
 
 use self::backups::*;
@@ -86,6 +87,7 @@ use self::workload_ops::*;
 use self::workload_state::*;
 use self::wake::*;
 use self::workload_storage::*;
+use self::workload_vm_ops::*;
 use self::workloads::*;
 
 use crate::service::ControlService;
@@ -428,6 +430,8 @@ pub fn build_http_router(svc: ControlService) -> Router {
             post(http_rollback_workload_snapshot),
         )
         .route("/v1/workloads/{id}/cloud-init", put(http_update_cloud_init))
+        .route("/v1/workloads/{id}/iso", post(http_set_vm_iso))
+        .route("/v1/workloads/{id}/disks/resize", post(http_resize_vm_disk))
         .route("/v1/workloads/{id}/logs", get(http_workload_logs))
         .route("/v1/workloads/{id}/logs/stream", get(http_workload_logs_stream))
         .route("/v1/workloads/{id}/display/info", get(http_workload_display_info))

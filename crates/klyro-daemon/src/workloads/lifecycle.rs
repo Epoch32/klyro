@@ -7,7 +7,7 @@ use klyro_sdn::SplitDnsZone;
 use klyro_vmm::cloud_init::{
     CloudInitConfig, CloudInitExtraNic, CloudInitNet, build_guest_mounts, write_nocloud_seed_iso,
 };
-use klyro_vmm::deterministic_mac;
+use klyro_vmm::primary_mac_for;
 use std::fs::{self, OpenOptions};
 use std::process::Stdio;
 use tokio::process::Command;
@@ -106,6 +106,7 @@ impl WorkloadSupervisor {
             let mut patched_vm = vm.clone();
             patched_vm.image = vm_disk.display().to_string();
             if let Some(iso_path) = install_iso
+                && patched_vm.cdrom_iso.is_none()
                 && let Ok(iso_id) = Identifier::parse("install_iso")
             {
                 patched_vm.disks.push(VmDisk {
@@ -127,7 +128,7 @@ impl WorkloadSupervisor {
             if ci_cfg.is_active() || !plan.extra_nics.is_empty() {
                 let seed_iso = self.disks_dir.join(format!("{id}-cidata.iso"));
                 let ci_net = CloudInitNet {
-                    mac_address: deterministic_mac(id),
+                    mac_address: primary_mac_for(id, vm.mac_address.as_deref()),
                     ip: plan.ip,
                     prefix_len: plan.prefix_len,
                     gateway: plan.gateway,

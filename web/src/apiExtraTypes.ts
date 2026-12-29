@@ -28,6 +28,7 @@ export interface WorkloadDiskInfo {
   source: string;
   size?: string | null;
   bus: "virtio_blk" | "scsi" | "nvme" | string;
+  actual_bytes?: number | null;
 }
 
 export interface DetectedPortInfo {

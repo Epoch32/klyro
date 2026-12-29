@@ -52,6 +52,64 @@ pub fn mount_service_unit(route_id: &str) -> String {
     format!("klyro-mount-{}.service", sanitize_unit_fragment(route_id))
 }
 
+/// Returns the cgroups v2 limit properties shared between `systemd-run` and `systemctl set-property`.
+pub fn vm_cgroup_properties(vcpus: u32, memory_bytes: u64) -> [String; 3] {
+    let cpu_quota = format!("{}%", vcpus.max(1).saturating_mul(100));
+    let mem_high = memory_bytes.saturating_add(256 * 1024 * 1024);
+    let mem_max = memory_bytes.saturating_add((memory_bytes / 4).max(512 * 1024 * 1024));
+    [
+        format!("CPUQuota={cpu_quota}"),
+        format!("MemoryHigh={mem_high}"),
+        format!("MemoryMax={mem_max}"),
+    ]
+}
+
+/// Builds the `systemctl set-property --runtime` argument list for updating a running VM scope.
+pub fn vm_set_property_args(id: &str, vcpus: u32, memory_bytes: u64) -> Vec<String> {
+    let props = vm_cgroup_properties(vcpus, memory_bytes);
+    vec![
+        "set-property".to_string(),
+        "--runtime".to_string(),
+        vm_scope_unit(id),
+        props[0].clone(),
+        props[1].clone(),
+        props[2].clone(),
+    ]
+}
+
+/// Live-updates cgroups v2 CPU/memory limits on an active VM scope without restarting the VM.
+pub async fn update_live_vm_cgroup_limits(
+    id: &str,
+    vcpus: u32,
+    memory_bytes: u64,
+) -> Result<bool, String> {
+    if !systemd_transient_available() {
+        return Ok(false);
+    }
+    let unit = vm_scope_unit(id);
+    let active = Command::new("systemctl")
+        .args(["is-active", "--quiet", &unit])
+        .status()
+        .await
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !active {
+        return Ok(false);
+    }
+    let out = Command::new("systemctl")
+        .args(vm_set_property_args(id, vcpus, memory_bytes))
+        .output()
+        .await
+        .map_err(|e| format!("failed to run systemctl set-property on '{unit}': {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "systemctl set-property failed for '{unit}': {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(true)
+}
+
 /// Builds the `systemd-run` argument list for a VM transient scope with cgroups v2 limits.
 pub fn vm_scope_args(
     id: &str,
@@ -60,18 +118,16 @@ pub fn vm_scope_args(
     binary: &str,
     args: &[String],
 ) -> Vec<String> {
-    let cpu_quota = format!("{}%", vcpus.max(1).saturating_mul(100));
-    let mem_high = memory_bytes.saturating_add(256 * 1024 * 1024);
-    let mem_max = memory_bytes.saturating_add((memory_bytes / 4).max(512 * 1024 * 1024));
+    let props = vm_cgroup_properties(vcpus, memory_bytes);
     let mut out = vec![
         "--scope".to_string(),
         "--quiet".to_string(),
         format!("--slice={WORKLOADS_SLICE}"),
         format!("--unit={}", vm_scope_unit(id)),
         format!("--description=Klyro VM {id}"),
-        format!("--property=CPUQuota={cpu_quota}"),
-        format!("--property=MemoryHigh={mem_high}"),
-        format!("--property=MemoryMax={mem_max}"),
+        format!("--property={}", props[0]),
+        format!("--property={}", props[1]),
+        format!("--property={}", props[2]),
         "--property=IOWeight=100".to_string(),
         "--property=TasksMax=4096".to_string(),
         "--".to_string(),
@@ -273,5 +329,22 @@ mod tests {
 
         let io = "8:0 rbytes=1024 wbytes=2048 rios=2 wios=3\n259:0 rbytes=512 wbytes=4096\n";
         assert_eq!(parse_cgroup_io_stat_bytes(io), (1536, 6144));
+    }
+
+    #[test]
+    fn builds_runtime_set_property_args_for_live_cgroup_updates() {
+        let mem = 2 * 1024 * 1024 * 1024;
+        let args = vm_set_property_args("web/01", 6, mem);
+        assert_eq!(
+            args,
+            vec![
+                "set-property",
+                "--runtime",
+                "klyro-vm-web-01.scope",
+                "CPUQuota=600%",
+                &format!("MemoryHigh={}", mem + 256 * 1024 * 1024),
+                &format!("MemoryMax={}", mem + mem / 4),
+            ]
+        );
     }
 }

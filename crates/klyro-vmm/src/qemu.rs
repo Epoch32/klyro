@@ -1,9 +1,9 @@
 use crate::storage::resolve_disk_source;
 use crate::{
-    LaunchPlan, VmmError, deterministic_mac, deterministic_mac_indexed, resolve_host_mount_path,
+    LaunchPlan, VmmError, deterministic_mac_indexed, primary_mac_for, resolve_host_mount_path,
     vm_mount_tag,
 };
-use klyro_core::manifest::{DiskBus, MountMode, VmWorkload, VmmKind};
+use klyro_core::manifest::{BootOrder, DiskBus, MountMode, VmWorkload, VmmKind};
 use std::path::Path;
 
 pub fn plan_qemu(
@@ -44,46 +44,7 @@ pub fn plan_qemu(
         format!("unix:{},server,nowait", qmp_socket.display()),
     ];
 
-    let root_img = resolve_disk_source(&spec.image, images_dir)?;
-    args.push("-drive".into());
-    args.push(format!("file={root_img},if=virtio,format=raw"));
-
-    let mut has_install_iso = false;
-    for (idx, disk) in spec.disks.iter().enumerate() {
-        let dev = resolve_disk_source(&disk.source, images_dir)?;
-        let is_install_cd = disk.name.as_str() == "install_iso"
-            || (dev.ends_with(".iso") && disk.name.as_str() != "cidata");
-        if is_install_cd {
-            has_install_iso = true;
-            args.push("-drive".into());
-            args.push(format!("file={dev},media=cdrom,readonly=on"));
-            continue;
-        }
-        let ro = if dev.ends_with(".iso") { ",readonly=on" } else { "" };
-        match disk.bus {
-            DiskBus::VirtioBlk => {
-                args.push("-drive".into());
-                args.push(format!("file={dev},if=virtio,format=raw{ro}"));
-            }
-            DiskBus::Scsi => {
-                args.push("-drive".into());
-                args.push(format!("file={dev},if=scsi,format=raw{ro}"));
-            }
-            DiskBus::Nvme => {
-                let drive_id = format!("nvme{idx}");
-                args.push("-drive".into());
-                args.push(format!("file={dev},if=none,id={drive_id},format=raw{ro}"));
-                args.push("-device".into());
-                args.push(format!("nvme,serial={id}_{idx},drive={drive_id}"));
-            }
-        }
-    }
-    if has_install_iso {
-        args.push("-boot".into());
-        args.push("order=dc,menu=on".into());
-    }
-
-    // Pre-wire PCIe root ports so Q35 guests support live NIC hot-plug/unplug via QMP without reboot.
+    // Pre-wire PCIe root ports and VirtIO-SCSI controller BEFORE any disk/NIC device referencing them.
     for slot in 1..=4usize {
         let chassis = 10 + slot;
         args.push("-device".into());
@@ -91,8 +52,150 @@ pub fn plan_qemu(
             "pcie-root-port,id=klyro_hp{slot},bus=pcie.0,slot={chassis},chassis={chassis}"
         ));
     }
+    for slot in 1..=4usize {
+        let chassis = 14 + slot;
+        args.push("-device".into());
+        args.push(format!(
+            "pcie-root-port,id=klyro_dhp{slot},bus=pcie.0,slot={chassis},chassis={chassis}"
+        ));
+    }
+    args.push("-device".into());
+    args.push("virtio-scsi-pci,id=klyro_scsi0".into());
 
-    let mac = deterministic_mac(id);
+    // Root disk uses -blockdev + deterministic node-name so QMP block_resize works live.
+    let root_img = resolve_disk_source(&spec.image, images_dir)?;
+    args.push("-blockdev".into());
+    args.push(format!(
+        "driver=raw,node-name=klyro_root,file.driver=file,file.filename={root_img}"
+    ));
+    args.push("-device".into());
+    args.push("virtio-blk-pci,id=klyro_disk_root,drive=klyro_root".into());
+
+    // Resolve primary CD-ROM ISO from spec.cdrom_iso, or fall back to legacy install_iso / first non-cidata .iso.
+    let mut consumed_cd_idx: Option<usize> = None;
+    let mut legacy_install_iso = false;
+    let primary_iso = if let Some(iso_ref) = spec
+        .cdrom_iso
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let resolved = resolve_disk_source(iso_ref, images_dir)?;
+        for (idx, disk) in spec.disks.iter().enumerate() {
+            if disk.name.as_str() == "install_iso"
+                || (disk.name.as_str() != "cidata"
+                    && resolve_disk_source(&disk.source, images_dir).ok().as_deref()
+                        == Some(resolved.as_str()))
+            {
+                consumed_cd_idx = Some(idx);
+                break;
+            }
+        }
+        Some(resolved)
+    } else {
+        let mut found = None;
+        for (idx, disk) in spec.disks.iter().enumerate() {
+            let dev = resolve_disk_source(&disk.source, images_dir)?;
+            let is_install_cd = disk.name.as_str() == "install_iso"
+                || (dev.ends_with(".iso") && disk.name.as_str() != "cidata");
+            if is_install_cd {
+                consumed_cd_idx = Some(idx);
+                legacy_install_iso = true;
+                found = Some(dev);
+                break;
+            }
+        }
+        found
+    };
+
+    if let Some(dev) = primary_iso {
+        args.push("-blockdev".into());
+        args.push(format!(
+            "driver=file,node-name=klyro_cd0_file,filename={dev},read-only=true"
+        ));
+        args.push("-blockdev".into());
+        args.push("driver=raw,node-name=klyro_cd0,file=klyro_cd0_file,read-only=true".into());
+        args.push("-device".into());
+        args.push("ide-cd,id=cdrom0,bus=ide.0,drive=klyro_cd0".into());
+    } else {
+        args.push("-device".into());
+        args.push("ide-cd,id=cdrom0,bus=ide.0".into());
+    }
+
+    let mut next_dhp = 1usize;
+    for (idx, disk) in spec.disks.iter().enumerate() {
+        if consumed_cd_idx == Some(idx) {
+            continue;
+        }
+        let dev = resolve_disk_source(&disk.source, images_dir)?;
+        if disk.name.as_str() == "cidata" {
+            args.push("-drive".into());
+            args.push(format!("file={dev},if=virtio,format=raw,readonly=on"));
+            continue;
+        }
+        if dev.ends_with(".iso") {
+            args.push("-drive".into());
+            args.push(format!("file={dev},media=cdrom,readonly=on"));
+            continue;
+        }
+        let name = disk.name.as_str();
+        let node_name = format!("klyro_blk_{name}");
+        let dev_id = format!("klyro_disk_{name}");
+        args.push("-blockdev".into());
+        args.push(format!(
+            "driver=raw,node-name={node_name},file.driver=file,file.filename={dev}"
+        ));
+        match disk.bus {
+            DiskBus::VirtioBlk => {
+                let bus_opt = if next_dhp <= 4 {
+                    let b = format!(",bus=klyro_dhp{next_dhp}");
+                    next_dhp += 1;
+                    b
+                } else {
+                    String::new()
+                };
+                args.push("-device".into());
+                args.push(format!(
+                    "virtio-blk-pci,id={dev_id},drive={node_name}{bus_opt}"
+                ));
+            }
+            DiskBus::Scsi => {
+                args.push("-device".into());
+                args.push(format!(
+                    "scsi-hd,id={dev_id},bus=klyro_scsi0.0,drive={node_name}"
+                ));
+            }
+            DiskBus::Nvme => {
+                let bus_opt = if next_dhp <= 4 {
+                    let b = format!(",bus=klyro_dhp{next_dhp}");
+                    next_dhp += 1;
+                    b
+                } else {
+                    String::new()
+                };
+                args.push("-device".into());
+                args.push(format!(
+                    "nvme,id={dev_id},serial={id}_{idx},drive={node_name}{bus_opt}"
+                ));
+            }
+        }
+    }
+
+    let boot_order_arg = match spec.boot_order {
+        BootOrder::CdromFirst => "order=dc,menu=on",
+        BootOrder::NetworkFirst => "order=ncd,menu=on",
+        BootOrder::DiskFirst => {
+            if spec.cdrom_iso.is_none() && legacy_install_iso {
+                "order=dc,menu=on"
+            } else {
+                "order=cd,menu=on"
+            }
+        }
+    };
+    args.push("-boot".into());
+    args.push(boot_order_arg.into());
+
+    let mac = primary_mac_for(id, spec.mac_address.as_deref());
     args.push("-netdev".into());
     args.push(format!(
         "tap,id=net0,ifname={tap_name},script=no,downscript=no"

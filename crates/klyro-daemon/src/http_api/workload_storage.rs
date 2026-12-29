@@ -19,6 +19,8 @@ pub(crate) struct HttpWorkloadDisk {
     pub size: Option<String>,
     #[serde(default = "default_bus")]
     pub bus: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actual_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -54,21 +56,29 @@ pub(crate) fn http_vm_disks_for(wk: &Workload) -> Vec<HttpWorkloadDisk> {
         Workload::Vm(vm) => vm
             .disks
             .iter()
-            .map(|d| HttpWorkloadDisk {
-                name: d.name.as_str().to_string(),
-                source: d.source.clone(),
-                size: d.size.as_ref().map(|s| {
-                    format!("{}GiB", (s.as_bytes() / (1024 * 1024 * 1024)).max(1))
-                }),
-                bus: bus_str(d.bus),
+            .map(|d| {
+                let actual_bytes = if d.source.starts_with('/') {
+                    fs::metadata(&d.source).ok().filter(|m| m.is_file()).map(|m| m.len())
+                } else {
+                    None
+                };
+                HttpWorkloadDisk {
+                    name: d.name.as_str().to_string(),
+                    source: d.source.clone(),
+                    size: d.size.as_ref().map(|s| {
+                        format!("{}GiB", (s.as_bytes() / (1024 * 1024 * 1024)).max(1))
+                    }),
+                    bus: bus_str(d.bus),
+                    actual_bytes,
+                }
             })
             .collect(),
         _ => Vec::new(),
     }
 }
 
-/// Validates VM data disks and auto-provisions sparse raw images under `<data_dir>/disks/`
-/// when a disk uses a `local` / managed path with a target size.
+/// Validates VM data disks, auto-provisions sparse raw images under `<data_dir>/disks/`,
+/// and safely grows (never shrinks) existing managed raw disks when target `size` increases.
 pub(crate) fn parse_and_provision_vm_disks(
     items: Vec<HttpWorkloadDisk>,
     data_dir: &FsPath,
@@ -93,24 +103,49 @@ pub(crate) fn parse_and_provision_vm_disks(
         };
 
         let raw_src = item.source.trim();
+        let managed_path = disks_dir.join(format!("{workload_id}-{}.raw", name.as_str()));
+        let managed_path_str = managed_path.display().to_string();
         let source = if raw_src.is_empty() || raw_src == "managed" {
             let sz = parsed_size.as_ref().ok_or_else(|| {
                 format!("size is required when creating managed raw disk '{}'", name.as_str())
             })?;
             fs::create_dir_all(&disks_dir).map_err(|e| format!("mkdir disks dir: {e}"))?;
-            let path = disks_dir.join(format!("{workload_id}-{}.raw", name.as_str()));
-            match OpenOptions::new().create_new(true).write(true).open(&path) {
+            match OpenOptions::new().create_new(true).write(true).open(&managed_path) {
                 Ok(file) => {
                     file.set_len(sz.as_bytes())
-                        .map_err(|e| format!("size raw disk {}: {e}", path.display()))?;
+                        .map_err(|e| format!("size raw disk {}: {e}", managed_path.display()))?;
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(e) => return Err(format!("create raw disk {}: {e}", path.display())),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let file = OpenOptions::new()
+                        .write(true)
+                        .open(&managed_path)
+                        .map_err(|oe| format!("open raw disk {}: {oe}", managed_path.display()))?;
+                    let cur = file.metadata().map(|m| m.len()).unwrap_or(0);
+                    if sz.as_bytes() > cur {
+                        file.set_len(sz.as_bytes())
+                            .map_err(|ge| format!("grow raw disk {}: {ge}", managed_path.display()))?;
+                    }
+                }
+                Err(e) => return Err(format!("create raw disk {}: {e}", managed_path.display())),
             }
-            path.display().to_string()
+            managed_path_str
         } else {
             if raw_src.contains("..") {
                 return Err(format!("invalid disk source '{raw_src}'"));
+            }
+            if raw_src == managed_path_str
+                && let Some(sz) = parsed_size.as_ref()
+                && managed_path.is_file()
+            {
+                let file = OpenOptions::new()
+                    .write(true)
+                    .open(&managed_path)
+                    .map_err(|oe| format!("open raw disk {}: {oe}", managed_path.display()))?;
+                let cur = file.metadata().map(|m| m.len()).unwrap_or(0);
+                if sz.as_bytes() > cur {
+                    file.set_len(sz.as_bytes())
+                        .map_err(|ge| format!("grow raw disk {}: {ge}", managed_path.display()))?;
+                }
             }
             raw_src.to_string()
         };
@@ -451,12 +486,14 @@ mod tests {
                     source: "managed".into(),
                     size: Some("1GiB".into()),
                     bus: "nvme".into(),
+                    actual_bytes: None,
                 },
                 HttpWorkloadDisk {
                     name: "archive".into(),
                     source: "zfs://tank/vm_archive".into(),
                     size: None,
                     bus: "virtio_blk".into(),
+                    actual_bytes: None,
                 },
             ],
             &dir,
@@ -469,6 +506,35 @@ mod tests {
         assert!(raw_path.is_file());
         assert_eq!(fs::metadata(&raw_path).unwrap().len(), 1024 * 1024 * 1024);
 
+        // Growing an existing managed disk increases its size; smaller size never shrinks it.
+        parse_and_provision_vm_disks(
+            vec![HttpWorkloadDisk {
+                name: "data0".into(),
+                source: "managed".into(),
+                size: Some("2GiB".into()),
+                bus: "nvme".into(),
+                actual_bytes: None,
+            }],
+            &dir,
+            "app_vm",
+        )
+        .unwrap();
+        assert_eq!(fs::metadata(&raw_path).unwrap().len(), 2 * 1024 * 1024 * 1024);
+
+        parse_and_provision_vm_disks(
+            vec![HttpWorkloadDisk {
+                name: "data0".into(),
+                source: raw_path.display().to_string(),
+                size: Some("1GiB".into()),
+                bus: "nvme".into(),
+                actual_bytes: None,
+            }],
+            &dir,
+            "app_vm",
+        )
+        .unwrap();
+        assert_eq!(fs::metadata(&raw_path).unwrap().len(), 2 * 1024 * 1024 * 1024);
+
         let dup = parse_and_provision_vm_disks(
             vec![
                 HttpWorkloadDisk {
@@ -476,12 +542,14 @@ mod tests {
                     source: "zfs://tank/a".into(),
                     size: None,
                     bus: "scsi".into(),
+                    actual_bytes: None,
                 },
                 HttpWorkloadDisk {
                     name: "data0".into(),
                     source: "zfs://tank/b".into(),
                     size: None,
                     bus: "scsi".into(),
+                    actual_bytes: None,
                 },
             ],
             &dir,

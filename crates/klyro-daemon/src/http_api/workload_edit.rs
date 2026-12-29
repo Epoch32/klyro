@@ -44,6 +44,9 @@ pub(crate) struct UpdateWorkloadBody {
     pci_passthrough: Option<Vec<String>>,
     target_node: Option<Option<u64>>,
     disk_grow_gib: Option<u64>,
+    boot_order: Option<String>,
+    cdrom_iso: Option<String>,
+    mac_address: Option<String>,
     #[serde(default)]
     restart_now: bool,
 }
@@ -181,6 +184,21 @@ pub(crate) async fn http_update_workload(
         ),
         None => None,
     };
+    let parsed_boot_order = match body.boot_order.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => Some(
+            super::workload_vm_ops::parse_boot_order(raw)
+                .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?,
+        ),
+        None => None,
+    };
+    let parsed_mac = match body.mac_address.as_deref() {
+        Some(raw) if raw.trim().is_empty() => Some(None),
+        Some(raw) => Some(Some(
+            klyro_vmm::validate_mac_address(raw)
+                .map_err(|e| api_err(StatusCode::BAD_REQUEST, e))?,
+        )),
+        None => None,
+    };
 
     match wk {
         Workload::Vm(vm) => {
@@ -229,6 +247,16 @@ pub(crate) async fn http_update_workload(
             }
             if let Some(tn) = body.target_node {
                 vm.target_node = tn;
+            }
+            if let Some(bo) = parsed_boot_order {
+                vm.boot_order = bo;
+            }
+            if let Some(iso) = body.cdrom_iso {
+                let t = iso.trim();
+                vm.cdrom_iso = (!t.is_empty()).then(|| t.to_string());
+            }
+            if let Some(mac) = parsed_mac {
+                vm.mac_address = mac;
             }
         }
         Workload::Lxc(lxc) => {
@@ -324,17 +352,20 @@ pub(crate) async fn http_update_workload(
         .await
         .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    // Optional VM root disk expansion (only grows, never shrinks)
+    // Optional VM root disk expansion (only grows, never shrinks; live on QEMU when not restarting)
     let mut disk_note = String::new();
     if let Some(target_gib) = body.disk_grow_gib.filter(|&g| g > 0)
-        && matches!(updated, Workload::Vm(_))
+        && let Workload::Vm(ref vm) = updated
     {
         let disk_path = svc.data_dir.join("disks").join(format!("{id}.raw"));
         if disk_path.exists() {
             let cur_bytes = std::fs::metadata(&disk_path).map(|m| m.len()).unwrap_or(0);
             let target_bytes = target_gib.saturating_mul(1024 * 1024 * 1024);
             if target_bytes > cur_bytes {
-                let _ = svc.workloads.stop(&id, &updated, false).await;
+                let try_live = !body.restart_now && matches!(vm.vmm, VmmKind::Qemu);
+                if !try_live {
+                    let _ = svc.workloads.stop(&id, &updated, false).await;
+                }
                 let st_res = Command::new("truncate")
                     .args(["-s", &format!("{target_gib}G")])
                     .arg(&disk_path)
@@ -347,7 +378,17 @@ pub(crate) async fn http_update_workload(
                         format!("truncate exited with {st_res}"),
                     ));
                 }
-                disk_note = format!(" and grew disk to {target_gib} GiB");
+                if try_live
+                    && svc
+                        .workloads
+                        .live_resize_vm_disk(&id, vm.vmm, "root", target_bytes)
+                        .await
+                        .unwrap_or(false)
+                {
+                    disk_note = format!(" and grew root disk to {target_gib} GiB live");
+                } else {
+                    disk_note = format!(" and grew disk to {target_gib} GiB");
+                }
             }
         }
     }
@@ -355,7 +396,7 @@ pub(crate) async fn http_update_workload(
     svc.sync_workload_dns(&svc.raft.state());
     let _ = svc.sync_dnsmasq().await;
 
-    let mut live_nic_note = String::new();
+    let mut live_note = String::new();
     if body.restart_now {
         let _ = svc.workloads.stop(&id, &updated, false).await;
         svc.workloads
@@ -363,23 +404,16 @@ pub(crate) async fn http_update_workload(
             .await
             .map_err(|e| api_err(StatusCode::PRECONDITION_FAILED, e))?;
     } else {
-        match svc
-            .workloads
-            .reconcile_live_extra_nics(&id, &previous, &updated)
-            .await
-        {
-            Ok(Some(note)) => live_nic_note = format!(" ({note})"),
-            Ok(None) => {}
-            Err(err) => {
-                live_nic_note = format!(" — restart workload to apply NIC changes ({err})");
-            }
+        let notes = super::workload_vm_ops::apply_live_vm_updates(&svc, &id, &previous, &updated).await;
+        if !notes.is_empty() {
+            live_note = format!(" ({})", notes.join("; "));
         }
     }
 
     let msg = if body.restart_now {
         format!("Updated '{id}'{disk_note} and restarted workload")
     } else {
-        format!("Saved configuration for '{id}'{disk_note}{live_nic_note}")
+        format!("Saved configuration for '{id}'{disk_note}{live_note}")
     };
     svc.tasks.record_instant(
         "workload.update",

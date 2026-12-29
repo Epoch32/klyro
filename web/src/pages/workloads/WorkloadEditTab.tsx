@@ -13,13 +13,12 @@ import { canOperate, fmtMem, networks, offloads, refreshCore, storage } from "..
 import { bindSelectValue } from "../../utils/selectSync";
 import { ExtraNetworksPicker } from "./ExtraNetworksPicker";
 import { PciPassthroughPicker } from "./PciPassthroughPicker";
+import { VmBootIsoCard } from "./VmBootIsoCard";
 import { VmDisksEditor } from "./VmDisksEditor";
 
 function formatMemoryInput(bytes: number): string {
   const gib = bytes / (1024 * 1024 * 1024);
-  if (Number.isInteger(gib) && gib >= 1) return `${gib}GiB`;
-  const mib = Math.round(bytes / (1024 * 1024));
-  return `${mib}MiB`;
+  return Number.isInteger(gib) && gib >= 1 ? `${gib}GiB` : `${Math.round(bytes / (1024 * 1024))}MiB`;
 }
 
 export function WorkloadEditTab({
@@ -45,6 +44,8 @@ export function WorkloadEditTab({
   const mounts = signal<WorkloadMount[]>([]);
   const disks = signal<WorkloadDiskInfo[]>([]);
   const pciPassthrough = signal<string[]>([]);
+  const bootOrder = signal("disk_first");
+  const macAddress = signal("");
 
   // Quick-add mount bar
   const newMountSourceType = signal<"offload" | "host">("offload");
@@ -61,6 +62,8 @@ export function WorkloadEditTab({
   );
   const isVm = computed(() => inspected()?.workload.kind.startsWith("vm") ?? false);
   const isOci = computed(() => inspected()?.workload.kind === "oci");
+  const isRunning = computed(() => inspected()?.workload.state === "running");
+  const currentPrimaryMac = computed(() => inspected()?.nics?.find((n) => n.primary)?.mac ?? "");
 
   const vmImageChoices = computed<string[]>(() => {
     const out = new Set<string>();
@@ -100,6 +103,8 @@ export function WorkloadEditTab({
     mounts.set(det.mounts ? det.mounts.map((m) => ({ ...m })) : []);
     disks.set(det.disks ? det.disks.map((d) => ({ ...d })) : []);
     pciPassthrough.set(det.pci_passthrough ? [...det.pci_passthrough] : []);
+    bootOrder.set(det.boot_order || "disk_first");
+    macAddress.set(det.mac_address || "");
     const envLines = Object.entries(det.env ?? {}).map(([k, v]) => `${k}=${v}`);
     envText.set(envLines.join("\n"));
   });
@@ -192,6 +197,8 @@ export function WorkloadEditTab({
         disks: isVm() ? disks() : undefined,
         pci_passthrough: isVm() ? pciPassthrough() : undefined,
         disk_grow_gib: isVm() && grow && grow > 0 ? grow : null,
+        boot_order: isVm() ? bootOrder() : undefined,
+        mac_address: isVm() ? macAddress().trim() : undefined,
         restart_now: restartNow
       });
       diskGrowGib.set("");
@@ -321,19 +328,13 @@ export function WorkloadEditTab({
                 <label class="field-label">
                   {() => {
                     const cur = inspected()?.disk_size_bytes;
+                    const liveTag = isRunning() && vmm() === "qemu" ? " · live on QEMU" : "";
                     return cur
-                      ? `Grow Root Disk (Current: ${fmtMem(cur)} · enter target GiB)`
-                      : "Grow Root Disk (Target GiB)";
+                      ? `Grow Root Disk (Current: ${fmtMem(cur)}${liveTag})`
+                      : `Grow Root Disk (Target GiB${liveTag})`;
                   }}
                 </label>
-                <input
-                  class="input mono"
-                  type="number"
-                  min={1}
-                  placeholder="Leave blank to keep current size"
-                  value={diskGrowGib}
-                  onInput={(e: Event) => diskGrowGib.set((e.target as HTMLInputElement).value)}
-                />
+                <input class="input mono" type="number" min={1} placeholder="Leave blank to keep current size" value={diskGrowGib} onInput={(e: Event) => diskGrowGib.set((e.target as HTMLInputElement).value)} />
               </div>
             )}
           </Show>
@@ -341,11 +342,7 @@ export function WorkloadEditTab({
             {() => (
               <div class="field">
                 <label class="field-label">Restart Policy</label>
-                <select
-                  class="input"
-                  value={restartPolicy}
-                  onChange={(e: Event) => restartPolicy.set((e.target as HTMLSelectElement).value)}
-                >
+                <select class="input" value={restartPolicy} onChange={(e: Event) => restartPolicy.set((e.target as HTMLSelectElement).value)}>
                   <option value="unless_stopped">Unless Stopped</option>
                   <option value="always">Always</option>
                   <option value="on_failure">On Failure</option>
@@ -356,37 +353,49 @@ export function WorkloadEditTab({
           </Show>
           <div class="field" style="justify-content: center">
             <label class="row" style="gap: 8px; cursor: pointer; padding-top: 18px">
-              <input
-                type="checkbox"
-                checked={startOnBoot}
-                onChange={(e: Event) => startOnBoot.set((e.target as HTMLInputElement).checked)}
-              />
+              <input type="checkbox" checked={startOnBoot} onChange={(e: Event) => startOnBoot.set((e.target as HTMLInputElement).checked)} />
               <span>Auto-start workload on host boot</span>
             </label>
           </div>
         </div>
 
-        <Show when={isVm}>
-          {() => <PciPassthroughPicker selected={pciPassthrough} />}
-        </Show>
+        <Show when={isVm}>{() => <PciPassthroughPicker selected={pciPassthrough} />}</Show>
 
         <Show when={isOci}>
           {() => (
             <div class="field">
               <label class="field-label">Environment Variables (KEY=VALUE per line)</label>
-              <textarea
-                class="input mono"
-                rows={4}
-                placeholder="TZ=UTC&#10;NODE_ENV=production"
-                value={envText}
-                onInput={(e: Event) => envText.set((e.target as HTMLTextAreaElement).value)}
-              />
+              <textarea class="input mono" rows={4} placeholder="TZ=UTC&#10;NODE_ENV=production" value={envText} onInput={(e: Event) => envText.set((e.target as HTMLTextAreaElement).value)} />
             </div>
           )}
         </Show>
       </section>
 
-      <Show when={isVm}>{() => <VmDisksEditor disks={disks} />}</Show>
+      <Show when={isVm}>
+        {() => (
+          <VmBootIsoCard
+            workloadId={workloadId}
+            bootOrder={bootOrder}
+            macAddress={macAddress}
+            currentMac={currentPrimaryMac}
+            attachedIso={() => inspected()?.cdrom_iso ?? null}
+            isRunning={isRunning}
+            onMutated={onSaved}
+          />
+        )}
+      </Show>
+
+      <Show when={isVm}>
+        {() => (
+          <VmDisksEditor
+            workloadId={workloadId}
+            disks={disks}
+            isRunning={isRunning}
+            vmmKind={vmm}
+            onMutated={onSaved}
+          />
+        )}
+      </Show>
 
       <section class="panel" style="display: flex; flex-direction: column; gap: 14px">
         <div class="panel-header" style="flex-wrap: wrap; gap: 10px">

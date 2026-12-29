@@ -1,17 +1,40 @@
 import { computed, For, Show, signal, type WritableSignal } from "@epoch32/visage";
 import { toast } from "@epoch32/visage/ui";
-import { HardDrive, Plus, Trash2 } from "lucide-react";
+import { ArrowUpRight, HardDrive, Loader2, Plus, Trash2 } from "lucide-react";
 import type { WorkloadDiskInfo } from "../../api";
-import { canOperate, offloads, storage } from "../../store";
+import { workloadExtrasApi } from "../../api/workloadExtras";
+import { canOperate, fmtMem, offloads, refreshCore, storage } from "../../store";
 import { bindSelectValue } from "../../utils/selectSync";
 
-export function VmDisksEditor(props: { disks: WritableSignal<WorkloadDiskInfo[]> }) {
+function isResizableRaw(d: WorkloadDiskInfo): boolean {
+  if (d.source === "managed") return false;
+  return d.source.startsWith("/") && !d.source.startsWith("/dev/") && !d.source.toLowerCase().endsWith(".iso");
+}
+
+function defaultGrowTargetGib(d: WorkloadDiskInfo): string {
+  if (d.actual_bytes && d.actual_bytes > 0) {
+    return String(Math.ceil(d.actual_bytes / (1024 * 1024 * 1024)) + 10);
+  }
+  const m = d.size?.match(/(\d+)/);
+  return String((m ? Number(m[1]) : 20) + 10);
+}
+
+export function VmDisksEditor(props: {
+  workloadId: string;
+  disks: WritableSignal<WorkloadDiskInfo[]>;
+  isRunning: () => boolean;
+  vmmKind: () => string;
+  onMutated: () => Promise<void>;
+}) {
   const mode = signal<"managed" | "iso" | "custom">("managed");
   const diskName = signal("data0");
   const diskSizeGib = signal("20");
   const selectedIso = signal("");
   const customSource = signal("");
   const diskBus = signal<"virtio_blk" | "nvme" | "scsi">("virtio_blk");
+  const growingDisk = signal<string | null>(null);
+  const growTargetGib = signal("");
+  const resizeBusy = signal(false);
 
   const isoChoices = computed<string[]>(() => {
     const out: string[] = [];
@@ -56,10 +79,7 @@ export function VmDisksEditor(props: { disks: WritableSignal<WorkloadDiskInfo[]>
       }
     }
 
-    props.disks.set([
-      ...props.disks(),
-      { name, source, size, bus: diskBus() }
-    ]);
+    props.disks.set([...props.disks(), { name, source, size, bus: diskBus() }]);
     diskName.set(`data${props.disks().length}`);
     customSource.set("");
   }
@@ -68,13 +88,56 @@ export function VmDisksEditor(props: { disks: WritableSignal<WorkloadDiskInfo[]>
     props.disks.set(props.disks().filter((d) => d.name !== name));
   }
 
+  function openGrow(d: WorkloadDiskInfo) {
+    if (growingDisk() === d.name) {
+      growingDisk.set(null);
+      return;
+    }
+    growTargetGib.set(defaultGrowTargetGib(d));
+    growingDisk.set(d.name);
+  }
+
+  async function confirmGrow(name: string) {
+    const target = Number(growTargetGib().trim());
+    if (!Number.isFinite(target) || target <= 0) {
+      toast.error("Enter a valid target size in GiB");
+      return;
+    }
+    resizeBusy.set(true);
+    try {
+      const res = await workloadExtrasApi.resizeVmDisk(props.workloadId, {
+        disk_name: name,
+        target_gib: Math.floor(target)
+      });
+      growingDisk.set(null);
+      await props.onMutated();
+      await refreshCore();
+      toast.success(res.message);
+    } catch (err: any) {
+      toast.error(err?.message || `Failed to grow disk '${name}'`);
+    } finally {
+      resizeBusy.set(false);
+    }
+  }
+
   return (
     <section class="panel" style="display: flex; flex-direction: column; gap: 14px">
-      <div class="panel-header">
+      <div class="panel-header" style="flex-wrap: wrap; gap: 8px">
         <div class="row" style="gap: 8px">
           <HardDrive size={14} color="#b4a7e8" />
           <div class="panel-title">Extra Storage Disks</div>
         </div>
+        <Show when={props.isRunning}>
+          {() => (
+            <span class="badge badge-sage">
+              {() =>
+                props.vmmKind().includes("qemu")
+                  ? "Hot-plug & live grow supported"
+                  : "Hot-plug supported on save"
+              }
+            </span>
+          )}
+        </Show>
       </div>
 
       <Show when={canOperate}>
@@ -180,13 +243,13 @@ export function VmDisksEditor(props: { disks: WritableSignal<WorkloadDiskInfo[]>
               <th>Source</th>
               <th>Size</th>
               <th>Bus</th>
-              <th style="width: 64px; text-align: right">Action</th>
+              <th style="width: 180px; text-align: right">Action</th>
             </tr>
           </thead>
           <tbody>
             <For<WorkloadDiskInfo>
               each={props.disks}
-              by={(d) => `${d.name}:${d.source}:${d.size ?? ""}:${d.bus}:${canOperate()}`}
+              by={(d) => `${d.name}:${d.source}:${d.size ?? ""}:${d.actual_bytes ?? ""}:${d.bus}:${canOperate()}`}
               fallback={
                 <tr>
                   <td colSpan={5}>
@@ -201,22 +264,70 @@ export function VmDisksEditor(props: { disks: WritableSignal<WorkloadDiskInfo[]>
                     {d.name}
                   </td>
                   <td class="mono">{d.source === "managed" ? "Auto-provisioned raw image" : d.source}</td>
-                  <td class="mono">{d.size || "—"}</td>
+                  <td class="mono">
+                    {d.actual_bytes ? `${fmtMem(d.actual_bytes)}` : d.size || "—"}
+                  </td>
                   <td>
                     <span class="badge badge-muted mono">{d.bus}</span>
                   </td>
                   <td style="text-align: right">
                     <Show when={canOperate}>
                       {() => (
-                        <button
-                          type="button"
-                          class="btn btn-ghost btn-icon"
-                          style="color: var(--rose)"
-                          title="Detach disk"
-                          onClick={() => removeDisk(d.name)}
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                        <div class="row" style="justify-content: flex-end; gap: 4px">
+                          <Show when={() => isResizableRaw(d) && growingDisk() === d.name}>
+                            {() => (
+                              <div class="row" style="gap: 4px">
+                                <input
+                                  class="input mono"
+                                  type="number"
+                                  min={1}
+                                  max={65536}
+                                  style="width: 72px; padding: 3px 6px"
+                                  value={growTargetGib}
+                                  onInput={(e: Event) =>
+                                    growTargetGib.set((e.target as HTMLInputElement).value)
+                                  }
+                                />
+                                <button
+                                  type="button"
+                                  class="btn btn-primary btn-sm"
+                                  disabled={resizeBusy}
+                                  onClick={() => void confirmGrow(d.name)}
+                                >
+                                  {() =>
+                                    resizeBusy() ? (
+                                      <Loader2 size={11} class="spin" />
+                                    ) : (
+                                      <span>Apply</span>
+                                    )
+                                  }
+                                </button>
+                              </div>
+                            )}
+                          </Show>
+                          <Show when={() => isResizableRaw(d) && growingDisk() !== d.name}>
+                            {() => (
+                              <button
+                                type="button"
+                                class="btn btn-ghost btn-sm"
+                                title="Grow raw disk"
+                                onClick={() => openGrow(d)}
+                              >
+                                <ArrowUpRight size={12} />
+                                <span>Grow</span>
+                              </button>
+                            )}
+                          </Show>
+                          <button
+                            type="button"
+                            class="btn btn-ghost btn-icon"
+                            style="color: var(--rose)"
+                            title="Detach disk"
+                            onClick={() => removeDisk(d.name)}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
                       )}
                     </Show>
                   </td>

@@ -16,7 +16,6 @@ use klyro_raft::{ClusterState, KlyroRaft, StateCommand};
 use klyro_sdn::{DnsmasqManager, DnsmasqStatus, SplitDnsZone, WorkloadDnsHost};
 use klyro_updater::{QuorumContext, UpdateManager};
 use klyro_vault::Vault;
-use klyro_vmm::deterministic_mac;
 use std::collections::BTreeMap;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
@@ -192,7 +191,10 @@ impl ControlService {
         let mut hosts = Vec::with_capacity(state.workloads.len());
         for (id, wk) in &state.workloads {
             if let Ok(plan) = self.workloads.plan(id, wk) {
-                let mac = matches!(wk, Workload::Vm(_)).then(|| deterministic_mac(id));
+                let mac = match wk {
+                    Workload::Vm(vm) => Some(klyro_vmm::primary_mac_for(id, vm.mac_address.as_deref())),
+                    _ => None,
+                };
                 hosts.push(WorkloadDnsHost {
                     id: id.clone(),
                     ip: plan.ip,

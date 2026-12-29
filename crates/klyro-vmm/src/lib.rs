@@ -68,6 +68,51 @@ pub fn deterministic_mac_indexed(id: &str, nic_index: usize) -> String {
     format!("52:54:00:{:02x}:{:02x}:{:02x}", bytes[0], bytes[1], bytes[2])
 }
 
+/// Validates and normalizes a unicast Ethernet MAC address (`xx:xx:xx:xx:xx:xx` or `xx-xx-xx-xx-xx-xx`).
+pub fn validate_mac_address(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    let sep = if trimmed.contains(':') {
+        ':'
+    } else if trimmed.contains('-') {
+        '-'
+    } else {
+        return Err(format!("invalid MAC address '{trimmed}': expected 6 colon- or dash-separated hex octets"));
+    };
+    let parts: Vec<&str> = trimmed.split(sep).collect();
+    if parts.len() != 6 {
+        return Err(format!("invalid MAC address '{trimmed}': expected 6 octets"));
+    }
+    let mut octets = [0u8; 6];
+    for (idx, part) in parts.iter().enumerate() {
+        if part.len() != 2 || !part.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err(format!("invalid MAC address octet '{part}' in '{trimmed}'"));
+        }
+        octets[idx] = u8::from_str_radix(part, 16)
+            .map_err(|_| format!("invalid MAC address octet '{part}' in '{trimmed}'"))?;
+    }
+    if octets == [0, 0, 0, 0, 0, 0] {
+        return Err("MAC address cannot be all zeros (00:00:00:00:00:00)".into());
+    }
+    if octets == [0xff; 6] {
+        return Err("MAC address cannot be broadcast (ff:ff:ff:ff:ff:ff)".into());
+    }
+    if (octets[0] & 1) != 0 {
+        return Err(format!("MAC address '{trimmed}' must be unicast (first octet LSB must be 0)"));
+    }
+    Ok(format!(
+        "{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
+        octets[0], octets[1], octets[2], octets[3], octets[4], octets[5]
+    ))
+}
+
+/// Returns the validated/normalized custom primary MAC if set, otherwise `deterministic_mac(id)`.
+pub fn primary_mac_for(id: &str, custom: Option<&str>) -> String {
+    match custom.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => validate_mac_address(raw).unwrap_or_else(|_| deterministic_mac(id)),
+        None => deterministic_mac(id),
+    }
+}
+
 /// Unified Dual-VMM planner dispatching to Rust Cloud Hypervisor or QEMU/KVM.
 pub struct DualVmmDriver {
     pub run_dir: PathBuf,
@@ -149,6 +194,9 @@ mod tests {
             offload_hooks: Default::default(),
             start_on_boot: false,
             target_node: None,
+            boot_order: Default::default(),
+            cdrom_iso: None,
+            mac_address: None,
         }
     }
 
@@ -159,7 +207,7 @@ mod tests {
             .plan_launch("analytics_vm", &sample_vm(VmmKind::CloudHypervisor), "nxtap0")
             .unwrap();
         assert_eq!(plan.binary, "cloud-hypervisor");
-        assert!(plan.args.iter().any(|a| a == "path=/dev/klyro-ublk/vm_archive_disk"));
+        assert!(plan.args.iter().any(|a| a == "path=/dev/klyro-ublk/vm_archive_disk,id=klyro_disk_archive"));
         assert!(plan.args.iter().any(|a| a == "path=/sys/bus/pci/devices/0000:01:00.0"));
     }
 
@@ -249,5 +297,56 @@ mod tests {
         assert!(text.contains("mount -t virtiofs"));
         assert!(text.contains("/mnt/shared"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validates_and_normalizes_mac_addresses() {
+        assert_eq!(validate_mac_address("52:54:00:AB:CD:EF").unwrap(), "52:54:00:ab:cd:ef");
+        assert_eq!(validate_mac_address("02-11-22-33-44-55").unwrap(), "02:11:22:33:44:55");
+        assert!(validate_mac_address("00:00:00:00:00:00").is_err());
+        assert!(validate_mac_address("ff:ff:ff:ff:ff:ff").is_err());
+        assert!(validate_mac_address("01:00:5e:00:00:01").is_err()); // multicast
+        assert!(validate_mac_address("52:54:00:ab:cd").is_err());
+        assert_eq!(primary_mac_for("vm1", Some("02-AA-BB-CC-DD-EE")), "02:aa:bb:cc:dd:ee");
+        assert_eq!(primary_mac_for("vm1", None), deterministic_mac("vm1"));
+    }
+
+    #[test]
+    fn qemu_wires_hotplug_buses_before_disks_boot_order_cdrom_and_custom_mac() {
+        let driver = DualVmmDriver::new("/run/klyro/vmm", "/var/lib/klyro/images");
+        let mut vm = sample_vm(VmmKind::Qemu);
+        vm.mac_address = Some("02:DE:AD:BE:EF:01".into());
+        let plan = driver.plan_launch("boot_vm", &vm, "nxtap2").unwrap();
+
+        let dhp_pos = plan.args.iter().position(|a| a.starts_with("pcie-root-port,id=klyro_dhp1")).unwrap();
+        let scsi_pos = plan.args.iter().position(|a| a == "virtio-scsi-pci,id=klyro_scsi0").unwrap();
+        let root_pos = plan.args.iter().position(|a| a == "virtio-blk-pci,id=klyro_disk_root,drive=klyro_root").unwrap();
+        assert!(dhp_pos < root_pos && scsi_pos < root_pos);
+        assert!(plan.args.iter().any(|a| a == "ide-cd,id=cdrom0,bus=ide.0"));
+        assert!(plan.args.iter().any(|a| a == "order=cd,menu=on"));
+        assert!(plan.args.iter().any(|a| a == "virtio-net-pci,id=nic0,netdev=net0,mac=02:de:ad:be:ef:01"));
+        assert!(plan.args.iter().any(|a| a == "virtio-blk-pci,id=klyro_disk_archive,drive=klyro_blk_archive,bus=klyro_dhp1"));
+
+        vm.cdrom_iso = Some("debian-13.iso".into());
+        vm.boot_order = klyro_core::manifest::BootOrder::CdromFirst;
+        let cd_plan = driver.plan_launch("boot_vm", &vm, "nxtap2").unwrap();
+        assert!(cd_plan.args.iter().any(|a| a == "ide-cd,id=cdrom0,bus=ide.0,drive=klyro_cd0"));
+        assert!(cd_plan.args.iter().any(|a| a == "order=dc,menu=on"));
+
+        vm.boot_order = klyro_core::manifest::BootOrder::NetworkFirst;
+        let net_plan = driver.plan_launch("boot_vm", &vm, "nxtap2").unwrap();
+        assert!(net_plan.args.iter().any(|a| a == "order=ncd,menu=on"));
+    }
+
+    #[test]
+    fn cloud_hypervisor_wires_cdrom_iso_and_custom_mac() {
+        let driver = DualVmmDriver::new("/run/klyro/vmm", "/var/lib/klyro/images");
+        let mut vm = sample_vm(VmmKind::CloudHypervisor);
+        vm.cdrom_iso = Some("installer.iso".into());
+        vm.mac_address = Some("02:12:34:56:78:9a".into());
+        let plan = driver.plan_launch("ch_vm", &vm, "nxtap3").unwrap();
+        assert!(plan.args.iter().any(|a| a.starts_with("path=") && a.ends_with(",id=klyro_root")));
+        assert!(plan.args.iter().any(|a| a == "path=/var/lib/klyro/images/installer.iso,readonly=on,id=klyro_cdrom0"));
+        assert!(plan.args.iter().any(|a| a == "id=klyro_net0,tap=nxtap3,mac=02:12:34:56:78:9a"));
     }
 }

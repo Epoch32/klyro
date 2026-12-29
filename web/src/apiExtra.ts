@@ -60,6 +60,9 @@ export function createExtraApi(apiFetch: FetchFn) {
         pci_passthrough?: string[];
         target_node?: number | null;
         disk_grow_gib?: number | null;
+        boot_order?: string;
+        cdrom_iso?: string;
+        mac_address?: string;
         restart_now?: boolean;
       }
     ) =>

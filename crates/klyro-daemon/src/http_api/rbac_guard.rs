@@ -180,6 +180,8 @@ fn resolve_workload_policy(method: &Method, template: &str, actual: &str) -> Rou
         "/v1/workloads/{id}" | "/v1/sandboxes/{id}" if *method == Method::DELETE => ("workloads:delete", true),
         "/v1/workloads/{id}"
         | "/v1/workloads/{id}/cloud-init"
+        | "/v1/workloads/{id}/iso"
+        | "/v1/workloads/{id}/disks/resize"
         | "/v1/workloads/{id}/sleep-policy"
         | "/v1/workloads/{id}/pull-recreate"
         | "/v1/workloads/{id}/mounts/quick-share"

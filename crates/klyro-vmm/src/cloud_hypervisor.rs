@@ -1,5 +1,5 @@
 use crate::storage::resolve_disk_source;
-use crate::{LaunchPlan, VmmError, deterministic_mac, deterministic_mac_indexed, vm_mount_tag};
+use crate::{LaunchPlan, VmmError, deterministic_mac_indexed, primary_mac_for, vm_mount_tag};
 use klyro_core::manifest::{VmWorkload, VmmKind};
 use std::path::Path;
 
@@ -49,19 +49,35 @@ pub fn plan_cloud_hypervisor(
     args.push(mem_arg);
 
     let root_img = resolve_disk_source(&spec.image, images_dir)?;
-    let mut disks = vec![format!("path={root_img}")];
+    let mut disks = vec![format!("path={root_img},id=klyro_root")];
+    let cdrom_resolved = if let Some(iso_ref) = spec
+        .cdrom_iso
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let dev = resolve_disk_source(iso_ref, images_dir)?;
+        disks.push(format!("path={dev},readonly=on,id=klyro_cdrom0"));
+        Some(dev)
+    } else {
+        None
+    };
     for disk in &spec.disks {
         let dev = resolve_disk_source(&disk.source, images_dir)?;
+        if cdrom_resolved.as_deref() == Some(dev.as_str()) {
+            continue;
+        }
+        let disk_id = format!("klyro_disk_{}", disk.name.as_str());
         if dev.ends_with(".iso") {
-            disks.push(format!("path={dev},readonly=on"));
+            disks.push(format!("path={dev},readonly=on,id={disk_id}"));
         } else {
-            disks.push(format!("path={dev}"));
+            disks.push(format!("path={dev},id={disk_id}"));
         }
     }
     args.push("--disk".into());
     args.extend(disks);
 
-    let mac = deterministic_mac(id);
+    let mac = primary_mac_for(id, spec.mac_address.as_deref());
     args.push("--net".into());
     args.push(format!("id=klyro_net0,tap={tap_name},mac={mac}"));
     for (idx, extra_tap) in extra_taps.iter().enumerate() {

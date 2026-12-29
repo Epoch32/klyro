@@ -250,6 +250,9 @@ mod tests {
             offload_hooks: OffloadHooks::default(),
             start_on_boot: false,
             target_node: None,
+            boot_order: Default::default(),
+            cdrom_iso: None,
+            mac_address: None,
         });
 
         let rt = tokio::runtime::Runtime::new().unwrap();

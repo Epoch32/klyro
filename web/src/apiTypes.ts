@@ -121,6 +121,9 @@ export interface WorkloadInspect {
   restart?: string | null;
   disk_size_bytes?: number | null;
   cloud_init?: CloudInitConfig | null;
+  boot_order?: "disk_first" | "cdrom_first" | "network_first" | null;
+  cdrom_iso?: string | null;
+  mac_address?: string | null;
 }
 
 export interface ProviderHealthInfo {

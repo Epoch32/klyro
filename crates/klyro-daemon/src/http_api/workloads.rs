@@ -7,7 +7,7 @@ use axum::extract::{Path, State};
 use axum::http::{StatusCode};
 use axum::Json;
 use klyro_core::manifest::{
-    LxcWorkload, OciWorkload, OffloadHooks, Resources, VmWorkload, VmmKind, Workload,
+    BootOrder, LxcWorkload, OciWorkload, OffloadHooks, Resources, VmWorkload, VmmKind, Workload,
 };
 use klyro_core::types::{ByteSize, Hostname, Identifier, MountMap, NetworkRef};
 use klyro_raft::StateCommand;
@@ -78,6 +78,12 @@ pub(crate) struct HttpInspectWorkload {
     disk_size_bytes: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     cloud_init: Option<CloudInitConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    boot_order: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cdrom_iso: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mac_address: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -209,9 +215,10 @@ pub(crate) async fn http_create_workload(
                 .cloud_init
                 .filter(|c| c.is_active())
                 .map(|c| c.to_manifest_map());
+            let is_iso = image.to_ascii_lowercase().ends_with(".iso");
             Workload::Vm(VmWorkload {
                 vmm,
-                image,
+                image: image.clone(),
                 cloud_init,
                 network,
                 extra_networks,
@@ -222,6 +229,9 @@ pub(crate) async fn http_create_workload(
                 offload_hooks: OffloadHooks::default(),
                 start_on_boot: body.start_on_boot,
                 target_node: body.target_node,
+                boot_order: if is_iso { BootOrder::CdromFirst } else { BootOrder::DiskFirst },
+                cdrom_iso: is_iso.then_some(image),
+                mac_address: None,
             })
         }
         "lxc" => {
@@ -385,9 +395,10 @@ pub(crate) async fn http_list_workloads(
             let wk = st.workloads.get(&s.id);
             let mut item = to_http_workload(s);
             if let Some(wk) = wk {
-                let mac = matches!(wk, Workload::Vm(_))
-                    .then(|| klyro_vmm::deterministic_mac(&item.id))
-                    .unwrap_or_default();
+                let mac = match wk {
+                    Workload::Vm(vm) => klyro_vmm::primary_mac_for(&item.id, vm.mac_address.as_deref()),
+                    _ => String::new(),
+                };
                 item.dhcp_ip = match_dhcp_lease(&leases, &item.id, &item.dns_name, &mac);
                 item.target_node = wk.target_node();
                 if item.state == "running" {
@@ -477,10 +488,25 @@ pub(crate) async fn http_inspect_workload(
         .collect();
     let leases = svc.dnsmasq.read_active_leases();
     let mut nics = Vec::new();
-    let primary_mac = if matches!(wk, Workload::Vm(_)) {
-        klyro_vmm::deterministic_mac(&id)
-    } else {
-        String::new()
+    let primary_mac = match &wk {
+        Workload::Vm(vm) => klyro_vmm::primary_mac_for(&id, vm.mac_address.as_deref()),
+        _ => String::new(),
+    };
+    let (boot_order, cdrom_iso, mac_address) = match &wk {
+        Workload::Vm(vm) => {
+            let eff_iso = vm.cdrom_iso.clone().or_else(|| {
+                vm.image
+                    .to_ascii_lowercase()
+                    .ends_with(".iso")
+                    .then(|| vm.image.clone())
+            });
+            (
+                Some(super::workload_vm_ops::boot_order_str(vm.boot_order).to_string()),
+                eff_iso,
+                vm.mac_address.clone(),
+            )
+        }
+        _ => (None, None, None),
     };
     let primary_dhcp_ip = match_dhcp_lease(&leases, &id, &summary.dns_name, &primary_mac);
     nics.push(HttpWorkloadNic {
@@ -522,6 +548,9 @@ pub(crate) async fn http_inspect_workload(
         restart,
         disk_size_bytes,
         cloud_init,
+        boot_order,
+        cdrom_iso,
+        mac_address,
     }))
 }
 
