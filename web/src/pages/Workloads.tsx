@@ -28,7 +28,6 @@ import {
   workloadBusy,
   workloads
 } from "../store";
-import { CreateWorkloadDialog } from "./workloads/CreateWorkloadDialog";
 import { ForkSandboxModal } from "./workloads/ForkSandboxModal";
 import { SandboxStrip } from "./workloads/SandboxBanner";
 import { isSleepBlockedByMemory } from "./workloads/WorkloadSleepButton";
@@ -45,15 +44,14 @@ export function WorkloadsPage() {
   const navigate = useNavigate();
   const filter = signal<"all" | "vm" | "lxc" | "oci">("all");
   const query = signal("");
-  const createOpen = signal(false);
   const submitting = signal(false);
   const sandboxTarget = signal<string | null>(null);
 
-  // Honor ⌘K "Deploy New Workload" trigger both on page open and while already on /workloads
+  // Honor ⌘K "Deploy New Workload" trigger by navigating to the dedicated page
   effect(() => {
     if (createWorkloadTrigger()) {
       createWorkloadTrigger.set(false);
-      createOpen.set(true);
+      navigate("/workloads/new");
     }
   });
 
@@ -156,7 +154,7 @@ export function WorkloadsPage() {
               <button
                 type="button"
                 class="btn btn-primary"
-                onClick={() => createOpen.set(true)}
+                onClick={() => navigate("/workloads/new")}
               >
                 <Plus size={14} />
                 <span>Create Workload</span>
@@ -460,8 +458,6 @@ export function WorkloadsPage() {
           </tbody>
         </table>
       </section>
-
-      <CreateWorkloadDialog open={createOpen} />
 
       <ForkSandboxModal
         sourceId={sandboxTarget}

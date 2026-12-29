@@ -77,7 +77,11 @@ export function hydrateCloudInitDraft(d: CloudInitDraft, cfg: CloudInitConfig | 
   d.customUserData.set(cfg.custom_user_data || "");
 }
 
-export function CloudInitFields(props: { draft: CloudInitDraft; alwaysExpanded?: boolean }) {
+export function CloudInitFields(props: {
+  draft: CloudInitDraft;
+  alwaysExpanded?: boolean;
+  hideToggle?: boolean;
+}) {
   const d = props.draft;
   const userToggledAdvanced = signal(false);
   const showAdvanced = signal(Boolean(props.alwaysExpanded));
@@ -98,7 +102,7 @@ export function CloudInitFields(props: { draft: CloudInitDraft; alwaysExpanded?:
 
   return (
     <div style="display: flex; flex-direction: column; gap: 14px">
-      <Show when={() => !props.alwaysExpanded}>
+      <Show when={() => !props.alwaysExpanded && !props.hideToggle}>
         {() => (
           <label class="row" style="gap: 8px; cursor: pointer">
             <input
@@ -114,7 +118,7 @@ export function CloudInitFields(props: { draft: CloudInitDraft; alwaysExpanded?:
         )}
       </Show>
 
-      <Show when={() => Boolean(props.alwaysExpanded || d.enabled())}>
+      <Show when={() => Boolean(props.alwaysExpanded || props.hideToggle || d.enabled())}>
         {() => (
           <div style="display: flex; flex-direction: column; gap: 14px">
             <div class="field-row">

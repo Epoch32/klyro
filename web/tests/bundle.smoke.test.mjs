@@ -43,11 +43,12 @@ test("entry bundle stays code-split (<100 kB) and defers xterm chunk", () => {
   );
 });
 
-test("all 22 lazy route chunks are emitted in dist/assets", () => {
+test("all 23 lazy route chunks are emitted in dist/assets", () => {
   const files = fs.readdirSync(ASSETS_DIR);
   const expectedPrefixes = [
     "Overview-",
     "Workloads-",
+    "CreateWorkloadPage-",
     "WorkloadDetailPage-",
     "Databases-",
     "DatabaseDetailPage-",

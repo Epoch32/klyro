@@ -12,7 +12,6 @@ import {
 import type { ClusterNode, OffloadRouteInfo, WorkloadItem } from "./api";
 import {
   canOperate,
-  createWorkloadTrigger,
   nodes,
   offloads,
   paletteOpen,
@@ -141,10 +140,7 @@ export function CommandPalette() {
                               value="Deploy New Workload VM LXC Container"
                               shortcut="Action"
                               keywords={["create", "new", "vm", "lxc", "launch"]}
-                              onSelect={() => {
-                                createWorkloadTrigger.set(true);
-                                go("/workloads");
-                              }}
+                              onSelect={() => go("/workloads/new")}
                             >
                               Deploy New Workload (VM / LXC / OCI)
                             </CommandItem>

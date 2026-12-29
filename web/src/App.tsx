@@ -89,6 +89,9 @@ const WatchPartyAdminRoomPage = lazy(() =>
 const WorkloadsPage = lazy(() =>
   import("./pages/Workloads").then((m) => ({ default: m.WorkloadsPage }))
 );
+const CreateWorkloadPage = lazy(() =>
+  import("./pages/workloads/CreateWorkloadPage").then((m) => ({ default: m.CreateWorkloadPage }))
+);
 const WorkloadDetailPage = lazy(() =>
   import("./pages/workloads/WorkloadDetailPage").then((m) => ({ default: m.WorkloadDetailPage }))
 );
@@ -487,6 +490,7 @@ function Shell() {
                     <Route path="/nodes" component={NodesPage} />
                     <Route path="/nodes/:id" component={NodeDetailPage} />
                     <Route path="/workloads" component={WorkloadsPage} />
+                    <Route path="/workloads/new" component={CreateWorkloadPage} />
                     <Route path="/workloads/:id" component={WorkloadDetailPage} />
                     <Route path="/databases" component={DatabasesPage} />
                     <Route path="/databases/:id" component={DatabaseDetailPage} />

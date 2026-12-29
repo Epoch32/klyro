@@ -99,6 +99,7 @@ export const api = {
     extra_networks?: string[];
     dns_name?: string;
     cloud_init?: CloudInitConfig;
+    start_on_boot?: boolean;
     pci_passthrough?: string[];
     target_node?: number | null;
   }) =>
