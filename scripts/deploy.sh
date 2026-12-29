@@ -62,12 +62,14 @@ if ! "${DOCKER[@]}" image inspect "${IMAGE}" >/dev/null 2>&1; then
 fi
 
 echo "==> [2/4] Building Debian packages (v${VERSION})..."
+"${DOCKER[@]}" run --rm --entrypoint sh -v "${ROOT_DIR}:/src" "${IMAGE}" -c "rm -f /src/dist/deb/*.deb"
 "${DOCKER[@]}" run --rm -v "${ROOT_DIR}:/src" "${IMAGE}" deb "${VERSION}"
 
 DAEMON_DEB="${ROOT_DIR}/dist/deb/klyro-daemon_${VERSION}_amd64.deb"
 CLI_DEB="${ROOT_DIR}/dist/deb/klyro-cli_${VERSION}_amd64.deb"
 
-echo "==> [3/4] Copying v${VERSION} packages to ${HOST}..."
+echo "==> [3/4] Replacing packages in ${HOST}:/tmp/ (v${VERSION})..."
+ssh "${HOST}" 'rm -f /tmp/klyro-daemon_*_amd64.deb /tmp/klyro-cli_*_amd64.deb'
 scp "${DAEMON_DEB}" "${CLI_DEB}" "${HOST}:/tmp/"
 
 echo "==> [4/4] Installing v${VERSION} on ${HOST}..."
